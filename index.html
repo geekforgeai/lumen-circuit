@@ -8,6 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
 <link rel="stylesheet" href="./src/bindings.css">
+<link rel="stylesheet" href="./src/touch-editor.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -65,16 +66,12 @@
   </div>
   <div id="keys"></div>
   <div id="touch">
-    <div class="pad left">
-      <button data-key="ArrowLeft" aria-label="左转"><svg><use href="#arrow"/></svg></button>
-      <button data-key="ArrowRight" aria-label="右转"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button>
-    </div>
-    <div class="pad right">
-      <button data-key="KeyS">刹车</button>
-      <button data-key="ShiftLeft">漂移</button>
-      <button id="sprayButton" data-key="spray">小喷</button>
-      <button data-key="KeyE">N₂O</button>
-    </div>
+    <button class="drive-key" data-key="ArrowLeft" aria-label="左转"><svg><use href="#arrow"/></svg></button>
+    <button class="drive-key" data-key="ArrowRight" aria-label="右转"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button>
+    <button class="drive-key" data-key="KeyS">刹车</button>
+    <button class="drive-key" data-key="ShiftLeft">漂移</button>
+    <button class="drive-key" id="sprayButton" data-key="spray">小喷</button>
+    <button class="drive-key" data-key="KeyE" aria-label="氮气">N₂O</button>
   </div>
 </section>
 <div id="utilities">

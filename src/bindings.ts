@@ -1,3 +1,6 @@
+import {editTouchLayout} from './touch-editor.ts'
+import {parseLayout, type Hand, type TouchLayout} from './touch-layout.ts'
+
 export type Action = 'throttle' | 'brake' | 'left' | 'right' | 'drift' | 'nitro' | 'reset' | 'pause'
 
 // Reversing direction on the keyboard or touch pad often overlaps the two
@@ -7,7 +10,7 @@ export function steeringAxis(left:boolean,right:boolean,latest:number,tapped=fal
   return Number(right)-Number(left)
 }
 type Pair = [string, string]
-type Settings = { keys: Record<Action, Pair>, southpaw: boolean, autoSpray: boolean }
+type Settings = { keys: Record<Action, Pair>, southpaw: boolean, autoSpray: boolean, layout?:TouchLayout }
 type Slot = { action: Action, index: 0 | 1 }
 
 type KeyIdentity = Pick<KeyboardEvent, 'code' | 'key' | 'location' | 'keyCode'>
@@ -90,6 +93,8 @@ export function restoreBindings(raw:string | null): Settings {
         value.keys.spray?.[0]==='KeyW' && !used.has('KeyW')) next.keys.throttle[0]='KeyW'
     next.southpaw=value.southpaw
     next.autoSpray=value.autoSpray===true
+    const layout=parseLayout(value.layout)
+    if(Object.keys(layout).length)next.layout=layout
     return next
   } catch { return defaults() }
 }
@@ -119,8 +124,9 @@ export function bindKey(config:Settings, slot:Slot, code:string) {
 let current = defaults()
 if (typeof document!=='undefined') {
   try { current=restoreBindings(localStorage.getItem(storageKey)) } catch { /* Session-only controls. */ }
-  document.body.classList.toggle('southpaw',current.southpaw)
 }
+function hand(settings:Settings):Hand{return settings.southpaw?'right':'left'}
+export function touchSettings(){return {layout:current.layout??{},hand:hand(current)}}
 let open=false
 export function editing(){return open}
 export function autoSpray():boolean {return current.autoSpray}
@@ -130,7 +136,6 @@ export function applySprayMode(auto:boolean):void {
 function saveBindings(next:Settings) {
   current=next
   if(typeof document==='undefined')return
-  document.body.classList.toggle('southpaw',current.southpaw)
   try {localStorage.setItem(storageKey,JSON.stringify(current))}
   catch {
     const message=document.createElement('div')
@@ -171,11 +176,12 @@ export function drivingKey(action:Action, throttle:string):string {
   return keyLabel(action)
 }
 
-export function editBindings(done:()=>void):void {
+export function editBindings(done:()=>void, mobile:boolean):void {
   if(open) return
   open=true
   let draft=restoreBindings(JSON.stringify(current))
   let target:Slot|undefined
+  let arranging=false
   const dialog=document.createElement('dialog')
   dialog.id='bindingDialog'
   dialog.setAttribute('aria-labelledby','bindingHeading')
@@ -183,11 +189,18 @@ export function editBindings(done:()=>void):void {
     <div class="strip"></div>
     <div class="bind-head">
       <h2 id="bindingHeading">按键设置</h2>
+      <div class="bind-tabs" role="group" aria-label="输入设备">
+        <button data-device="touch" type="button">手机触控</button>
+        <button data-device="keyboard" type="button">键盘</button>
+      </div>
+    </div>
+    <div class="bind-phone">
       <div class="bind-hand" role="group" aria-label="触屏转向">
         <span>触屏转向</span>
         <button data-hand="left" type="button">左手</button>
         <button data-hand="right" type="button">右手</button>
       </div>
+      <button type="button" id="bindingLayout">自定义按键布局 <span>拖动位置 · 调整大小　›</span></button>
     </div>
     <div class="bind-grid"></div>
     <div class="bind-info" role="status" aria-live="polite"></div>
@@ -197,6 +210,9 @@ export function editBindings(done:()=>void):void {
       <button class="big yellow" id="bindingSave" type="button">保存设置</button>
     </div>`
   const grid=dialog.querySelector<HTMLElement>('.bind-grid')!
+  const phone=dialog.querySelector<HTMLElement>('.bind-phone')!
+  const layoutButton=dialog.querySelector<HTMLButtonElement>('#bindingLayout')!
+  const devices=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-device]'))
   const note=dialog.querySelector<HTMLElement>('.bind-info')!
   const hands=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-hand]'))
   const mode=document.createElement('div')
@@ -213,8 +229,9 @@ export function editBindings(done:()=>void):void {
   const fields:{slot:Slot,button:HTMLButtonElement}[]=[]
   const removes=new Map<Action,HTMLButtonElement>()
   const hint='直接按 Shift 可测试左右键。选中键位后按新键可改键。'
+  const phoneHint='自动油门开启。按住漂移，另一根手指在左右方向键之间滑动即可换向。'
 
-  function refresh(message=hint) {
+  function refresh(message=mobile?phoneHint:hint) {
     note.textContent=message
     const [first,second]=draft.keys.throttle.map(label)
     sprayTip.textContent=draft.autoSpray?'松漂后自动释放已攒的小喷'
@@ -286,8 +303,29 @@ export function editBindings(done:()=>void):void {
       column.append(row)
     }
   }
-  grid.firstElementChild!.append(mode)
   grid.lastElementChild!.append(sprayTip)
+  function showDevice(isTouch:boolean){
+    target=undefined
+    mobile=isTouch
+    grid.hidden=mobile
+    phone.hidden=!mobile
+    for(const button of devices)button.setAttribute('aria-pressed',String(mobile===(button.dataset.device==='touch')))
+    if(mobile)phone.insertBefore(mode,layoutButton)
+    else grid.firstElementChild!.append(mode)
+    modes[0].textContent=mobile?'手动小喷':'油门小喷'
+    refresh()
+  }
+  for(const button of devices)button.onclick=()=>showDevice(button.dataset.device==='touch')
+  layoutButton.onclick=()=>{
+    arranging=true
+    editTouchLayout(hand(draft),draft.layout??{},updated=>{
+      arranging=false
+      if(!updated)return
+      draft.layout=updated
+      saveBindings(draft)
+      close()
+    })
+  }
   function close() {
     if(!open)return
     open=false
@@ -301,6 +339,7 @@ export function editBindings(done:()=>void):void {
     else close()
   }
   function onKey(event:KeyboardEvent){
+    if(arranging)return
     const code=keyboardCode(event)
     if(code==='Escape'){
       event.preventDefault()
@@ -309,7 +348,7 @@ export function editBindings(done:()=>void):void {
       return
     }
     if(!target){
-      if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (label(code)||code==='Shift')){
+      if(!mobile && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (label(code)||code==='Shift')){
         const action=boundAction(draft,code)
         const name=code==='Shift'?'Shift（未区分左右）':label(code)
         const usage=action==='throttle'&&!draft.autoSpray?'加速 / 小喷':action?names[action]:'未绑定'
@@ -346,17 +385,21 @@ export function editBindings(done:()=>void):void {
   for(const button of modes)button.onclick=()=>{
     target=undefined
     draft.autoSpray=button.dataset.sprayMode==='auto'
-    refresh(draft.autoSpray?'漂移结束后，自动释放可用的小喷。':'键盘回按加速键，每按一次喷一次。触屏点小喷键。')
+    refresh(draft.autoSpray?'漂移结束后，自动释放可用的小喷。':mobile?'松漂后点小喷，攒好双喷时可以连点两次。':'键盘回按加速键，每按一次喷一次。触屏点小喷键。')
   }
   dialog.querySelector<HTMLButtonElement>('#bindingDefault')!.onclick=()=>{
-    target=undefined; draft=defaults();refresh('已恢复默认布局，保存后生效。')
+    target=undefined
+    if(mobile){draft.southpaw=false;delete draft.layout}
+    else draft.keys=defaults().keys
+    draft.autoSpray=false
+    refresh('已恢复'+(mobile?'触控布局':'键盘按键')+'和手动小喷，保存后生效。')
   }
   dialog.querySelector<HTMLButtonElement>('#bindingCancel')!.onclick=close
   dialog.querySelector<HTMLButtonElement>('#bindingSave')!.onclick=()=>{
     saveBindings(draft)
     close()
   }
-  refresh()
+  showDevice(mobile)
   document.body.append(dialog)
   dialog.showModal()
   window.addEventListener('keydown',onKey,true)

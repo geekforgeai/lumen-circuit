@@ -7,12 +7,14 @@ const result = await build({
   legalComments:'inline'
 })
 const html = await readFile('index.html','utf8')
-const css = await readFile('src/style.css','utf8')
-const bindings = await readFile('src/bindings.css','utf8')
+let inline = html
+for(const name of ['style','bindings','touch-editor']){
+  const css=await readFile('src/'+name+'.css','utf8')
+  inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
+}
 const license = (await Promise.all(['LICENSE','ASSETS.md','node_modules/three/LICENSE']
   .map(path=>readFile(path,'utf8')))).join('\n').replaceAll('\r\n','\n')
-const built = html.replace('<link rel="stylesheet" href="./src/style.css">',()=>'<style>'+css+'</style>')
-  .replace('<link rel="stylesheet" href="./src/bindings.css">',()=>'<style>'+bindings+'</style>')
+const built = inline
   .replace('<script type="module" src="./src/main.ts"></script>',()=>'<!-- '+license+' -->\n<script>'+result.outputFiles[0].text.replaceAll(/<\/script/gi,'<\\/script')+'</script>')
 await mkdir('dist',{recursive:true})
 await writeFile('dist/逐光环线.html',built)

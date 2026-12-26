@@ -7,6 +7,7 @@ import { createRace, type Difficulty } from './race'
 import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type GhostRun } from './ghost'
 import { teamColors, type Traffic } from './traffic'
 import type { Handling } from './drive'
+import { createTouchInput } from './touch-input'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish'
 type Control = Action | 'spray' // Touch has a separate spray button and automatic throttle.
@@ -42,8 +43,7 @@ const overlay=el('overlay'),controls=el('utilities'),countText=el('count')
 const keys=new Set<string>()
 // Very short correction taps can begin and end between two simulation steps.
 const taps=new Set<Action>()
-const pads=new Map<number,Control>()
-const touchButtons=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-key]'))
+const pads=createTouchInput(el('race'),()=>mode==='count'||mode==='drive',queuePress)
 const setTouch=(val:boolean)=>{touch=val;el('app').classList.toggle('touch',val)}
 setTouch(touch)
 ;(el('backdrop') as HTMLImageElement).src=garageURL
@@ -101,12 +101,10 @@ function clear(){
   lastDirection=0
   queuedSprays=0
   throttleKey=sprayKey=''
-  touchButtons.forEach(b=>b.classList.remove('down'))
 }
 function isDown(action:Control){
   for(const code of keys)if(actionFor(code)===action)return true
-  for(const held of pads.values())if(held===action)return true
-  return false
+  return pads.held(action)
 }
 function queuePress(action:Control){
   if(isDown(action))return
@@ -117,7 +115,7 @@ function queuePress(action:Control){
 }
 function settings(){
   clear()
-  editBindings(()=>{clear();hud?.controls();if(mode==='pause')drawPaused()})
+  editBindings(()=>{clear();pads.resize();hud?.controls();if(mode==='pause')drawPaused()},touch)
 }
 function hide(){
   overlay.hidden=true; controls.hidden=mode!=='garage'
@@ -149,7 +147,7 @@ function guide(){
   const slide=touch?'漂移':keyLabel('drift')
   const data=touch?[
     ['自动油门','按住刹车减速，停车后继续按可倒车'],
-    ['转向与漂移','按住方向键，同时按住漂移'],['顶部按钮','复位车辆或暂停比赛']
+    ['转向与漂移','按住漂移，另一指在方向键之间滑动换向'],['按键设置','选手机触控，可拖动按键并调整大小']
   ]:[
     ['加速　·　刹车倒车',keyLabel('throttle',true)+'　·　'+keyLabel('brake',true)],
     ['左转　·　右转',keyLabel('left',true)+'　·　'+keyLabel('right',true)],
@@ -398,7 +396,7 @@ window.addEventListener('keydown',e=>{
       sprayKey=code
       if(!autoSpray())queuePress('spray')
     }else queuePress(action)
-    if(touch&&pads.size===0)setTouch(false)
+    if(touch&&!pads.active())setTouch(false)
     keys.add(code)
   }
 })
@@ -411,23 +409,6 @@ window.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'&&!touch)setTouch(true)
   if((e.target as Element).closest('button:not([data-key])')){audio.unlock();audio.cue('click')}
 })
-const touchActions:Record<string,Control>={KeyS:'brake',ShiftLeft:'drift',KeyE:'nitro',spray:'spray',ArrowLeft:'left',ArrowRight:'right'}
-for(const btn of touchButtons){
-  const action=touchActions[btn.dataset.key!]
-  btn.oncontextmenu=e=>e.preventDefault()
-  btn.onpointerdown=e=>{
-    if(mode!=='count'&&mode!=='drive')return
-    e.preventDefault();btn.setPointerCapture(e.pointerId)
-    queuePress(action)
-    pads.set(e.pointerId,action)
-    btn.classList.add('down')
-  }
-  const up=(e:PointerEvent)=>{
-    pads.delete(e.pointerId)
-    if(!Array.from(pads.values()).includes(action))btn.classList.remove('down')
-  }
-  btn.onpointerup=up;btn.onpointercancel=up;btn.onlostpointercapture=up
-}
 el('close').onclick=()=>backAction()
 el('guide').onclick=guide
 el('stats').onclick=stats
@@ -448,6 +429,7 @@ const portrait=matchMedia('(orientation:portrait)')
 portrait.addEventListener('change',e=>{if(e.matches)pause()})
 window.addEventListener('resize',()=>{
   if(portrait.matches)pause()
+  pads.resize()
   if(world && !canvas.hidden){world.resize();world.render(0)}
 })
 window.addEventListener('blur',()=>{clear();pause()})

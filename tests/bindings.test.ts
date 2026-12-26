@@ -114,6 +114,16 @@ test('draft remaps and conflict exchanges are atomic and independent of live con
   assert.deepEqual(restoreBindings(JSON.stringify(draft)),draft)
 })
 
+test('a mobile layout round trips alongside custom keys and ignores damaged positions',()=>{
+  const draft=defaults()
+  draft.keys.drift=['KeyL','ShiftRight']
+  draft.southpaw=true
+  draft.layout={ShiftLeft:{x:.74,y:.55,scale:1.2}}
+  assert.deepEqual(restoreBindings(JSON.stringify(draft)),draft)
+  const damaged={...draft,layout:{...draft.layout,spray:{x:999,y:0,scale:1}}}
+  assert.deepEqual(restoreBindings(JSON.stringify(damaged)),draft)
+})
+
 test('reserved shortcuts, blank primary keys and malformed browser storage fail safely',()=>{
   const draft=defaults()
   for(const code of ['','Escape','ControlLeft','AltLeft','Tab','F5','F12','MetaRight','__proto__','toString']) {
