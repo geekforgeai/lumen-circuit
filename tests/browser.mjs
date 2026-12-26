@@ -600,10 +600,13 @@ async function training(touch){
   await activate('#school [data-speed="180"]')
   await shot(p,'school-'+suffix)
   await activate('#beginDrill')
-  await freezeRace(p)
   for(let attempt=0;attempt<2;attempt++){
     if(attempt)await activate('#tryAgain')
+    // Each countdown starts on performance.now(). Rebase the animation
+    // clock on retries too, so slow rendering cannot consume the drift input.
+    await freezeRace(p)
     await step(p,2160)
+    assert.equal(await p.textContent('#count'),'GO!','practice input must start after the countdown')
     assert.ok(Number(await p.textContent('#km'))>145,'practice should start at speed')
     await steer(true)
     await step(p,attempt?570:420)
