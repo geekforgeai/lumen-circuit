@@ -4,6 +4,14 @@
 [![Code license MIT](https://img.shields.io/badge/code-MIT-176655)](LICENSE)
 [美术授权](ASSETS.md) · [驾驶指南](docs/driving.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
 
+## 🌐 About (English)
+
+**Lumen Circuit** is an HTML5 arcade racing game set in White Sail Harbor — a 2.02 km loop with eight corners. Race five AI drivers or chase your own ghost in time-trial mode, with drifting, boost chaining and full keyboard + touch controls. Built with TypeScript and Three.js; runs as a single offline HTML file.
+
+- 🚀 Quick start: Node.js 24 — `npm ci && npm run dev` (see below)
+- 📱 Play on your phone over local Wi-Fi with the built-in phone server
+- 📄 Code: MIT (see LICENSE); game artwork all rights reserved (see ASSETS.md)
+
 在白帆港 2.02 km 的环线上，驾驶海风 07 挑战八个弯。可以和五位电脑车手同场竞速，也可以独自计时，追赶自己最快一圈的幽灵车。
 
 ![白帆港灯塔弯的游戏实机画面](docs/harbor.jpg)
