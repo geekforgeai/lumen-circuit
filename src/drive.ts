@@ -31,6 +31,11 @@ const BUFFER = 8
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step)
 
+/** Maximum offset of the car centre from the course line before contact. */
+export function wallLimit(halfWidth:number, heading:number) {
+  return halfWidth - 1.1 - 1.7 * Math.abs(Math.sin(heading))
+}
+
 // Signed curvature over a short wheelbase. Right is positive in the XZ plane.
 function curvature(track: Track, s: number) {
   const a = track.sample(s - 2)
@@ -42,6 +47,7 @@ class Drive {
   private readonly track: Track
   private travelAngle = 0
   private yawRate = 0
+  private steeringTicks = 0
   private straightening = false
   private entryTicks = 0
   private sideTicks = 0
@@ -63,6 +69,7 @@ class Drive {
   private grazeTicks = 0
   private counterTicks = 0
   private reverseHold = 0
+  private returnTicks = 0
   private exitSide = 0
   private bufferedSpray = 0
   private bufferedSecond = 0
@@ -142,7 +149,7 @@ class Drive {
   /** Place the car on the centre line at the same distance. No free progress or gas. */
   respawn() {
     this.offset = this.speed = this.travelAngle = this.heading = this.steer = 0
-    this.yawRate = this.wallNormal = 0
+    this.yawRate = this.wallNormal = this.steeringTicks = 0
     this.grazeTicks=0
     this.drift = this.nitro = this.mini = this.boost = this.glow = 0
     this.reverseDelay = this.hit = this.bounce = this.contact = 0
@@ -153,6 +160,7 @@ class Drive {
 
   private dropSlide() {
     this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
+    this.returnTicks=0
     this.trimming=false
     this.driftReady = this.rewardPending = false
     this.straightening=false
@@ -299,6 +307,17 @@ class Drive {
       // A tap only unwinds the slip. A deliberate held reversal with the
       // original Shift is distinct from releasing and re-tapping for a cut.
       this.reverseHold=opposite && (this.reverseHold || Math.abs(this.drift)>.12) ? this.reverseHold+1 : 0
+      // At speed, allow a 50 ms gap between releasing countersteer and
+      // returning to a charged slide, even if slip briefly reached zero.
+      // The switch itself still requires 12 uninterrupted opposite ticks.
+      if(free && this.slideSide && this.driftReady && this.speed>=54 && this.reverseHold)
+        this.returnTicks=4
+      else if(this.returnTicks){
+        if(side*turn>.15){
+          this.straightening=false
+          this.returnTicks=0
+        }else this.returnTicks--
+      }
       if(!opposite || !input.drift || driftPress)this.exitSide=0
       const swap=free && this.technical && input.drift && !driftPress &&
         this.reverseHold>=SWAP && (this.driftReady || this.exitSide!==0) && this.speed>=60/3.6
@@ -442,7 +461,9 @@ class Drive {
     // Let a partial slide turn sooner. A sustained drift tightens the line
     // as a boost tails off; at full boost the greater inertia still matters.
     const grip=slip+.5*fast*slip*(1-slip)
-    const cornering=clamp((v-54)/6,0,1)*clamp((86-v)/22,0,1)
+    // Spread the change of radius over the boost run-out. A few ticks of
+    // coasting should not suddenly open the line under a held drift.
+    const cornering=clamp((v-53)/8,0,1)*clamp((86-v)/22,0,1)
     const turnRadius=93-(13+(1.5+16*cornering)*this.angleLoad)*grip+
       Math.max(0,v-53)*(.60-.88*grip)
     const pulling=this.straightening || this.canCut
@@ -451,12 +472,22 @@ class Drive {
     const t=clamp((this.reverseHold-5)/9,0,1)
     const wheel=pulling && (slip>.12 || this.reverseHold>0 || !turn)
       ? this.steer*(.24+.76*t*t*(3-2*t)) : this.steer
-    const goal=wheel*this.speed/turnRadius
     const pace=this.pace
     // After a lift, damp residual rotation toward zero. Countersteering
     // settles it faster. Both act on yaw rate, never on the heading itself.
-    const response=pulling ? .54-.14*pace+.22*fast :
+    let response=pulling ? .54-.14*pace+.22*fast :
       slip>.1 ? .42-.12*pace+(turn ? 0 : .16*fast) : .49-.23*pace
+    this.steeringTicks=turn*this.steer>0 ? this.steeringTicks+1 : 0
+    let lock=wheel
+    if(!this.slideSide && !pulling && v>50){
+      // Small taps move the front wheels promptly without a large swing
+      // after release. After 10 ticks, ramp back to full lock over 300 ms.
+      const speedMix=clamp((v-50)/18,0,1)
+      const tap=clamp((28-this.steeringTicks)/18,0,1)
+      lock*=1-.30*speedMix*tap
+      response+=speedMix*((turn ? .50 : .54)-response)
+    }
+    const goal=lock*this.speed/turnRadius
     this.yawRate+=(goal-this.yawRate)*response
     const yaw=this.yawRate*DT
     const a=this.travelAngle+yaw*.5
@@ -477,7 +508,7 @@ class Drive {
       g=this.track.sample(this.s+ds)
     }
     this.offset=(z-g.z)*g.tx-(x-g.x)*g.tz
-    const edge=this.track.halfWidth-1.1-1.7*Math.abs(Math.sin(this.heading))
+    const edge=wallLimit(this.track.halfWidth,this.heading)
     if(Math.abs(this.offset)>edge){
       this.wallNormal=Math.sign(this.offset)
       this.offset=this.wallNormal*edge
@@ -542,7 +573,7 @@ class Drive {
     // distance per metre of centre-line progress than the outside line.
     const ds = this.speed * Math.cos(this.travelAngle) * DT / Math.max(.65, 1 - curve * this.offset)
     this.offset += this.speed * Math.sin(this.travelAngle) * DT
-    const edge = this.track.halfWidth - 1.1 - 1.7 * Math.abs(Math.sin(this.heading))
+    const edge = wallLimit(this.track.halfWidth, this.heading)
     if (Math.abs(this.offset) > edge) {
       const wall = Math.sign(this.offset)
       this.offset = wall * edge

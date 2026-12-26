@@ -1,4 +1,6 @@
-import type {createDrive, Track} from './drive'
+import type {createDrive} from './drive'
+import type {createCourse} from './harbor'
+import { cornerGuide } from './cornerGuide'
 import { autoSpray, keyLabel } from './bindings'
 import { teamColors, type Traffic } from './traffic'
 import type { Racer } from './race'
@@ -9,7 +11,7 @@ export function clock(seconds:number){
   const pad=(n:number)=>String(n).padStart(2,'0')
   return pad(Math.floor(hundredths/6000))+':'+pad(Math.floor(hundredths/100)%60)+'.'+pad(hundredths%100)
 }
-export function createHud(track:Track, d:ReturnType<typeof createDrive>){
+export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<typeof createDrive>){
   const route=Array.from({length:270},(_,i)=>track.sample(track.length*i/270))
   const xs=route.map(p=>p.x),zs=route.map(p=>p.z)
   const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
@@ -118,6 +120,18 @@ export function createHud(track:Track, d:ReturnType<typeof createDrive>){
     if(d.canCut && !d.shotIndex)hint='再点 '+(touch?'漂移':keyLabel('drift'))+'　·　断位收车'
     else if(d.shots && d.gas>=1 && !d.nitro)hint='可接 '+(touch?'N₂O':keyLabel('nitro'))+' 氮气加速'
     else if(d.glow>.1 && !d.hit)hint='追光弯　·　集气 +10%'
+    if(sport && !d.hit && !d.wrongWay){
+      const cue=cornerGuide(track,d)
+      if(cue){
+        const direction=cue.side==='left'?'左':'右'
+        const button=touch?direction+'转':keyLabel(cue.side)
+        if(cue.action==='correct')hint='轻点 '+button+'　·　向'+direction+'微调'
+        else if(d.lap>1 || d.s>294){
+          hint=cue.action==='turn'?direction+'弯　·　'+button+' + '+(touch?'漂移':keyLabel('drift'))
+            :'前方'+direction+'弯　·　准备漂移'
+        }
+      }
+    }
     set(tip,hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
     if(sport){
