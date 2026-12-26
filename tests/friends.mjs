@@ -21,7 +21,7 @@ let browser
 async function driver(mobile){
   const page=await browser.newPage({
     viewport:mobile?{width:844,height:390}:{width:1152,height:648},
-    deviceScaleFactor:process.env.CI?0.5:1,hasTouch:mobile,isMobile:mobile,
+    deviceScaleFactor:process.env.CI?0.4:1,hasTouch:mobile,isMobile:mobile,
   })
   page.setDefaultTimeout(18000)
   // Observe the guest's real data channel so we can force one interrupted
@@ -96,10 +96,15 @@ async function makeRoom(h,g){
   await g.tap('#roomReady')
   await h.waitForSelector('#roomStart:enabled')
   const course=await h.textContent('.room-route h3')
-  await h.click('#roomPrev')
+  // Two real-time software WebGL contexts share one GPU on hosted runners.
+  // Use shorter circuits for the live session. The single-player suite
+  // renders the full lineup and the four-player simulations time every route.
+  const relay=url.endsWith('lan=1')
+  if(relay)for(let i=0;i<4;i++)await h.click('#roomPrev')
+  else await h.click('#roomNext')
   const next=await h.textContent('.room-route h3')
   assert.notEqual(course,next)
-  assert.equal(next,'雾都叠环')
+  assert.equal(next,relay?'晴橘海湾':'风机岬')
   await match(g,'.room-route h3',next)
   await g.waitForSelector('#roomReady[aria-pressed="false"]')
   assert.ok(await h.isDisabled('#roomStart'),'track change cancels readiness')
@@ -120,18 +125,29 @@ async function start(h,g){
 }
 
 async function drive(h,g){
+  await h.bringToFront()
   await h.keyboard.down('ArrowUp')
   // Drive both cars long enough for the *opponent* to move on each minimap.
-  await Promise.all([h,g].map(async p=>{
+  const moving=async p=>{
     const dot=p.locator(rival)
     const start=await dot.evaluate(d=>[d.cx.baseVal.value,d.cy.baseVal.value])
     await p.waitForFunction(([x,y])=>{
       const d=Array.from(document.querySelectorAll('#map [data-racer]')).find(el=>el.getClientRects().length)
       return d && Math.hypot(d.cx.baseVal.value-x,d.cy.baseVal.value-y)>1 &&
         Number(document.querySelector('#km').textContent)>35
-    },start)
+    },start,{timeout:30000,polling:100})
     assert.equal(await p.locator(rival).count(),1)
-  }))
+  }
+  try{
+    await Promise.all([moving(h),moving(g)])
+  }catch(error){
+    for(const p of [h,g])console.error(p===h?'host':'guest',await p.evaluate(()=>({
+      hidden:document.hidden, hud:['time','km','compare','count','position','tip'].map(k=>document.getElementById(k)?.textContent),
+      dots:Array.from(document.querySelectorAll('#map [data-racer]')).filter(el=>el.getClientRects().length)
+        .map(el=>[el.cx.baseVal.value,el.cy.baseVal.value])
+    })),faults)
+    throw error
+  }
   await h.keyboard.up('ArrowUp')
   await h.click('#pauseRace')
   await option(h,'继续比赛').waitFor()
@@ -169,10 +185,12 @@ async function retire(h,g,dropAtFinish=false){
 
 try{
   browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headless:true,
-    args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
+    args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader','--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows']})
   for(const mode of ['1','rtc']){
     url='http://127.0.0.1:'+service.address().port+'/?lan='+mode
     const h=await driver(false),g=await driver(true)
+    console.log('Opening two drivers via '+(mode==='1'?'LAN relay':'WebRTC'))
     await makeRoom(h,g)
     await start(h,g)
     await drive(h,g)
