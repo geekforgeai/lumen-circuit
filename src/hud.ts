@@ -205,7 +205,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       message='起漂　'+angle+'°'
     }
     const repeatKey=touch?key:drivingKey('throttle',sprayKey)
-    const carryHint=d.secondQueued?'已接二喷':d.shotIndex===1?'二喷 '+repeatKey:'接喷 '+key
+    const carryHint=d.secondQueued?'已接二喷':d.shotIndex===1?'二喷 '+repeatKey:d.canCarryDouble?'双喷 '+key+' ×2':'接喷 '+key
     if(d.shots && !d.shotIndex){
       const exit=d.shots===2?'双喷':'小喷'
       const timing=d.linkReady&&!auto?' · Link':'就绪'

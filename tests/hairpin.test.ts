@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDrive,type Track} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
+import {createLapDriver} from './lapDriver.ts'
 
 const gas={throttle:true,brake:false,steer:0,drift:false,nitro:false,spray:false}
 const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
@@ -40,6 +41,67 @@ test('deep steering preserves a tap, builds real curvature, coasts and gives pri
     assert.equal(deep.shots,2)
   }
 })
+
+test('Snow Owl can trim a deep drift, catch the angle again and straighten before switching',()=>{
+  for(const side of [-1,1])for(const kph of [180,280]){
+    const d=createDrive(line,'deep',62)
+    d.speed=kph/3.6
+    if(kph===280)d.nitro=2
+    const steer=(turn:number,n:number)=>{
+      for(let i=0;i<n;i++)d.step({...gas,steer:turn,drift:true})
+      return side*degrees(d.slipAngle)
+    }
+    const peak=steer(side,64)
+    const trimmed=steer(0,4)
+    assert.ok(trimmed<peak-7 && trimmed>peak-15)
+    assert.ok(steer(side,15)>peak-3)
+    assert.ok(Math.abs(steer(-side,8))<4)
+    assert.equal(d.switchCount,0)
+    assert.ok(steer(-side,4)<0)
+    assert.equal(d.switchCount,1)
+  }
+})
+
+test('early recovery after a wall hit requires steering away and cannot farm charge',()=>{
+  for(const side of [-1,1])for(const direction of [-1,1]){
+    const d=createDrive({...line,halfWidth:10},'deep',62)
+    d.speed=54
+    for(let i=0;i<150 && !d.hit;i++)d.step({...gas,steer:side,drift:true})
+    assert.ok(d.hit && d.speed<30)
+    const tank=d.gas
+    for(let i=1;i<=28;i++){
+      d.step({...gas,steer:direction,drift:true})
+      assert.ok(d.hit>0)
+      assert.equal(d.sliding,i>=19 && side!==direction)
+      assert.equal(d.gas,tank)
+      assert.equal(d.shots,0)
+    }
+  }
+})
+
+// Sweep 0–100 ms of delay. Use a budget across the whole set since a single
+// steering tick can change both the racing line and the branch taken.
+for(const id of ['frost','neon'] as const){
+  test('Snow Owl sustains exit doubles across delayed keyboard laps on '+id,()=>{
+    const track=getCourse(id)
+    let hits=0,doubles=0
+    for(let lag=0;lag<=6;lag++){
+      const d=createDrive(track,'deep',62)
+      const next=createLapDriver(track)
+      const queue:ReturnType<typeof next>[]=Array.from({length:lag},()=>gas)
+      for(let i=0;i<9000 && d.lap===1;i++){
+        const hit=d.hit,mini=d.miniCount
+        queue.push(next(d))
+        d.step(queue.shift()!)
+        if(d.hit>hit)hits++
+        if(d.miniCount>mini && d.doubleActive)doubles++
+      }
+      assert.equal(d.lap,2)
+    }
+    assert.ok(hits<=(id==='frost'?39:56),hits+' wall hits in 7 laps')
+    assert.ok(doubles>=(id==='frost'?100:112),doubles+' doubles in 7 laps')
+  })
+}
 
 test('the harbor turn prompt leaves time to initiate and pull back in deep mode',()=>{
   const t=getCourse('harbor')

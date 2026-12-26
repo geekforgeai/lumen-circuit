@@ -105,6 +105,23 @@ test('deep drift can be replayed by a host using a different steering profile',(
   assert.ok(peak>Math.PI/3)
 })
 
+test('host checkpoints preserve a late first and second spray across a deep reversal',()=>{
+  const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}])
+  // The reversal completes at tick 390, just before the first throttle tap.
+  for(let i=1;i<=402;i++){
+    const input={...gas(),steer:i<315?0:i<379?1:-1,drift:i>=315,spray:i===393 || i===402}
+    peer.r.tick(ms(i),()=>input)
+    if(i%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+    host.r.tick(ms(i),idle)
+    if(i%3===0)assert.ok(peer.r.apply(wire(host.r.snapshot())))
+    if(i===390)assert.ok(peer.d.canCarryDouble)
+    if(i===393)assert.ok(peer.d.canLinkSpray && !peer.d.canCarryDouble)
+  }
+  assert.equal(peer.d.switchCount,1)
+  assert.equal(peer.d.miniCount,2)
+  assert.ok(peer.d.doubleActive)
+})
+
 test('only the host can advance official distance; late or forged packets cannot rewrite a turn',()=>{
   const [host,peer]=bind()
   let reads=0

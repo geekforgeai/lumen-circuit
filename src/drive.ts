@@ -72,6 +72,8 @@ class Drive {
   private coast?: {elapsed:number, duration:number, drift:number, load:number}
   private reentryTicks = 0
   private carryTicks = 0
+  private carryPair = false
+  private pendingDouble = false
   private carryDuration = OVERLAP
   private linking = false
   private rejoining = false
@@ -168,6 +170,7 @@ class Drive {
   get slipAngle() { return this.heading-this.travelAngle }
   get coastingDrift() { return !!this.coast }
   get canLinkSpray() { return this.carryTicks>0 }
+  get canCarryDouble() { return this.canLinkSpray && this.carryPair }
   // Link is a delayed first press followed by a tight second press. It is
   // independent of carrying an unused jet into the next drift.
   get linkReady() {
@@ -180,7 +183,7 @@ class Drive {
     if(this.shotIndex)return (LINK_GAP-this.sinceShot+1)/(LINK_GAP+1)
     return (LINK_CLOSE-(FIRST-this.sprayTicks)+1)/(LINK_CLOSE-LINK_OPEN+1)
   }
-  get secondQueued() { return (this.shots===1 || this.canLinkSpray) && this.shotIndex===1 && this.bufferedSpray>0 }
+  get secondQueued() { return this.pendingDouble || ((this.shots===1 || this.canLinkSpray) && this.shotIndex===1 && this.bufferedSpray>0) }
   get reversingTo() {
     return this.free && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
       && (!this.returnTicks || this.returnTicks===RETURN)
@@ -234,6 +237,7 @@ class Drive {
     this.pullSide=this.reverseHold=this.exitSide=this.switchFlash=0
     // Braking cancels jets immediately. Leave tire recovery to updateSlip.
     this.reentryTicks=this.carryTicks=this.driftChain=0
+    this.pendingDouble=this.carryPair=false
     this.linking=false
     this.shots=this.sprayTicks=this.shotIndex=this.sinceShot=this.bufferedSpray=0
     this.bufferedSecond=0
@@ -249,11 +253,18 @@ class Drive {
     // to the angle actually reached, even if the driver trimmed it earlier.
     const coast=this.free && !this.counterTicks && this.drift*this.slideSide>.18
     if (this.driftReady) {
+      // A boosted switch can earn another jet before a queued second pulse
+      // has cleared the minimum gap. Keep that pulse separate from this bank.
+      if(this.profile==='deep' && this.canLinkSpray && this.shotIndex===1 && this.bufferedSpray){
+        this.pendingDouble=true
+        this.bufferedSpray=0
+      }
       this.linkFirst=this.linkJet=false
       this.bankCount++
       this.switchFlash=0
       this.cutExit=false
       this.carryTicks=0
+      this.carryPair=false
       this.shots=this.technical && this.doubleReady ? 2 : 1
       this.shotIndex=0
       this.sprayTicks=FIRST
@@ -292,7 +303,8 @@ class Drive {
     if(this.free && this.shots){
       // If the driver already fired on the way out, leave room to steer
       // between presses. Count from the first shot, not from the swap.
-      this.carryDuration=switching && this.shotIndex===1
+      this.carryPair=switching && this.profile==='deep' && this.shots===2
+      this.carryDuration=(switching || this.profile==='deep') && this.shotIndex===1
         ? Math.max(OVERLAP,LINK_GAP+1-this.sinceShot) : OVERLAP
       this.carryTicks=Math.min(this.carryDuration,this.sprayTicks)
     }
@@ -324,21 +336,29 @@ class Drive {
   private fireSpray(carried:boolean, manual:boolean) {
     this.linkJet=manual && !carried && this.shotIndex===1 && this.linkReady
     this.linkFirst=manual && !carried && !this.shotIndex && this.linkReady
-    this.carryTicks=0
+    // On a held reversal, the first press may arrive just after the swap.
+    // Only a banked pair can leave a second manual shot, timed from this press.
+    if(carried && manual && this.carryPair)this.carryTicks=this.carryDuration=LINK_GAP+1
+    else this.carryTicks=0
+    this.carryPair=false
     this.shots=carried?0:this.shots-1
     this.shotIndex++
-    this.miniCount++
-    this.sinceShot=0
     // Two separate edges just before the exit can spend two earned jets.
     // Carrying a single jet into a fresh slide never carries the second edge.
-    this.bufferedSpray=this.shots && this.bufferedSecond ? GAP+1 : 0
+    this.bufferedSpray=(this.shots || this.carryTicks) && this.bufferedSecond ? GAP+1 : 0
     this.bufferedSecond=0
     this.sprayTicks=this.shots ? SECOND : 0
-    this.doubleThrust=this.shotIndex===2
-    this.mini=this.linkJet ? 1.13 : this.doubleThrust ? .93 : .78
-    this.burstKind=this.nitro>0 ? 'combo' : this.shotIndex===2 ? 'double' : 'single'
-    this.burstFlash=1
     if (this.shotIndex===2) this.cutTicks=this.nitroCut=0
+    this.emitJet(this.shotIndex===2)
+  }
+
+  private emitJet(second:boolean) {
+    this.miniCount++
+    this.sinceShot=0
+    this.doubleThrust=second
+    this.mini=this.linkJet ? 1.13 : this.doubleThrust ? .93 : .78
+    this.burstKind=this.nitro>0 ? 'combo' : second ? 'double' : 'single'
+    this.burstFlash=1
   }
 
   private controls(input: DriveInput) {
@@ -353,7 +373,10 @@ class Drive {
     this.sideFlash=Math.max(0,this.sideFlash-DT/.32)
     if (this.cutTicks) this.cutTicks--
     if (this.reentryTicks) this.reentryTicks--
-    if (this.carryTicks && --this.carryTicks===0) this.bufferedSpray=0
+    if (this.carryTicks && --this.carryTicks===0) {
+      this.bufferedSpray=0
+      this.carryPair=false
+    }
     if (this.grazeTicks) this.grazeTicks--
     if (!input.drift) this.cutPressTicks=0
     else if (this.cutPressTicks) this.cutPressTicks--
@@ -376,7 +399,9 @@ class Drive {
     const turningIn = this.steer * turn > 0
     const free=this.free
     const response=input.drift || Math.abs(this.drift)>.01 ? 1 : this.tune.turn
-    this.steer = approach(this.steer, turn, DT * (free ? (turningIn?14:21) : (turningIn ? 7 : 11))*response)
+    const nudge=turn ? this.jetControl*clamp((this.speed-54)/18,0,1) : 0
+    const steerRate=free ? (turningIn?14:21)*(1+.45*nudge) : (turningIn ? 7 : 11)
+    this.steer = approach(this.steer, turn, DT * steerRate*response)
     const entry=free ? turn : this.steer
 
     let spentNitro=false
@@ -393,7 +418,10 @@ class Drive {
     }
     this.wasNitro = input.nitro
 
-    if (this.speed < 12 || input.brake || this.hit > 0) {
+    // In the last ~160 ms of a collision, allow an escape drift away from
+    // the wall. The original slowdown and charge lockout still apply.
+    const escaping=this.profile==='deep' && this.hit<.35 && this.hitSide*turn<-.15
+    if (this.speed < 12 || input.brake || (this.hit>0 && !escaping)) {
       this.dropSlide()
       this.cancelJets()
     } else {
@@ -438,9 +466,14 @@ class Drive {
       const transfer=swap ? this.counterLoad : 0
       // Finish a carried double before this corner can replace it. One
       // throttle edge must never also spend the newly earned first jet.
-      if(press && !auto && this.canLinkSpray && this.shotIndex===1 && this.sinceShot>=GAP){
-        this.fireSpray(true,true)
-        press=false
+      if(!auto && this.canLinkSpray && this.shotIndex===1){
+        if(this.sinceShot>=GAP && (press || (this.profile==='deep' && this.bufferedSpray))){
+          this.fireSpray(true,true)
+          press=false
+        }else if(press && this.profile==='deep'){
+          this.bufferedSpray=BUFFER
+          press=false
+        }
       }
       // A simultaneous throttle tap must not close a short drift before the
       // countersteer can register. Lifting Shift still banks it immediately.
@@ -455,7 +488,9 @@ class Drive {
           if(pausePull)this.returnTicks=grace
         }
       }
-      if(free && opposite && (this.driftReady || this.exitSide) && this.speed>=54 && this.reverseHold)
+      // Keep a short gap between keys consistent as the car loses speed.
+      const pullSpeed=this.profile==='deep' ? 60/3.6 : 54
+      if(free && opposite && (this.driftReady || this.exitSide) && this.speed>=pullSpeed && this.reverseHold)
         this.returnTicks=RETURN
       // A chord can span several keyboard scans. Accept Shift slightly before
       // countersteer, but never extend the 350 ms cut window or infer a turn.
@@ -487,13 +522,20 @@ class Drive {
       // Resolve the cut before sampling a simultaneous spray. Allow an early
       // press at the exit, but never turn one held key into two shots.
       if (press && (this.driftReady || this.shots || this.carryTicks)) {
-        if(this.bufferedSpray && (this.doubleReady || this.shots===2)){
+        // Two quick edges can precede the third tick that qualifies the pull.
+        // fireSpray discards the second edge if the exit earned only one.
+        if(this.bufferedSpray && (this.doubleReady || this.shots===2 || (this.profile==='deep' && this.driftReady))){
           // Only the two most recent edges can be spent, each with its own expiry.
           if(this.bufferedSecond)this.bufferedSpray=this.bufferedSecond
           this.bufferedSecond=BUFFER
         }else this.bufferedSpray=BUFFER
       }
-      if(!this.shotIndex || this.sinceShot>=GAP){
+      if(this.pendingDouble){
+        if(this.sinceShot>=GAP){
+          this.pendingDouble=false
+          this.emitJet(true)
+        }
+      }else if(!this.shotIndex || this.sinceShot>=GAP){
         if(this.carryTicks && (this.bufferedSpray || (auto && !this.shotIndex)))this.fireSpray(true,!auto)
         else if(this.shots && (this.bufferedSpray || (auto && (!this.shotIndex || this.sinceShot>=14)))) this.fireSpray(false,!auto)
       }
@@ -508,6 +550,8 @@ class Drive {
   }
 
   private get pace() { return clamp((Math.abs(this.speed)-20)/65,0,1) }
+  // Fade the extra steering authority over the last 125 ms of an exit jet.
+  private get jetControl() { return this.profile==='deep' ? Math.min(1,this.mini*8) : 0 }
   private get pulling() { return this.straightening || this.canCut || !!this.pullSide || !!this.exitSide }
 
   // Opposite tire load builds while the chassis crosses neutral. It can
@@ -524,8 +568,8 @@ class Drive {
   private rotateBody(previous:number, target:number, pulling:boolean, trim:boolean) {
     const closing=pulling || this.drift*this.slideSide<0 || (!this.drift && Math.abs(previous)>.06)
     const extra=this.profile==='deep'?clamp((Math.abs(previous)-.82)/.22,0,1):0
-    const cap=this.aligningCut ? 12 : closing ? 8+2*extra : trim ? 3 : 3.7
-    const accel=this.aligningCut ? 360 : closing ? 225+75*extra : 125
+    const cap=this.aligningCut ? 12 : closing ? 8+2.5*extra : trim ? 3 : 3.7
+    const accel=this.aligningCut ? 360 : closing ? 225+95*extra : 125
     const step=accel*DT
     const delta=target-previous
     const limit=clamp(Math.sqrt(2*accel*Math.abs(delta))-.5*step,step,cap)
@@ -613,8 +657,11 @@ class Drive {
     this.angleLoad=approach(this.angleLoad,load,DT*(load>this.angleLoad?2:slide?2.9:4.2))
     // Build the extra angle only while holding full lock. A lift trims the
     // tail, while coasting above carries the stored slip into the exit.
-    const deep=this.profile==='deep' && lock>.95 && inward>0 && !pulling && !swapping && this.angleLoad>=.98
-    this.deepLock=approach(this.deepLock,deep?1:0,DT*(deep?2:pulling?9:4))
+    // A brief lift can trim an established deep slide. Restoring full input
+    // catches the existing angle sooner, without making a new tap bite harder.
+    const loaded=this.angleLoad>=.98 || (this.deepLock>.32 && this.angleLoad>.80)
+    const deep=this.profile==='deep' && lock>.95 && inward>0 && !pulling && !swapping && loaded
+    this.deepLock=approach(this.deepLock,deep?1:0,DT*(deep?2:pulling?9:turn?4:3))
     if(!this.drift)this.angleLoad=0
   }
 
@@ -706,13 +753,16 @@ class Drive {
       // after release. After 10 ticks, ramp back to full lock over 300 ms.
       const speedMix=clamp((v-50)/18,0,1)
       const tap=clamp((28-this.steeringTicks)/18,0,1)
-      lock*=1-.30*speedMix*tap
+      lock*=1-(.30-.25*this.jetControl)*speedMix*tap
       response+=speedMix*((turn ? .50 : .54)-response)
     }
     // The rear breaks loose before the front tires are fully loaded. Let the
     // body open faster than the path tightens, especially on short taps.
     const loadLoss=this.slideSide && !pulling ? .03*slip*(1-this.angleLoad) : 0
-    let targetRate=lock*(1-loadLoss)*this.speed/turnRadius
+    // With a jet still pushing, the front tires can bite sooner on the next
+    // bend. Blend out as the rear loads so full-lock radius stays unchanged.
+    const entryGrip=1+.25*this.jetControl*(1-grip)*fast
+    let targetRate=lock*entryGrip*(1-loadLoss)*this.speed/turnRadius
     // Tire force takes time to unwind. A larger sideslip prolongs the
     // existing turn, but cannot start a turn on its own. Keep the extra
     // distance bounded at boost speeds and let countersteer take priority.
