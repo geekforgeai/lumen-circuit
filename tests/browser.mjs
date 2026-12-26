@@ -9,7 +9,12 @@ const browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headl
 const url=pathToFileURL(resolve('dist/逐光环线.html')).href
 const faults=[]
 async function open(mobile){
-  const p=await browser.newPage({viewport:mobile?{width:844,height:390}:{width:1280,height:720},hasTouch:mobile,isMobile:mobile})
+  // Keep CSS layout and controls at their actual sizes. Hosted runners use
+  // software WebGL, so draw fewer pixels there during the multi-lap runs.
+  const p=await browser.newPage({
+    viewport:mobile?{width:844,height:390}:{width:1280,height:720},
+    deviceScaleFactor:process.env.CI?0.5:1,hasTouch:mobile,isMobile:mobile,
+  })
   p.on('console',msg=>{if(msg.type()==='error'){console.log(msg.text().slice(0,300));faults.push(msg.text())}})
   p.on('pageerror',e=>{faults.push(e.message);console.log(e)})
   // Drive an explicit animation clock so physics can be exercised on a software GPU.
@@ -22,10 +27,10 @@ async function open(mobile){
     }
     window.queue=[]
     window.freeze=()=>{window.testClock=performance.now()}
-    window.tick=ms=>{
+    window.tick=(ms,maxFrame=165)=>{
       let left=ms
       while(left>0){
-        const delta=Math.min(165,left)
+        const delta=Math.min(maxFrame,left)
         window.testClock+=delta
         const pending=window.queue.splice(0)
         for(const f of pending) f(window.testClock)
@@ -39,6 +44,9 @@ async function open(mobile){
 }
 const shot=(p,name)=>p.screenshot({path:'.review/'+name+'.jpg',quality:92})
 const step=(p,ms)=>p.evaluate(x=>window.tick(x),ms)
+// Use the full 250 ms frame budget only on long hands-off stretches.
+// Countdown and timed inputs still use the shorter frames above.
+const cruise=(p,ms)=>p.evaluate(x=>window.tick(x,250),ms)
 async function manualDouble(p,fire){
   await fire()
   await step(p,65)
@@ -115,11 +123,12 @@ async function desktop(){
   assert.ok(Number(await p.textContent('#km'))>5,'R keeps held throttle active')
   for(let i=0;i<35;i++){
     if(await p.isVisible('#overlay'))break
-    await step(p,2400)
+    await cruise(p,2400)
   }
   await p.keyboard.up('w')
   await shot(p,'finish')
   assert.equal(await p.textContent('#heading'),'刷新个人纪录')
+  await p.locator('#ghostMessage[data-save="saved"]').waitFor()
   const best=await p.textContent('#bestTime')
   console.log('completed, best',best)
   const readTrial=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('lumen.harbor.trial.v1')))
@@ -202,8 +211,9 @@ async function freeCorner(){
   await shot(p,'freeCut')
   await manualDouble(p,()=>p.keyboard.press('f'))
   await shot(p,'freeExit')
-  for(let i=0;i<40&&!await p.isVisible('#overlay');i++)await step(p,2200)
+  for(let i=0;i<40&&!await p.isVisible('#overlay');i++)await cruise(p,2200)
   assert.match(await p.textContent('#heading'),/刷新个人纪录/)
+  // Deliberately reload without waiting for the asynchronous ghost save.
   await p.reload()
   await begin(p)
   assert.match(await p.textContent('#compare'),/幽灵/)
@@ -254,7 +264,7 @@ async function competition(){
   const laps=new Set()
   for(let i=0;i<90&&!await p.isVisible('#overlay');i++){
     laps.add(await p.textContent('#lap'))
-    await step(p,2900)
+    await cruise(p,2900)
   }
   await p.keyboard.up('w')
   await shot(p,'results')

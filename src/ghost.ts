@@ -187,10 +187,7 @@ export async function loadGhost(track: Track, profile: Profile = 'assist'): Prom
   return local && (!stored || local.time < stored.time) ? local : stored
 }
 
-export async function saveGhost(run: GhostRun): Promise<boolean> {
-  const slot = Object.values(slots).find(s => s.version === run?.version)
-  if (!slot || !valid(run, run, slot)) return false
-  if (await database(run, slot, run)) return true
+function saveFallback(run: GhostRun, slot: Slot): boolean {
   try {
     const old = fallback(run, slot)
     if (old && old.time <= run.time) return true
@@ -202,4 +199,18 @@ export async function saveGhost(run: GhostRun): Promise<boolean> {
     localStorage.setItem(slot.key, JSON.stringify({...run, frames: btoa(binary)}))
     return true
   } catch { return false }
+}
+
+export async function saveGhost(run: GhostRun): Promise<boolean> {
+  const slot = Object.values(slots).find(s => s.version === run?.version)
+  if (!slot || !valid(run, run, slot)) return false
+  // A refresh can interrupt the IndexedDB transaction just after the finish
+  // panel appears. Keep a synchronous copy only when leaving mid-write.
+  const onExit = () => saveFallback(run, slot)
+  globalThis.addEventListener?.('pagehide', onExit, {once: true})
+  try {
+    return !!(await database(run, slot, run)) || saveFallback(run, slot)
+  } finally {
+    globalThis.removeEventListener?.('pagehide', onExit)
+  }
 }

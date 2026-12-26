@@ -317,14 +317,7 @@ function finish(){
   const prior=ghost?.time
   const run=recording?.finish(d.lastLap)
   const replace=!!run&&(!ghost||run.time<ghost.time)
-  let note=run?'幽灵已保留，下次挑战可继续追赶。':'本圈超过录制限制，仅保留成绩。'
-  if(replace && run){
-    ghost=run
-    note=prior?'已刷新幽灵车，下次开跑即可挑战。':'已生成首个幽灵车，再跑一圈与它同场。'
-    saveGhost(run).then(ok=>{
-      if(!ok && ghost===run && el('ghostMessage'))el('ghostMessage').textContent='本地存储不可用，幽灵仅在本次页面中保留。'
-    })
-  }
+  const note=replace?'正在保存幽灵车…':run?'幽灵已保留，下次挑战可继续追赶。':'本圈超过录制限制，仅保留成绩。'
   const isBest=!record.best||record.best>d.lastLap
   record.laps++;record.minis+=d.miniCount;record.speed=Math.max(record.speed,Math.round(d.topSpeed*3.6))
   if(isBest)record.best=d.lastLap
@@ -336,6 +329,16 @@ function finish(){
     '<p id="ghostMessage">'+(showGhost?note:'幽灵显示已关闭，可在暂停界面开启。')+'</p>'+
     (!storageOK?'<p>成绩仅在当前页面保留。</p>':''),
     [['再跑一圈',start],['返回大厅',garage]],garage)
+  if(replace && run){
+    ghost=run
+    const message=el('ghostMessage')
+    message.dataset.save='pending'
+    saveGhost(run).then(ok=>{
+      message.dataset.save=ok?'saved':'failed'
+      if(!ok)message.textContent='本地存储不可用，幽灵仅在本次页面中保留。'
+      else if(showGhost)message.textContent=prior?'已刷新幽灵车，下次开跑即可挑战。':'已保存首个幽灵车，再跑一圈与它同场。'
+    })
+  }
 }
 function respawn(){
   if(mode==='drive'){

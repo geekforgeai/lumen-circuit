@@ -112,6 +112,45 @@ test('local fallback survives a round trip and rejects corrupt, slower and stale
   }
 })
 
+test('leaving before the database commit preserves a valid ghost without replacing a faster one', async t => {
+  const values = localSlots(t)
+  const page = new EventTarget()
+  const request = {onerror: () => {}}
+  const globals = {
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+    indexedDB: {open: () => request},
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, {configurable: true, value})
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const fast = recordLap(false, 'tech').run
+  const slow = recordLap(true, 'tech').run
+  assert.ok(slow.time > fast.time)
+  const key = 'lumen.harbor.ghost.tech'
+  for (const run of [fast, slow]) {
+    const pending = saveGhost(run)
+    if (run === fast) assert.equal(values.size, 0)
+    page.dispatchEvent(new Event('pagehide'))
+    const copy = JSON.parse(values.get(key)!)
+    assert.equal(copy.time, fast.time)
+    assert.deepEqual(Buffer.from(copy.frames, 'base64'), Buffer.from(fast.frames.buffer))
+    request.onerror()
+    assert.ok(await pending)
+  }
+  const pending = saveGhost(fast)
+  request.onerror()
+  assert.ok(await pending)
+  values.clear()
+  page.dispatchEvent(new Event('pagehide'))
+  assert.equal(values.size, 0, 'settled writes must detach their exit listener')
+})
+
 test('sport and assist have isolated fastest laps, and the existing storage slot still works', async t => {
   const values = localSlots(t)
   const assist = recordLap().run
