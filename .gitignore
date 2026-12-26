@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.review/
+*.log
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Local planning documents and concept studies, not game dependencies
+/逐光环线-概念效果图/
+/逐光环线-游戏设计与实施方案.md

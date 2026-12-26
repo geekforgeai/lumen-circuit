@@ -1,0 +1,66 @@
+import * as T from 'three'
+import { createCar } from './car'
+import type { Track } from './drive'
+
+const paint=[
+  [0x1deafa,0xffffff,0x47dcff],
+  [0xff4f54,0x671d40,0xffede5],
+  [0xffbe09,0x242445,0xff7923],
+  [0x9d66ff,0x2a125d,0xffabe8],
+  [0x20d893,0x074870,0xc9fb35],
+  [0xff74bc,0xffecfa,0x912078]
+] as const
+export const teamColors=paint.map(c=>'#'+c[0].toString(16).padStart(6,'0'))
+export type Pose={s:number,offset:number,heading:number,speed:number,steer:number,drift:number,boost:number}
+export type Traffic={id:number,name:string,state:Pose,place?:number}
+
+// id 0 is used for the translucent non-contact rival in time trial mode only.
+export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera) {
+  const fleet=new Map<number,ReturnType<typeof createCar>>()
+  const labelRoot=document.getElementById('names')!
+  const labels=paint.map((_,i)=>{
+    const label=document.createElement('div')
+    label.style.setProperty('--car',teamColors[i])
+    label.hidden=true
+    labelRoot.append(label)
+    return label
+  })
+  const tag=new T.Vector3()
+  const boxes:{x:number,z:number}[]=[]
+  function render(others:Traffic[],player:Pose,dt:number){
+    for(const model of fleet.values())model.root.visible=false
+    for(const label of labels)label.hidden=true
+    boxes.length=0
+    for(const {id,name,state:q,place} of others) {
+      const dist=T.MathUtils.euclideanModulo(q.s-player.s+track.length/2,track.length)-track.length/2
+      if(dist < -6 || dist > 250) continue
+      // Keep a car behind us out of the chase camera. Hide a ghost on overlap.
+      const reach=Math.hypot(dist,q.offset-player.offset)
+      if((dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && (dist< -1||reach<1.8)))continue
+      if(!fleet.has(id)){
+        const model=createCar(paint[id],!id,id||7)
+        fleet.set(id,model);scene.add(model.root)
+      }
+      const car=fleet.get(id)!
+      const p=track.sample(q.s)
+      const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
+      car.root.visible=true
+      car.root.position.set(x,0,z)
+      car.root.rotation.y=Math.atan2(-p.tx,-p.tz)-q.heading
+      car.update(dt,q.speed,q.steer,q.boost,q.drift)
+      if(dist<2 || dist>83)continue
+      tag.set(x,1.91,z).project(camera)
+      const u=50+50*tag.x,v=50-50*tag.y
+      if(tag.z>1||tag.z<0||u<4||u>96||v<24||v>58)continue
+      if(boxes.some(b=>Math.abs(b.x-u)<6.5&&Math.abs(b.z-v)<4.5))continue
+      boxes.push({x:u,z:v})
+      const label=labels[id]
+      const caption=place?place+'  '+name:name
+      if(label.textContent!==caption)label.textContent=caption
+      label.style.left=u+'%';label.style.top=v+'%'
+      label.style.opacity=String(Math.min(1,(83-dist)/32))
+      label.hidden=false
+    }
+  }
+  return render
+}

@@ -1,0 +1,156 @@
+import type {createDrive, Track} from './drive'
+import { autoSpray, keyLabel } from './bindings'
+import { teamColors, type Traffic } from './traffic'
+import type { Racer } from './race'
+
+export const el = (id:string)=>document.getElementById(id)!
+export function clock(seconds:number){
+  const hundredths=Math.max(0,Math.floor(seconds*100))
+  const pad=(n:number)=>String(n).padStart(2,'0')
+  return pad(Math.floor(hundredths/6000))+':'+pad(Math.floor(hundredths/100)%60)+'.'+pad(hundredths%100)
+}
+export function createHud(track:Track, d:ReturnType<typeof createDrive>){
+  const route=Array.from({length:270},(_,i)=>track.sample(track.length*i/270))
+  const xs=route.map(p=>p.x),zs=route.map(p=>p.z)
+  const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
+  const scale=Math.min(214/w,132/h)
+  function point(p:{x:number,z:number}) {
+    return [120+(p.x-x0-w/2)*scale,78+(p.z-z0-h/2)*scale]
+  }
+  function move(id:string,xy:number[]) {
+    el(id).setAttribute('cx',String(xy[0]))
+    el(id).setAttribute('cy',String(xy[1]))
+  }
+  for(const id of ['mapRoute','mapped']) el(id).setAttribute('d','M'+route.map(p=>point(p).join(',')).join('L')+'Z')
+  move('flag',point(route[0]))
+  const tanks=[el('tank1'),el('tank2')]
+  const km=el('km'),timer=el('time'),rpm=el('rpm'),race=el('race'),tip=el('tip'),pop=el('pop')
+  const sprayButton=el('sprayButton')
+  const set=(e:HTMLElement,v:string)=>{if(e.textContent!==v)e.textContent=v}
+  const markers=teamColors.map(color=>{
+    const mark=document.createElementNS('http://www.w3.org/2000/svg','circle')
+    mark.setAttribute('fill',color)
+    mark.setAttribute('stroke','#082048')
+    mark.setAttribute('r','6.2')
+    mark.setAttribute('stroke-width','1.75')
+    el('map').insertBefore(mark,el('dot'))
+    return mark
+  })
+  function controls(){
+    const spray=autoSpray()?'自动小喷':'<kbd>'+keyLabel('spray')+'</kbd> 小喷'
+    const actions=['<kbd>'+keyLabel('throttle')+'</kbd> 加速','<kbd>'+keyLabel('left')+'</kbd><kbd>'+keyLabel('right')+'</kbd> 转向',
+      '<kbd>'+keyLabel('drift')+'</kbd> 漂移',spray,'<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
+    el('keys').innerHTML=actions.map(label=>'<span>'+label+'</span>').join('')
+    el('resetCar').title='复位 '+keyLabel('reset')
+    el('pauseRace').title='暂停 '+keyLabel('pause')
+    for(const id of ['resetCar','pauseRace'])el(id).setAttribute('aria-label',el(id).title)
+  }
+  controls()
+  function display(active:boolean,touch:boolean,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+    const sport=d.profile==='sport'
+    const me=pack?.find(r=>!r.id)
+    const compare=el('compare')
+    const position=el('position')
+    if(me && pack){
+      const rank=pack.indexOf(me)+1
+      if(position.dataset.rank!==String(rank)){
+        position.dataset.rank=String(rank)
+        position.innerHTML='<em>'+rank+'</em> / 6'
+      }
+      set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport?' · 自由操控':''))
+      set(compare,me.times.length?'上圈　'+clock(d.lastLap):'白帆港')
+    }else{
+      position.dataset.rank=''
+      set(position,'白帆港')
+      set(el('lap'),sport?'计时 · 自由操控':'计时挑战')
+      set(compare,ghost?'幽灵　'+clock(ghost):'单圈 · 2.02 km')
+    }
+    const split=el('delta')
+    set(split,delta!=null?(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s':'')
+    split.classList.toggle('behind',!!delta && delta>0)
+    for(const m of markers)m.style.display='none'
+    for(const o of others){
+      const xy=point(track.sample(o.state.s))
+      const mark=markers[o.id]
+      mark.setAttribute('cx',String(xy[0]));mark.setAttribute('cy',String(xy[1]))
+      mark.style.display=''
+    }
+    const speed=Math.round(Math.abs(d.speed)*3.6)
+    set(km,String(speed))
+    set(timer,clock(me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed)))
+    rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
+    el('streaks').style.opacity=String(d.boost*.9)
+    move('dot',point(track.sample(d.s)))
+    el('mapped').setAttribute('stroke-dashoffset', String(1-d.progress))
+    race.classList.toggle('hit',d.hit>.69)
+    tanks.forEach((e,i)=>{
+      e.style.transform='scaleX('+Math.min(1,Math.max(0,d.gas-i))+')'
+      e.classList.toggle('ready',d.gas>=i+1)
+    })
+    const ready=active && (d.shots>0 || d.canLinkSpray)
+    sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
+    pop.classList.toggle('timed',ready)
+    if(ready)pop.style.setProperty('--window',String(d.sprayWindow))
+    if(!active){set(tip,'');set(pop,'');return}
+    let hint=''
+    // Lead the sport corner entry and countersteer by approximately 0.2 s.
+    const turnIn=sport?148:136
+    const firstRight=sport && d.lap===1 && d.s>=turnIn && d.s<294
+    const cueCounter=firstRight && d.s>=268 && d.driftReady && d.drift>.35 && d.steer>=0
+    if(d.wrongWay)hint='正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
+    else if(speed<12 && !touch)hint='按住 '+keyLabel('throttle',true)+' 加速'
+    else if(me && d.lap>1 && d.lap<=3 && d.elapsed<1.8)hint=d.lap===3?'最后一圈':'第 2 圈'
+    else if(d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':keyLabel('left')+' / '+keyLabel('right')+' 转向　·　'+keyLabel('brake')+' 刹车'
+    else if(d.lap===1 && d.s>=(sport?100:75) && d.s<turnIn)hint='前方右弯　·　准备漂移'
+    else if(d.lap===1 && d.s>=turnIn && d.s<198 && !d.driftReady)hint=touch?'右弯　·　按住右转和漂移':'右弯　·　按住 '+keyLabel('right')+' + '+keyLabel('drift')
+    else if(cueCounter)
+      hint=touch?'轻点左转　·　拉正车头':'轻点 '+keyLabel('left')+'　·　拉正车头'
+    else if(d.lap===1 && d.s>298 && d.s<400 && d.gas>=1 && !d.nitro)hint=touch?'点击 N₂O 加速':'按 '+keyLabel('nitro')+' 释放氮气'
+    else if(d.s>1930 && d.splits.length===2 && (!me||d.lap===3))hint='终点冲刺'
+    const gate=d.splits.at(-1)
+    if(!me && gate && d.elapsed-gate<1.45)hint='计时门 '+d.splits.length+'　·　'+clock(gate)
+    if(sport && d.hit>0 && !d.wrongWay){
+      const side=d.offset>0?'left':'right'
+      const direction=side==='left'?'左':'右'
+      hint=touch?'轻点'+direction+'转回正':'轻点 '+keyLabel(side)+' 向'+direction+'回正'
+    }else if(!sport && d.hit>.55)hint='擦碰护栏　·　向路中转向'
+    const auto=autoSpray(),key=touch?'小喷':keyLabel('spray')
+    if(d.canCut && !d.shotIndex)hint='再点 '+(touch?'漂移':keyLabel('drift'))+'　·　断位收车'
+    else if(d.shots && d.gas>=1 && !d.nitro)hint='可接 '+(touch?'N₂O':keyLabel('nitro'))+' 氮气加速'
+    else if(d.glow>.1 && !d.hit)hint='追光弯　·　集气 +10%'
+    set(tip,hint)
+    let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
+    if(sport){
+      if(cueCounter)driftTip='反打收漂'
+      else if(firstRight && d.s<268 && d.drift>.35 && d.steer>=0)driftTip='保持漂移'
+    }else if(d.s>=136 && d.s<264)driftTip='保持漂移'
+    else if(d.s>=264 && d.s<305)driftTip='松开转向和漂移'
+    let message=d.nitro>.1?'N₂O  加速':''
+    const angle=Math.round(Math.abs(d.slipAngle)*180/Math.PI)
+    if(d.driftReady){
+      message=sport && d.driftChain>1?'连漂 ×'+d.driftChain+' · '+(d.doubleReady?'双喷':'小喷'):driftTip
+      if(sport && angle>4)message+='　'+angle+'°'
+    }else if(sport && d.sliding && angle>4){
+      message='起漂　'+angle+'°'
+    }
+    if(d.shots && !d.shotIndex){
+      message=(d.cutExit?'断位 · ':'')+(d.shots===2?'双喷':'小喷')+'就绪　'+key
+    }else if(d.canLinkSpray && !auto){
+      message='接喷　'+key
+    }else if(d.mini>0 && (d.burstFlash || !d.driftReady) && !(d.driftReady && d.driftChain>1)
+      && !(sport && d.sliding && !d.burstFlash)){
+      const linked=d.burstKind==='combo'
+      const prefix=linked?(d.cutExit && d.shotIndex===2?'断位 · 氮气':'氮气'):d.cutExit?'断位':''
+      message=prefix+(d.shotIndex===2?'双喷':d.shots?'一喷'+(auto?'':'　再按 '+key):'小喷')
+    }
+    if(d.reversingTo && !auto){
+      message=(d.reversingTo<0?'← ':'')+'接喷 '+key+(d.reversingTo>0?' →':'')
+    }else if(d.switchFlash>0 && !d.driftReady && !d.shots && !d.cutFlash){
+      const action=d.canLinkSpray&&!auto?'接喷 '+key:d.shotIndex>0?'接喷成功':'漂移换向'
+      message=(d.drift<0?'← ':'')+action+(d.drift>0?' →':'')
+    }
+    pop.dataset.kind=d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''
+    set(pop,message)
+  }
+  return {display,controls}
+}

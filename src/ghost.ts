@@ -1,0 +1,205 @@
+import type { createDrive, Track } from './drive.ts'
+
+type Drive = ReturnType<typeof createDrive>
+type Pose = Pick<Drive, 's' | 'offset' | 'heading' | 'speed' | 'steer' | 'drift' | 'boost'>
+
+const HZ = 60
+const STRIDE = 7
+const MAX_TIME = 10 * 60
+const MAX_FLOATS = (HZ * MAX_TIME + 1) * STRIDE
+// Keep existing assistance recordings in place. Each profile owns its format and best lap.
+const slots = {
+  assist: {version: 'harbor-1/07/drive-1/pose-1', key: 'lumen.harbor.ghost', maxSpeed: 84},
+  sport: {version: 'harbor-1/07/sport-1/pose-1', key: 'lumen.harbor.ghost.sport', maxSpeed: 84},
+  tech: {version: 'harbor-1/07/tech-1/pose-1', key: 'lumen.harbor.ghost.tech', maxSpeed: 96},
+  techAssist: {version: 'harbor-1/07/tech-assist-1/pose-1', key: 'lumen.harbor.ghost.techAssist', maxSpeed: 96},
+} as const
+type Profile = keyof typeof slots
+type Slot = typeof slots[Profile]
+
+export type GhostRun = {
+  version: string
+  time: number
+  length: number
+  halfWidth: number
+  frames: Float32Array
+}
+
+/** Sample at physics ticks, independent of render frame rate and pause duration. */
+export function createRecorder(track: Track, profile: Profile = 'assist') {
+  const slot = slots[profile]
+  const frames = new Float32Array(MAX_FLOATS)
+  let used = 0, distance = 0, previous = 0, finishTime = 0
+  const { length, halfWidth } = track
+
+  function capture(d: Drive) {
+    if (used >= MAX_FLOATS || finishTime) return
+    // Unwrap both forward and reverse crossings for interpolation near the start.
+    const ds = d.s - previous
+    distance += ds - Math.round(ds / length) * length
+    previous = d.s
+    frames[used++] = distance
+    frames[used++] = d.offset
+    frames[used++] = d.heading
+    frames[used++] = d.speed
+    frames[used++] = d.steer
+    frames[used++] = d.drift
+    frames[used++] = d.boost
+    if (d.lap === 2) finishTime = d.lastLap
+  }
+
+  function finish(seconds: number): GhostRun | null {
+    if (!finishTime || seconds !== finishTime || used < 2 * STRIDE) return null
+    const data = frames.slice(0, used)
+    // The timing gate lies between the final two simulation steps.
+    const last = used - STRIDE
+    const amount = Math.max(0, Math.min(1, seconds * HZ - (used / STRIDE - 2)))
+    data[last] = length
+    for (let i = last + 1; i < used; i++) {
+      data[i] = data[i - STRIDE] + (data[i] - data[i - STRIDE]) * amount
+    }
+    const run = {version: slot.version, time: seconds, length, halfWidth, frames: data}
+    return valid(run, track, slot) ? run : null
+  }
+  return { capture, finish }
+}
+
+function frameTime(run: GhostRun, index: number) {
+  return index === run.frames.length / STRIDE - 1 ? run.time : index / HZ
+}
+
+export function sampleGhost(run: GhostRun, seconds: number): Pose | null {
+  if (!(seconds >= 0 && seconds <= run.time)) return null
+  const { frames, length } = run
+  const index = Math.min(Math.floor(seconds * HZ), frames.length / STRIDE - 2)
+  const dt = frameTime(run, index + 1) - index / HZ
+  const alpha = dt > 0 ? (seconds - index / HZ) / dt : 1
+  const at = (column: number) => {
+    const i = index * STRIDE + column
+    return frames[i] + (frames[i + STRIDE] - frames[i]) * alpha
+  }
+  const s = seconds === run.time ? 0 : (at(0) % length + length) % length
+  return { s, offset: at(1), heading: at(2), speed: at(3), steer: at(4), drift: at(5), boost: at(6) }
+}
+
+// First arrival at each position wins, including laps with reversing or stops.
+const peakDistances = new WeakMap<GhostRun, Float32Array>()
+export function ghostDelta(run: GhostRun, d: Drive): number | null {
+  if (d.lap > 1) return d.lastLap - run.time
+  if (d.progress <= 0) return d.s > .001 ? null : d.elapsed
+  let peaks = peakDistances.get(run)
+  if (!peaks) {
+    peaks = new Float32Array(run.frames.length / STRIDE)
+    for (let i = 1; i < peaks.length; i++) {
+      peaks[i] = Math.max(peaks[i - 1], run.frames[i * STRIDE])
+    }
+    peakDistances.set(run, peaks)
+  }
+  let lo = 0, hi = peaks.length - 1
+  const distance = d.progress * run.length
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1
+    if (peaks[mid] >= distance) hi = mid
+    else lo = mid
+  }
+  const start = run.frames[lo * STRIDE]
+  const span = run.frames[hi * STRIDE] - start
+  const alpha = span > 0 ? Math.min(1, (distance - start) / span) : 1
+  return d.elapsed - (lo / HZ + alpha * (frameTime(run, hi) - lo / HZ))
+}
+
+type Course = Pick<Track, 'length' | 'halfWidth'>
+function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
+  if (!data || typeof data !== 'object') return false
+  const {version, time, length, halfWidth, frames} = data as GhostRun
+  if (version !== slot.version || length !== track.length || halfWidth !== track.halfWidth ||
+      !Number.isFinite(time) || !(time > 0 && time <= MAX_TIME) ||
+      !(frames instanceof Float32Array) || frames.length > MAX_FLOATS ||
+      frames.length < 2 * STRIDE || frames.length % STRIDE !== 0) return false
+  const ticks = frames.length / STRIDE - 1
+  if (time * HZ < ticks - 1 - 1e-6 || time * HZ > ticks + 1e-6 ||
+      frames[0] !== 0 || frames[frames.length - STRIDE] !== Math.fround(length)) return false
+  for (let i = 0; i < frames.length; i += STRIDE) {
+    const ds = i ? frames[i] - frames[i - STRIDE] : 0
+    if (!(Math.abs(ds) <= 2.5 && Math.abs(frames[i + 1]) <= halfWidth &&
+        Math.abs(frames[i + 2]) <= Math.PI && Math.abs(frames[i + 3]) <= slot.maxSpeed &&
+        Math.abs(frames[i + 4]) <= 1 && Math.abs(frames[i + 5]) <= 1 &&
+        frames[i + 6] >= 0 && frames[i + 6] <= 1)) return false
+  }
+  return true
+}
+
+/** Read and conditionally write in one transaction to protect a faster lap from another tab. */
+function database(track: Course, slot: Slot, save?: GhostRun): Promise<GhostRun | null> {
+  return new Promise(resolve => {
+    let closed = false
+    let db: IDBDatabase | undefined
+    const timer = setTimeout(() => done(null), 1600)
+    function done(result: GhostRun | null) {
+      closed = true
+      clearTimeout(timer)
+      db?.close()
+      resolve(result)
+    }
+    try {
+      const open = indexedDB.open(slot.key, 1)
+      open.onupgradeneeded = () => open.result.createObjectStore('runs')
+      open.onerror = open.onblocked = () => done(null)
+      open.onsuccess = () => {
+        db = open.result
+        if (closed) { db.close(); return }
+        try {
+          const tx = db.transaction('runs', save ? 'readwrite' : 'readonly')
+          const store = tx.objectStore('runs')
+          const read = store.get('best')
+          let result: GhostRun | null = null
+          tx.oncomplete = () => done(result)
+          tx.onabort = () => done(null)
+          read.onsuccess = () => {
+            if (valid(read.result, track, slot)) result = read.result
+            if (save && (!result || save.time < result.time)) {
+              store.put(save, 'best')
+              result = save
+            }
+          }
+        } catch { done(null) }
+      }
+    } catch { done(null) }
+  })
+}
+
+function fallback(track: Course, slot: Slot): GhostRun | null {
+  try {
+    const raw = localStorage.getItem(slot.key)
+    if (!raw || raw.length > MAX_FLOATS * 6 + 512) return null
+    const data = JSON.parse(raw)
+    if (typeof data?.frames !== 'string') return null
+    const bytes = Uint8Array.from(atob(data.frames), c => c.charCodeAt(0))
+    data.frames = new Float32Array(bytes.buffer)
+    return valid(data, track, slot) ? data : null
+  } catch { return null }
+}
+
+export async function loadGhost(track: Track, profile: Profile = 'assist'): Promise<GhostRun | null> {
+  const slot = slots[profile]
+  const stored = await database(track, slot)
+  const local = fallback(track, slot)
+  return local && (!stored || local.time < stored.time) ? local : stored
+}
+
+export async function saveGhost(run: GhostRun): Promise<boolean> {
+  const slot = Object.values(slots).find(s => s.version === run?.version)
+  if (!slot || !valid(run, run, slot)) return false
+  if (await database(run, slot, run)) return true
+  try {
+    const old = fallback(run, slot)
+    if (old && old.time <= run.time) return true
+    const bytes = new Uint8Array(run.frames.buffer, run.frames.byteOffset, run.frames.byteLength)
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+    }
+    localStorage.setItem(slot.key, JSON.stringify({...run, frames: btoa(binary)}))
+    return true
+  } catch { return false }
+}

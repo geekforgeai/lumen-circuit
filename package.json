@@ -1,0 +1,23 @@
+{
+  "name": "lumen-circuit",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "check": "tsc --noEmit",
+    "build": "node build.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "@types/node": "^24.0.0",
+    "vite": "^7.3.1",
+    "esbuild": "^0.27.3",
+    "playwright-core": "^1.56.1",
+    "typescript": "~5.9.3"
+  }
+}

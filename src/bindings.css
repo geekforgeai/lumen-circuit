@@ -1,0 +1,65 @@
+#bindingDialog {
+  --b-size:clamp(13px,min(1.5vw,2.95vh),24px);
+  font-size:var(--b-size);
+  color:white;
+  width:min(93vw,48em);
+  max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 12px);
+  max-height:96vh;
+  margin:auto;
+  padding:1.5em 1.8em 1.65em;
+  border:2px solid #32e3fa;
+  border-radius:.8em;
+  background:linear-gradient(125deg,#173e70fa,#051836fc 60%);
+  box-shadow:0 1em 4em #00133188;
+  overflow:auto;
+  touch-action:pan-y;
+  overscroll-behavior:contain;
+}
+#bindingDialog::backdrop {background:#001435b5;backdrop-filter:blur(6px)}
+#bindingDialog button {font-size:inherit;touch-action:pan-y}
+#bindingDialog button:focus-visible {outline:2px solid #fff;outline-offset:2px}
+#bindingDialog .bind-head,.bind-foot,.bind-hand {display:flex;align-items:center}
+#bindingDialog .bind-head {justify-content:space-between;gap:1em}
+#bindingHeading {font-size:1.85em;line-height:1.2}
+.bind-hand {gap:.35em;font-size:.88em}
+.bind-hand span {color:#bceaff;margin-right:.4em}
+.bind-hand button {background:#0a2244;border:1px solid #4792bc;border-radius:.32em;line-height:2.1;padding:0 .92em}
+.bind-hand button[aria-pressed=true],.bind-spray button[aria-pressed=true] {background:#64efff;color:#032344;border-color:#aefbff}
+.bind-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.55em;margin-top:1.15em}
+.bind-row {display:grid;grid-template-columns:1.18fr 1fr 1fr 1.55em;align-items:center;gap:.4em;padding:.45em 0;border-bottom:1px solid #86d5ff40}
+.bind-row span {font-size:.93em;white-space:nowrap}
+.bind-caption {color:#87e1ff;font-size:.89em;padding:.32em 0}
+.bind-caption span:not(:first-child){text-align:center}
+.bind-key {background:linear-gradient(#254974,#112c51);color:#f2feff;min-height:2.3em;border:1px solid #83c8f6a6;border-radius:.32em;box-shadow:inset 0 -.12em #091d3b77}
+.bind-spray button {min-height:2.3em;white-space:nowrap;background:#0a2244;border:1px solid #4792bc;border-radius:.32em}
+.bind-key.listening {background:#ffdf23;color:#052645;border-color:#fff47b}
+#bindingDialog .bind-clear {font-weight:500;font-size:1.36em;color:#bce7ff;height:1.68em}
+.bind-clear:disabled {opacity:.16;cursor:default}
+.bind-info {font-size:.88em;font-weight:600;color:#9be4ff;line-height:1.38;margin:1.1em 0 1.35em}
+.bind-info button {margin-left:.4em;color:var(--y);text-decoration:underline;text-underline-offset:.18em}
+.bind-foot {gap:1.25em;padding:0 .4em}
+#bindingDialog .big {width:auto;flex:1;height:2.55em;font-size:1.08em;border-width:1.5px}
+#bindingDialog .big:hover {translate:.1em}
+.binding-toast {position:fixed;bottom:6%;left:50%;transform:translateX(-50%);padding:.75em 1em;background:#032345;color:#fff;z-index:10;border-left:.3em solid #ffdc10;font-size:clamp(12px,1.25rem,24px);white-space:nowrap}
+@media (max-height:490px),(max-width:675px){
+  #bindingDialog {padding:.8em 1.2em 1em}
+  #bindingHeading {font-size:1.55em}
+  .bind-grid {margin-top:.28em;gap:1.15em}
+  .bind-row {padding:.24em 0;gap:.25em;grid-template-columns:1.2fr 1fr 1fr 1.6em}
+  .bind-info {margin:.55em 0 .85em}
+  #bindingDialog .big {height:2.4em}
+  .bind-hand button {line-height:2.6}
+}
+@media (max-height:352px) {
+  #bindingDialog {padding:.68em 1em .72em}
+  .bind-row {padding:.1em 0}
+  .bind-info {margin:.48em 0 .65em}
+}
+@media(max-width:530px) {
+  .bind-grid {grid-template-columns:1fr;gap:.4em}
+  .bind-hand {gap:.2em}
+  #bindingDialog .bind-head {gap:.3em}
+  .bind-hand button {padding:0 .45em}
+  .bind-foot {gap:.65em}
+  #bindingDialog .big {font-size:.96em}
+}
