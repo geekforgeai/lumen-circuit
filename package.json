@@ -4,7 +4,7 @@
   "version": "0.3.0",
   "description": "逐光环线 · 白帆港，支持键盘和触控的 WebGL 竞速游戏",
   "license": "MIT",
-  "repository": "github:zhouyiyi0220/lumen-circuit",
+  "repository": "github:geekforgeai/lumen-circuit",
   "engines": { "node": ">=24" },
   "type": "module",
   "scripts": {

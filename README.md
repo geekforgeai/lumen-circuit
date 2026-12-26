@@ -1,6 +1,6 @@
 # 逐光环线 · Lumen Circuit
 
-[![CI](https://github.com/zhouyiyi0220/lumen-circuit/actions/workflows/ci.yml/badge.svg)](https://github.com/zhouyiyi0220/lumen-circuit/actions/workflows/ci.yml)
+[![CI](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml/badge.svg)](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml)
 [![Code license MIT](https://img.shields.io/badge/code-MIT-176655)](LICENSE)
 [美术授权](ASSETS.md) · [驾驶指南](docs/driving.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
 
@@ -15,13 +15,13 @@
 从源码启动需要 Node.js 24 和 npm。
 
 ```sh
-git clone https://github.com/zhouyiyi0220/lumen-circuit.git
+git clone https://github.com/geekforgeai/lumen-circuit.git
 cd lumen-circuit
 npm ci
 npm run dev
 ```
 
-打开终端显示的本地地址。用 `npm run build` 生成独立文件 `dist/逐光环线.html`。GitHub Actions 通过验证后，也可在对应的 [CI 运行记录](https://github.com/zhouyiyi0220/lumen-circuit/actions/workflows/ci.yml) 中下载 `lumen-circuit` 构建包。
+打开终端显示的本地地址。用 `npm run build` 生成独立文件 `dist/逐光环线.html`。GitHub Actions 通过验证后，也可在对应的 [CI 运行记录](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml) 中下载 `lumen-circuit` 构建包。
 
 ## 第一个右弯
 
@@ -60,7 +60,7 @@ npm run dev
 - [场景](src/world.ts)、[赛道](src/harbor.ts)和[赛车](src/car.ts)使用 Three.js 渲染。[音效](src/sound.ts) 使用 Web Audio 合成。
 - [入口](src/main.ts) 管理比赛流程和输入。[键位](src/bindings.ts)与[仪表](src/hud.ts)分别管理映射和驾驶提示。
 
-发现问题可[提交 Issue](https://github.com/zhouyiyi0220/lumen-circuit/issues/new/choose)。安全问题请按[安全报告指南](SECURITY.md)私下反馈。
+发现问题可[提交 Issue](https://github.com/geekforgeai/lumen-circuit/issues/new/choose)。安全问题请按[安全报告指南](SECURITY.md)私下反馈。
 
 ## 授权
 
