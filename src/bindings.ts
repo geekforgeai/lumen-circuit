@@ -10,6 +10,32 @@ type Pair = [string, string]
 type Settings = { keys: Record<Action, Pair>, southpaw: boolean, autoSpray: boolean }
 type Slot = { action: Action, index: 0 | 1 }
 
+type KeyIdentity = Pick<KeyboardEvent, 'code' | 'key' | 'location' | 'keyCode'>
+
+// Some embedded browsers supply the Shift location but omit the physical
+// code. Only interpret the modifier itself here, never a shifted letter.
+export function keyboardCode({code='', key, location, keyCode}: KeyIdentity) {
+  if (code && code !== 'Unidentified' && code !== 'Shift') return code
+  if (key !== 'Shift' && code !== 'Shift' && ![16, 160, 161].includes(keyCode)) return code
+  if (location === 2 || keyCode === 161) return 'ShiftRight'
+  if (location === 1 || keyCode === 160) return 'ShiftLeft'
+  return 'Shift'
+}
+
+export function releaseKey(keys: Set<string>, event: KeyIdentity & Pick<KeyboardEvent, 'shiftKey'>) {
+  const code = keyboardCode(event)
+  // With two Shifts held, an unsided keyup cannot tell us which was
+  // released. Keep the shared action active until the last Shift is up.
+  if (code !== 'Shift') keys.delete(code)
+  if (!event.shiftKey) {
+    keys.delete('Shift')
+    if (code === 'Shift' || code === 'ShiftLeft' || code === 'ShiftRight') {
+      keys.delete('ShiftLeft')
+      keys.delete('ShiftRight')
+    }
+  }
+}
+
 const names: Record<Action, string> = {
   throttle: '加速', brake: '刹车 / 倒车', left: '左转', right: '右转',
   drift: '漂移', spray: '小喷', nitro: '氮气', reset: '复位', pause: '暂停',
@@ -117,7 +143,15 @@ function saveBindings(next:Settings) {
   }
 }
 export function actionFor(code:string):Action|undefined {
-  if(code) return actions.find(action=>current.keys[action].includes(code))
+  return boundAction(current, code)
+}
+function boundAction(config:Settings, code:string):Action|undefined {
+  // If no side was reported, only use an unambiguous shared binding.
+  if (code==='Shift') return actions.find(action=>{
+    const pair=config.keys[action]
+    return pair.includes('ShiftLeft') && pair.includes('ShiftRight')
+  })
+  if(code) return actions.find(action=>config.keys[action].includes(code))
 }
 export function keyLabel(action:Action,all=false):string {
   const [a,b]=current.keys[action]
@@ -165,7 +199,7 @@ export function editBindings(done:()=>void):void {
   const modes=Array.from(mode.querySelectorAll<HTMLButtonElement>('button'))
   const fields:{slot:Slot,button:HTMLButtonElement}[]=[]
   const removes=new Map<Action,HTMLButtonElement>()
-  const hint='选中键位后按新键。已占用的按键可以互换。'
+  const hint='直接按 Shift 可测试左右键。选中键位后按新键可改键。'
 
   function refresh(message=hint) {
     note.textContent=message
@@ -250,14 +284,22 @@ export function editBindings(done:()=>void):void {
     else close()
   }
   function onKey(event:KeyboardEvent){
-    if(event.code==='Escape'){
+    const code=keyboardCode(event)
+    if(code==='Escape'){
       event.preventDefault()
       event.stopImmediatePropagation()
       if(!event.repeat)cancel()
       return
     }
-    if(!target)return
-    if(event.code==='Tab'){
+    if(!target){
+      if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (label(code)||code==='Shift')){
+        const action=boundAction(draft,code)
+        const name=code==='Shift'?'Shift（未区分左右）':label(code)
+        note.textContent='已识别 '+name+'　·　'+(action?names[action]:'未绑定')
+      }
+      return
+    }
+    if(code==='Tab'){
       target=undefined
       refresh()
       return
@@ -265,11 +307,15 @@ export function editBindings(done:()=>void):void {
     event.preventDefault()
     event.stopImmediatePropagation()
     if(event.repeat)return
-    if(!event.code||event.metaKey||event.ctrlKey||event.altKey||(event.shiftKey&&!event.code.startsWith('Shift'))){
+    if(code==='Shift'){
+      refresh('浏览器未区分左右 Shift，请换一个键或保留原绑定。')
+      return
+    }
+    if(!code||event.metaKey||event.ctrlKey||event.altKey||(event.shiftKey&&!code.startsWith('Shift'))){
       refresh('请选择单个按键，不支持组合快捷键。')
       return
     }
-    const result=bindKey(draft,target,event.code)
+    const result=bindKey(draft,target,code)
     if(result.ok)target=undefined
     refresh(result.note)
   }

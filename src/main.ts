@@ -2,7 +2,7 @@ import garageURL from './assets/garage.png'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
-import { actionFor, autoSpray, editBindings, editing, keyLabel, steeringAxis, type Action } from './bindings'
+import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, releaseKey, steeringAxis, type Action } from './bindings'
 import { createRace, type Difficulty } from './race'
 import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type GhostRun } from './ghost'
 import { teamColors, type Traffic } from './traffic'
@@ -216,7 +216,7 @@ function syncRace(active:boolean){
     delta=ghostDelta(ghost,d)
   }
   world!.traffic(contenders)
-  hud!.display(active,touch,contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
+  hud!.display(active,touch,isDown('drift'),contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
 }
 async function start(){
   if(mode==='loading')return
@@ -349,7 +349,8 @@ function respawn(){
 }
 window.addEventListener('keydown',e=>{
   if(editing()||e.ctrlKey||e.metaKey||e.altKey)return
-  const action=actionFor(e.code)
+  const code=keyboardCode(e)
+  const action=actionFor(code)
   if(!overlay.hidden){
     if(e.code==='Escape'||(mode==='pause'&&action==='pause')){
       if(!e.repeat)backAction()
@@ -368,17 +369,26 @@ window.addEventListener('keydown',e=>{
   }
   if(mode==='garage'&&e.code==='KeyT'&&!e.repeat){e.preventDefault();trial();return}
   if(mode!=='drive'&&mode!=='count')return
+  // A host that only reports the modifier on steering events may omit
+  // Shift keyup too. A repeat with no modifier ends that inferred hold.
+  if(!e.shiftKey && !code.startsWith('Shift'))keys.delete('Shift')
   if(action){
     e.preventDefault()
+    // Shift may already be held when focus reaches the race. Recover the
+    // modifier on steering input only if both sides are mapped to drift.
+    if((action==='left'||action==='right') && e.shiftKey && !isDown('drift') && actionFor('Shift')==='drift'){
+      queuePress('drift')
+      keys.add('Shift')
+    }
     if(e.repeat)return
     if(action==='pause'){pause();return}
     if(action==='reset'){respawn();return}
     queuePress(action)
     if(touch&&pads.size===0)setTouch(false)
-    keys.add(e.code)
+    keys.add(code)
   }
 })
-window.addEventListener('keyup',e=>keys.delete(e.code))
+window.addEventListener('keyup',e=>releaseKey(keys,e))
 window.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'&&!touch)setTouch(true)
   if((e.target as Element).closest('button:not([data-key])')){audio.unlock();audio.cue('click')}

@@ -1,6 +1,45 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {actionFor,applySprayMode,autoSpray,bindKey,defaults,keyLabel,restoreBindings} from '../src/bindings.ts'
+import {actionFor,applySprayMode,autoSpray,bindKey,defaults,keyboardCode,keyLabel,releaseKey,restoreBindings} from '../src/bindings.ts'
+
+test('Shift without a physical code retains its side and shifted steering remains independent',()=>{
+  const right={code:'',key:'Shift',location:2,keyCode:16}
+  for(const code of ['', 'Unidentified', 'Shift', 'ShiftRight']){
+    assert.equal(keyboardCode({...right,code}),'ShiftRight')
+    assert.equal(actionFor(keyboardCode({...right,code})),'drift')
+  }
+  assert.equal(keyboardCode({...right,location:1}),'ShiftLeft')
+  assert.equal(keyboardCode({...right,location:0,keyCode:161}),'ShiftRight')
+  assert.equal(keyboardCode({...right,location:0,keyCode:160}),'ShiftLeft')
+  assert.equal(actionFor(keyboardCode({...right,location:0})),'drift')
+  assert.equal(keyboardCode({code:'ArrowRight',key:'ArrowRight',location:0,keyCode:39}),'ArrowRight')
+  assert.equal(keyboardCode({code:'KeyD',key:'D',location:0,keyCode:68}),'KeyD')
+})
+
+test('a generic Shift release clears a sided press and separately held keys stay independent',()=>{
+  const keys=new Set(['ArrowUp','ShiftRight','ShiftLeft'])
+  const right={code:'',key:'Shift',location:2,keyCode:16,shiftKey:true}
+  releaseKey(keys,right)
+  assert.deepEqual([...keys],['ArrowUp','ShiftLeft'])
+  releaseKey(keys,{...right,location:0,shiftKey:false})
+  assert.deepEqual([...keys],['ArrowUp'])
+  keys.add('Shift')
+  releaseKey(keys,{...right,code:'ShiftRight',shiftKey:false})
+  assert.deepEqual([...keys],['ArrowUp'])
+})
+
+test('a final sided keyup clears both Shift keys after an unsided release',()=>{
+  const generic={code:'',key:'Shift',location:0,keyCode:16,shiftKey:true}
+  for(const last of ['ShiftLeft','ShiftRight']){
+    for(const held of [['ShiftLeft','ShiftRight'], ['Shift']]){
+      const keys=new Set(['KeyW',...held])
+      releaseKey(keys,generic)
+      assert.ok([...keys].some(code=>actionFor(code)==='drift'))
+      releaseKey(keys,{...generic,code:last,shiftKey:false})
+      assert.deepEqual([...keys],['KeyW'])
+    }
+  }
+})
 
 test('default keys retain both keyboard schemes and primary HUD labels',()=>{
   for (const [code,action] of Object.entries({

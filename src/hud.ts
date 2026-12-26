@@ -41,14 +41,15 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
   function controls(){
     const spray=autoSpray()?'自动小喷':'<kbd>'+keyLabel('spray')+'</kbd> 小喷'
     const actions=['<kbd>'+keyLabel('throttle')+'</kbd> 加速','<kbd>'+keyLabel('left')+'</kbd><kbd>'+keyLabel('right')+'</kbd> 转向',
-      '<kbd>'+keyLabel('drift')+'</kbd> 漂移',spray,'<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
+      '<kbd id="driftKey">'+keyLabel('drift')+'</kbd> 漂移',spray,'<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
     el('keys').innerHTML=actions.map(label=>'<span>'+label+'</span>').join('')
     el('resetCar').title='复位 '+keyLabel('reset')
     el('pauseRace').title='暂停 '+keyLabel('pause')
     for(const id of ['resetCar','pauseRace'])el(id).setAttribute('aria-label',el(id).title)
   }
   controls()
-  function display(active:boolean,touch:boolean,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+  function display(active:boolean,touch:boolean,driftHeld:boolean,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+    el('driftKey').classList.toggle('held',driftHeld)
     const sport=d.profile==='sport'
     const me=pack?.find(r=>!r.id)
     const compare=el('compare')
@@ -131,6 +132,10 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
             :'前方'+direction+'弯　·　准备漂移'
         }
       }
+    }
+    if(driftHeld && !touch && !d.wrongWay && !d.hit && !d.sliding && !d.driftReady && !d.cutFlash && !d.canCut){
+      if(d.speed<60/3.6)hint='加速到 60 km/h 再漂移'
+      else if(!d.steer)hint='保持漂移键，按 '+keyLabel('left')+' 或 '+keyLabel('right')+' 转向'
     }
     set(tip,hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
