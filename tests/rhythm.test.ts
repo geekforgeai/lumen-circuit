@@ -43,7 +43,7 @@ test('each speed builds an adjustable slip angle, with more carry after a fast r
   assert.ok(slow.peak>medium.peak && medium.peak>fast.peak)
   assert.ok(slow.frames<medium.frames && medium.frames<fast.frames)
   assert.ok(fast.carry>medium.carry && medium.carry>slow.carry)
-  assert.ok(fast.carry<5)
+  assert.ok(slow.carry>2 && fast.carry<10)
 })
 
 test('feathering steering trims angle without changing sides, a short correction is reversible',()=>{

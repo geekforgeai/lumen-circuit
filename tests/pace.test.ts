@@ -70,7 +70,7 @@ test('under sustained nitro the nose settles with limited yaw carry and no count
       assert.equal(d.switchCount,0)
       return (d.travelYaw-start)*side*180/Math.PI
     })
-    assert.ok(yaw[0]>0 && yaw[0]<3,'coast '+yaw[0])
+    assert.ok(yaw[0]>5 && yaw[0]<9,'coast '+yaw[0])
     assert.ok(Math.abs(yaw[1])<1.1 && Math.abs(yaw[2])<1)
     assert.ok(Math.abs(yaw[1]-yaw[2])<.5)
   }

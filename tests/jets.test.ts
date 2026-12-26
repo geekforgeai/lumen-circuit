@@ -167,16 +167,19 @@ test('a timed opposite Shift re-press cuts slip and preserves velocity in world 
     d.step(idle)
     assert.equal(d.shots,1)
     const yaw=d.travelYaw
+    const slip=d.slipAngle
     assert.ok(Math.abs(yaw)>.1 && Math.abs(d.drift)>.6)
     const gas=d.gas
     d.step({...right,steer:-side})
     assert.equal(d.cutFlash,1)
     assert.equal(d.drift,0)
-    assert.equal(d.heading,yaw)
+    assert.ok(d.slipAngle*side>0 && d.slipAngle*side<slip*side)
     assert.equal(d.travelYaw,yaw)
     assert.equal(d.gas,gas)
     assert.equal(d.shots,2)
-    run(d,22,{...right,steer:-side})
+    run(d,5,{...right,steer:-side})
+    assert.ok(Math.abs(d.slipAngle)<.035)
+    run(d,17,{...right,steer:-side})
     assert.equal(d.drift,0,'holding after the cut must not enter another drift')
     d.step(shot)
     run(d,12)

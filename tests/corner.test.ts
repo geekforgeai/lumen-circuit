@@ -42,18 +42,19 @@ test('a high-speed tap makes a small correction, a held key still reaches full l
   }
 })
 
-test('lifting both keys leaves a small predictable yaw carry without cancelling inertia', () => {
+test('lifting both keys eases out of a bounded arc even under sustained nitro', () => {
   for (const side of [-1, 1]) {
     const car = boosted()
     step(car, 40, side, true)
     const before = car.travelYaw
     step(car, 22)
     const carry = side * deg(car.travelYaw - before)
-    assert.ok(carry > 1 && carry < 2)
+    assert.ok(carry > 6 && carry < 9)
     assert.ok(car.coastingDrift && side * deg(car.slipAngle) > 15)
     assert.equal(car.shots, 2)
     step(car, 26)
-    assert.ok(Math.abs(side * deg(car.travelYaw - before) - carry) < .01)
+    const settled = side * deg(car.travelYaw - before)
+    assert.ok(settled >= carry && settled - carry < .5)
     assert.equal(car.drift, 0)
     assert.equal(car.shots, 2)
   }
