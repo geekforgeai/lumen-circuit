@@ -162,25 +162,29 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     }else if(sport && d.sliding && angle>4){
       message='起漂　'+angle+'°'
     }
+    const repeatKey=touch?key:drivingKey('throttle',sprayKey)
+    const carryHint=d.secondQueued?'已接二喷':d.shotIndex===1?'二喷 '+repeatKey:'接喷 '+key
     if(d.shots && !d.shotIndex){
       const exit=d.shots===2?'双喷':'小喷'
       const timing=d.linkReady&&!auto?' · Link':'就绪'
       message=(d.cutExit?'断位 · ':'')+exit+timing+'　'+(auto?'自动':touch?key:'回按 '+key)
     }else if(d.canLinkSpray && !auto){
-      message='接喷　'+key
+      message=carryHint
     }else if(d.mini>0 && (d.burstFlash || !d.driftReady) && !(d.driftReady && d.driftChain>1)
       && !(sport && d.sliding && !d.burstFlash)){
       const linked=d.burstKind==='combo'
       const prefix=linked?(d.cutExit && d.shotIndex===2?'断位 · 氮气':'氮气'):d.cutExit?'断位':''
-      const next=d.secondQueued?'　已接二喷':auto?'':(d.linkReady?'　快按 ':'　再按 ')+(touch?key:drivingKey('throttle',sprayKey))
+      const next=d.secondQueued?'　已接二喷':auto?'':(d.linkReady?'　快按 ':'　再按 ')+repeatKey
       message=prefix+(d.shotIndex===2?(d.linkJet?'双喷 · Link 喷':'双喷'):d.shots?'一喷'+next:'小喷')
     }
     if(d.sideFlash && d.sliding && !d.canLinkSpray && !d.driftReady)
       message='侧身漂移　'+angle+'°'
     if(d.reversingTo && !auto){
       message=(d.reversingTo<0?'← ':'')+'接喷 '+key+(d.reversingTo>0?' →':'')
+    }else if(d.switchFlash && d.driftReady && d.driftChain>1 && d.shotIndex===2 && d.burstFlash){
+      message='双喷成功 · 连漂 ×'+d.driftChain+'　'+angle+'°'
     }else if(d.switchFlash>0 && !d.driftReady && !d.shots && !d.cutFlash){
-      const action=d.canLinkSpray&&!auto?'接喷 '+key:d.shotIndex>0?'接喷成功':'漂移换向'
+      const action=d.canLinkSpray&&!auto?carryHint:d.shotIndex===2?'双喷成功':d.shotIndex>0?'接喷成功':'漂移换向'
       message=(d.drift<0?'← ':'')+action+(d.drift>0?' →':'')
     }
     pop.dataset.kind=d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''

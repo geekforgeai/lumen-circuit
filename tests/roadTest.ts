@@ -50,7 +50,7 @@ export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys
     if(d.hit>lastHit)hits++
     if(d.cutFlash>lastCut)cuts++
     if(d.miniCount>mini && d.shotIndex===1)awaitingSecond=d.secondQueued
-    if(d.miniCount>mini && d.shotIndex===2){
+    if(d.miniCount>mini && d.doubleActive){
       dual++
       if(d.linkJet)linkJets++
       if(awaitingSecond)bufferedDoubles++
@@ -59,7 +59,7 @@ export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys
       lastJet=steps
       speed=d.speed
     }
-    if(d.mini>0 && d.shotIndex===2 && d.burstKind==='combo' && lastCombined!==d.miniCount){
+    if(d.doubleActive && d.burstKind==='combo' && lastCombined!==d.miniCount){
       combos++
       lastCombined=d.miniCount
     }

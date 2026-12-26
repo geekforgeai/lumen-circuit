@@ -28,6 +28,7 @@ const LINK_OPEN = 9, LINK_CLOSE = 30, LINK_GAP = 12
 const REENTRY = 22, OVERLAP = 7 // inclusive 350 ms and 100 ms at 60 Hz
 const SWAP = 12 // keep the original Shift held and countersteer for 200 ms
 const PULL = 3 // 50 ms of deliberate countersteer with Shift still down
+const RETURN = 4 // up to 3 neutral ticks between steering presses
 const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
 const BUFFER = 8
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
@@ -62,6 +63,7 @@ class Drive {
   private coast?: {elapsed:number, duration:number, drift:number, load:number}
   private reentryTicks = 0
   private carryTicks = 0
+  private carryDuration = OVERLAP
   private linking = false
   private rejoining = false
   private wallNormal = 0
@@ -137,6 +139,7 @@ class Drive {
   get travelYaw() { return this.travelAngle }
   get sliding() { return this.slideSide*this.drift>0 }
   get doubleReady() { return this.charge >= .38 || this.pullReady }
+  get doubleActive() { return this.mini>0 && this.doubleThrust }
   get slipAngle() { return this.heading-this.travelAngle }
   get coastingDrift() { return !!this.coast }
   get canLinkSpray() { return this.carryTicks>0 }
@@ -152,13 +155,14 @@ class Drive {
     if(this.shotIndex)return (LINK_GAP-this.sinceShot+1)/(LINK_GAP+1)
     return (LINK_CLOSE-(FIRST-this.sprayTicks)+1)/(LINK_CLOSE-LINK_OPEN+1)
   }
-  get secondQueued() { return this.shots===1 && this.shotIndex===1 && this.bufferedSpray>0 }
+  get secondQueued() { return (this.shots===1 || this.canLinkSpray) && this.shotIndex===1 && this.bufferedSpray>0 }
   get reversingTo() {
     return this.profile==='sport' && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
+      && (!this.returnTicks || this.returnTicks===RETURN)
       ? -this.slideSide : 0
   }
   get canCut() { return this.cutTicks>0 && this.counterTicks>0 }
-  get sprayWindow() { return this.carryTicks ? this.carryTicks/OVERLAP : this.sprayTicks / (this.shotIndex ? SECOND : FIRST) }
+  get sprayWindow() { return this.carryTicks ? this.carryTicks/this.carryDuration : this.sprayTicks / (this.shotIndex ? SECOND : FIRST) }
   get progress() { return Math.max(0, Math.min(1, this.distance / this.track.length)) }
   get raceDistance() { return (this.lap-1)*this.track.length + this.distance }
 
@@ -240,7 +244,7 @@ class Drive {
     }
   }
 
-  private startSlide(side:number) {
+  private startSlide(side:number, switching=false) {
     // A tap can still have physical slip even when it earned no jet.
     this.rejoining=this.drift*side>0
     this.coast=undefined
@@ -254,12 +258,18 @@ class Drive {
     // Another short tap must not cancel or extend an existing overlap.
     // A valid spray can overlap the next corner even after the shorter
     // re-entry bonus has expired. Never extend the underlying jet window.
-    if(this.profile==='sport' && this.shots)this.carryTicks=Math.min(OVERLAP,this.sprayTicks)
+    if(this.profile==='sport' && this.shots){
+      // If the driver already fired on the way out, leave room to steer
+      // between presses. Count from the first shot, not from the swap.
+      this.carryDuration=switching && this.shotIndex===1
+        ? Math.max(OVERLAP,LINK_GAP+1-this.sinceShot) : OVERLAP
+      this.carryTicks=Math.min(this.carryDuration,this.sprayTicks)
+    }
     if(!this.carryTicks)this.bufferedSpray=0
     this.bufferedSecond=0
     this.slideSide=side
     this.entryTicks=9
-    this.pullSide=this.reverseHold=this.exitSide=0
+    this.pullSide=this.reverseHold=this.exitSide=this.returnTicks=0
     this.reentryTicks=this.counterTicks=this.cutTicks=this.cutPressTicks=this.shots=this.sprayTicks=0
   }
 
@@ -325,7 +335,8 @@ class Drive {
     if (this.sprayTicks>0 && --this.sprayTicks===0) this.shots=0
     this.sinceShot++
     this.technical=input.spray!==undefined || input.autoSpray!==undefined
-    const press=input.sprayTap || (input.spray && !this.wasSpray)
+    let press=input.sprayTap || (input.spray && !this.wasSpray)
+    const auto=!this.technical || input.autoSpray
     const driftPress=input.driftTap || (input.drift && !this.wasDrifting)
     this.wasSpray=!!input.spray
     this.wasDrifting=input.drift
@@ -361,7 +372,11 @@ class Drive {
       if (side*turn>.15) this.counterTicks=0
       // A tap only unwinds the slip. A deliberate held reversal with the
       // original Shift is distinct from releasing and re-tapping for a cut.
-      this.reverseHold=opposite && (this.reverseHold || Math.abs(this.drift)>.12) ? this.reverseHold+1 : 0
+      // A brief neutral key gap pauses a fast pull. Count only frames
+      // spent pressing the opposite direction, even after the first jet.
+      const pausePull=this.reverseHold>0 && this.returnTicks>1 && input.drift && !driftPress && Math.abs(turn)<=.15
+      if(opposite && (this.reverseHold || Math.abs(this.drift)>.12))this.reverseHold++
+      else if(!pausePull)this.reverseHold=0
       this.pullSide=free && !input.drift && this.reverseHold ? side : 0
       // A charged short slide can also earn the second jet by pulling the
       // nose back before lifting Shift. A steering correction after release
@@ -369,37 +384,50 @@ class Drive {
       if(!this.counterTicks)this.pullReady=false
       else if(this.driftReady && this.technical && input.drift && !driftPress && this.reverseHold>=PULL)
         this.pullReady=true
-      // At speed, allow a 50 ms gap between releasing countersteer and
-      // returning to a charged slide, even if slip briefly reached zero.
-      // The switch itself still requires 12 uninterrupted opposite ticks.
-      if(free && this.slideSide && this.driftReady && this.speed>=54 && this.reverseHold)
-        this.returnTicks=4
-      else if(this.returnTicks){
-        if(side*turn>.15){
-          this.straightening=false
-          this.returnTicks=0
-        }else this.returnTicks--
+      if(!input.drift || driftPress || side*turn>.15){
+        if(this.returnTicks && side*turn>.15)this.straightening=false
+        this.exitSide=this.returnTicks=0
+      }else if(!opposite){
+        if(this.returnTicks)this.returnTicks--
+        if(!this.returnTicks)this.exitSide=0
       }
-      if(!opposite || !input.drift || driftPress)this.exitSide=0
       const swap=free && this.technical && input.drift && !driftPress &&
         this.reverseHold>=SWAP && (this.driftReady || this.exitSide!==0) && this.speed>=60/3.6
+      const transfer=swap ? this.counterLoad : 0
+      // Finish a carried double before this corner can replace it. One
+      // throttle edge must never also spend the newly earned first jet.
+      if(press && !auto && this.canLinkSpray && this.shotIndex===1 && this.sinceShot>=GAP){
+        this.fireSpray(true,true)
+        press=false
+      }
       // A simultaneous throttle tap must not close a short drift before the
       // countersteer can register. Lifting Shift still banks it immediately.
       const startingPull=this.reverseHold>0 && this.reverseHold<PULL && !this.doubleReady
       const pullExit=input.drift && this.counterTicks && this.driftReady && !startingPull && (press || this.bufferedSpray>0)
       if (this.slideSide && (!input.drift || driftPress || pullExit || swap)) {
+        const grace=this.returnTicks
         this.bankSlide()
         if (pullExit && !swap) {
           this.lockedDrift=true
-          if(opposite)this.exitSide=side
+          if(opposite || pausePull)this.exitSide=side
+          if(pausePull)this.returnTicks=grace
         }
       }
+      if(free && opposite && (this.driftReady || this.exitSide) && this.speed>=54 && this.reverseHold)
+        this.returnTicks=RETURN
       // A chord can span several keyboard scans. Accept Shift slightly before
       // countersteer, but never extend the 350 ms cut window or infer a turn.
       if (driftPress && this.cutTicks && Math.abs(turn)<.15) this.cutPressTicks=OVERLAP
       if(swap){
+        // The boundary tick belongs to both corners. Spend a deliberate
+        // first press here so only the remaining jet crosses the boundary.
+        if(press && !auto && this.shots===2){
+          this.fireSpray(false,true)
+          press=false
+        }
         this.lockedDrift=false
-        this.startSlide(-side)
+        this.startSlide(-side,true)
+        this.drift=transfer
         this.switchCount++
         this.switchFlash=1
       } else if ((driftPress || this.cutPressTicks) && this.canCut) {
@@ -417,7 +445,6 @@ class Drive {
           this.bufferedSecond=BUFFER
         }else this.bufferedSpray=BUFFER
       }
-      const auto=!this.technical || input.autoSpray
       if(!this.shotIndex || this.sinceShot>=GAP){
         if(this.carryTicks && (this.bufferedSpray || (auto && !this.shotIndex)))this.fireSpray(true,!auto)
         else if(this.shots && (this.bufferedSpray || (auto && (!this.shotIndex || this.sinceShot>=14)))) this.fireSpray(false,!auto)
@@ -433,7 +460,15 @@ class Drive {
   }
 
   private get pace() { return clamp((Math.abs(this.speed)-20)/65,0,1) }
-  private get pulling() { return this.straightening || this.canCut || !!this.pullSide }
+  private get pulling() { return this.straightening || this.canCut || !!this.pullSide || !!this.exitSide }
+
+  // Opposite tire load builds while the chassis crosses neutral. It can
+  // bend the path, but cannot charge a new drift before the held switch.
+  private get counterLoad() {
+    if(!this.technical || !this.wasDrifting || !(this.driftReady || this.exitSide))return 0
+    const fast=clamp((this.speed-54)/18,0,1)
+    return -(this.slideSide||this.exitSide)*.32*fast*clamp((this.reverseHold-7)/4,0,1)
+  }
 
   // Chassis rotation is independent of the velocity vector. Limit angular
   // acceleration on a reversal and start braking before reaching the target
@@ -539,7 +574,7 @@ class Drive {
       }
     } else if (this.nitro > 0 || this.mini > 0) {
       const linked=this.nitro>0 && this.mini>0
-      const second=this.mini>0 && this.doubleThrust
+      const second=this.doubleActive
       const target=this.technical && linked ? (second?92:88) : this.nitro>0 ? 83 : second ? 76 : 69
       // A timed Link blends the second pulse into the first with a longer
       // push. The maximum speed and cost are the same as an ordinary double.
@@ -571,7 +606,10 @@ class Drive {
   // only a coordinate transform for the lap counters and collision solver.
   private freeTurn(turn:number) {
     const v=Math.abs(this.speed)
-    const slip=Math.abs(this.drift)
+    const transfer=this.counterLoad
+    // Neutral steering unloads the front tires. The tail keeps its angle
+    // through a short key gap without tightening the path on its own.
+    const slip=Math.abs(this.drift+(turn ? transfer : 0))
     // Drift carries more steering authority under nitro. A straight car still
     // runs wide at speed; neither curvature nor lane position sets its yaw.
     const fast=clamp((v-54)/18,0,1)
@@ -586,14 +624,17 @@ class Drive {
     const pulling=this.pulling
     // Give the wheel five ticks to unwind, then progressively restore
     // steering through the direction change as the rear regains grip.
-    const t=clamp((this.reverseHold-5)/9,0,1)
+    const t=turn ? clamp((this.reverseHold-5)/9,0,1) : 0
+    const bite=.24+(this.wasDrifting ? .10*fast : 0)
     const wheel=pulling && (slip>.12 || this.reverseHold>0 || !turn)
-      ? this.steer*(.24+.76*t*t*(3-2*t)) : this.steer
+      ? this.steer*(bite+(1-bite)*t*t*(3-2*t)) : this.steer
     const pace=this.pace
     // After a lift, damp residual rotation toward zero. Countersteering
     // settles it faster. Both act on yaw rate, never on the heading itself.
     let response=pulling ? .54-.14*pace+.22*fast :
       slip>.1 ? .42-.12*pace+(turn ? 0 : .16*fast) : .49-.23*pace
+    // Bleed off the old turn over several frames at boost speed.
+    if(turn && pulling && this.wasDrifting && this.reverseHold===1)response-=.17*fast*slip
     this.steeringTicks=turn*this.steer>0 ? this.steeringTicks+1 : 0
     let lock=wheel
     if(!this.slideSide && !pulling && v>50){
@@ -624,7 +665,7 @@ class Drive {
     // Ease into deep lock. A brief tap still has controllable slip, while a
     // sustained input opens the body across the velocity vector.
     const load=this.angleLoad*this.angleLoad*(3-2*this.angleLoad)
-    const targetSlip=this.drift*(.37+.48*load-.12*pace)+this.steer*.03*Math.min(1,v/15)
+    const targetSlip=(this.drift+transfer)*(.37-.12*pace)+this.drift*.48*load+this.steer*.03*Math.min(1,v/15)
     const trim=(this.coastingDrift || this.sliding && !turn) && !pulling && previousSlip*this.drift>0
     this.heading=this.travelAngle+this.rotateBody(previousSlip,targetSlip,pulling,trim)
     const f=this.track.sample(this.s)

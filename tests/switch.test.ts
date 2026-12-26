@@ -18,6 +18,134 @@ function start(dir=right,speed=48,profile:Handling='sport'){
   return d
 }
 
+function boosted(dir=right){
+  const d=createDrive(straight,'sport')
+  d.speed=83
+  d.nitro=2.25
+  run(d,40,dir)
+  return d
+}
+
+test('boosted slalom rotates through neutral without a pause or a step in the path',()=>{
+  const deg=(a:number)=>a*180/Math.PI
+  for(const first of [right,left]){
+    const d=boosted(first)
+    for(const next of [first===right?left:right,first]){
+      const side=next.steer
+      const before=d.travelYaw
+      d.step({...next,steer:-side})
+      const a=d.travelYaw,x=d.s,z=d.offset
+      let rate=side*deg(a-before),last=side*deg(d.slipAngle)
+      const count=d.switchCount
+      for(let tick=1;tick<=20;tick++){
+        const yaw=d.travelYaw
+        d.step(next)
+        const now=side*deg(d.travelYaw-yaw),angle=side*deg(d.slipAngle)
+        assert.ok(now>rate && now-rate<.5,'yaw rate change '+(now-rate))
+        assert.ok(angle>last+.65 && angle<last+7,'slip step '+(angle-last))
+        assert.equal(d.switchCount,count+Number(tick>=12))
+        if(tick===6)assert.ok(angle<0 && angle>-10)
+        if(tick===11)assert.ok(!d.canLinkSpray && angle>4)
+        rate=now
+        last=angle
+      }
+      // Project real displacement onto the normal at the start of the pull.
+      const inside=side*((d.offset-z)*Math.cos(a)-(d.s-x)*Math.sin(a))
+      assert.ok(inside>.8 && inside<1.3,'new arc '+inside)
+      assert.ok(last>20 && last<25)
+      run(d,22,next)
+      assert.ok(d.driftReady)
+    }
+    assert.deepEqual([d.switchCount,d.bankCount,d.miniCount],[2,2,0])
+  }
+})
+
+test('short key gaps pause the pull without counting as steering, even after firing',()=>{
+  for(const dir of [right,left])for(const gap of [1,2,3])for(const hold of [1,2,7,9,11]){
+    for(const fire of ['never','before','during']){
+      const d=boosted(dir),next={...dir,steer:-dir.steer}
+      d.step({...next,sprayTap:fire==='before'})
+      run(d,hold-1,next)
+      d.step({...gas,drift:true,sprayTap:fire==='during'})
+      run(d,gap-1,{...gas,drift:true})
+      assert.equal(d.reversingTo,0)
+      run(d,11-hold,next)
+      assert.equal(d.switchCount,0)
+      d.step(next)
+      assert.deepEqual([d.switchCount,d.bankCount,d.miniCount],[1,1,Number(fire!=='never')])
+      assert.ok(d.drift*next.steer>0)
+    }
+  }
+  for(const sprayTap of [true,false]){
+    const d=boosted()
+    d.step({...left,sprayTap})
+    run(d,10,left)
+    run(d,4,{...gas,drift:true})
+    run(d,20,left)
+    assert.equal(d.switchCount,0)
+  }
+})
+
+test('a manual first jet through the switch tick leaves 200 ms to aim the second',()=>{
+  for(const first of [9,11,12])for(const gap of [1,5,7,10,12,13]){
+    const d=boosted()
+    for(let i=1;i<=27;i++){
+      d.step({...left,sprayTap:i===first || i===first+gap})
+      if(i===12)assert.ok(d.canLinkSpray && d.sprayWindow===1)
+      if(i>=first+gap && i<first+7)assert.ok(d.secondQueued)
+      const second=gap<=12 && i>=first+Math.max(7,gap)
+      assert.equal(d.miniCount,Number(i>=first)+Number(second))
+      assert.ok(!d.linkJet)
+    }
+    assert.equal(d.bankCount,1)
+    assert.equal(d.switchCount,1)
+    assert.ok(!d.secondQueued && !d.canLinkSpray)
+  }
+  for(const end of ['held','brake','reset']){
+    const d=boosted()
+    run(d,11,left)
+    d.step({...left,spray:true})
+    if(end!=='held')d.step({...left,sprayTap:true})
+    if(end==='brake')d.step({...gas,brake:true})
+    if(end==='reset')d.respawn()
+    run(d,20,{...left,spray:true})
+    assert.equal(d.miniCount,1)
+    assert.ok(!d.secondQueued)
+  }
+})
+
+test('finishing a double on the last valid tick preserves a simultaneous new exit',()=>{
+  const d=boosted()
+  run(d,11,left)
+  d.step({...left,sprayTap:true})
+  run(d,11,left)
+  assert.ok(d.driftReady && d.canLinkSpray)
+  d.step({...gas,sprayTap:true})
+  assert.ok(d.doubleActive && !d.canLinkSpray)
+  assert.deepEqual([d.miniCount,d.bankCount,d.shotIndex,d.shots],[2,2,0,1])
+  run(d,8)
+  d.step({...gas,sprayTap:true})
+  assert.deepEqual([d.miniCount,d.shotIndex,d.shots],[3,1,0])
+})
+
+test('steering between jets changes the exit line without adding another spray',()=>{
+  for(const dir of [right,left]){
+    const corners=[0,1].map(turn=>{
+      const d=boosted(dir)
+      const next={...dir,steer:-dir.steer}
+      run(d,11,next)
+      d.step({...next,sprayTap:true})
+      const a=d.travelYaw,x=d.s,z=d.offset
+      run(d,10,{...next,steer:turn*next.steer})
+      d.step({...next,sprayTap:true})
+      run(d,10,next)
+      assert.deepEqual([d.switchCount,d.bankCount,d.miniCount,d.shotIndex],[1,1,2,2])
+      return next.steer*((d.offset-z)*Math.cos(a)-(d.s-x)*Math.sin(a))
+    })
+    assert.ok(corners[1]>corners[0]+1)
+  }
+})
+
 test('overlapping direction keys prefer the newer edge and restore the held key on release',()=>{
   for(const side of [-1,1]){
     assert.equal(steeringAxis(true,true,side),side)
