@@ -32,6 +32,7 @@
 .bind-caption span:not(:first-child){text-align:center}
 .bind-key {background:linear-gradient(#254974,#112c51);color:#f2feff;min-height:2.3em;border:1px solid #83c8f6a6;border-radius:.32em;box-shadow:inset 0 -.12em #091d3b77}
 .bind-spray button {min-height:2.3em;white-space:nowrap;background:#0a2244;border:1px solid #4792bc;border-radius:.32em}
+.bind-row.bind-tip {display:flex;min-height:3.2em;color:#ffdf65;font-weight:600;line-height:1.4}
 .bind-key.listening {background:#ffdf23;color:#052645;border-color:#fff47b}
 #bindingDialog .bind-clear {font-weight:500;font-size:1.36em;color:#bce7ff;height:1.68em}
 .bind-clear:disabled {opacity:.16;cursor:default}
@@ -46,6 +47,7 @@
   #bindingHeading {font-size:1.55em}
   .bind-grid {margin-top:.28em;gap:1.15em}
   .bind-row {padding:.24em 0;gap:.25em;grid-template-columns:1.2fr 1fr 1fr 1.6em}
+  .bind-row.bind-tip {min-height:2.78em}
   .bind-info {margin:.55em 0 .85em}
   #bindingDialog .big {height:2.4em}
   .bind-hand button {line-height:2.6}

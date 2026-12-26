@@ -63,6 +63,84 @@ test('two separate presses are needed, even if the key was held before entering 
   }
 })
 
+test('a charged short drift earns a double by pulling back with Shift before releasing',()=>{
+  for(const profile of ['assist','sport'] as const){
+    for(const side of [-1,1]){
+      const d=createDrive(straight,profile)
+      d.speed=49
+      run(d,21,{...right,steer:side})
+      assert.ok(d.driftReady && !d.doubleReady)
+      run(d,3,{...counter,steer:-side})
+      assert.ok(d.doubleReady)
+      run(d,2,{...idle,throttle:false})
+      assert.equal(d.shots,2)
+      d.step({...idle,sprayTap:true})
+      run(d,8)
+      assert.equal(d.miniCount,1)
+      d.step({...idle,throttle:false,nitro:true})
+      d.step({...idle,sprayTap:true})
+      assert.equal(d.miniCount,2)
+      assert.equal(d.burstKind,'combo')
+      assert.equal(d.shots,0)
+    }
+  }
+})
+
+test('a throttle tap on the first countersteer tick waits for a deliberate pull or an early lift',()=>{
+  for(const profile of ['assist','sport'] as const){
+    for(const hold of [1,2,3,4]){
+      const d=slide(21,profile)
+      d.step({...counter,sprayTap:true})
+      run(d,hold-1,counter)
+      d.step(idle)
+      assert.equal(d.miniCount,1)
+      assert.equal(d.shots,hold>=3?1:0)
+      run(d,11)
+      d.step({...idle,sprayTap:true})
+      assert.equal(d.miniCount,hold>=3?2:1)
+    }
+  }
+})
+
+test('a steering twitch, an uncharged slide or a correction after lifting cannot earn an extra jet',()=>{
+  const twitch=slide(20)
+  run(twitch,2,counter)
+  twitch.step(idle)
+  assert.equal(twitch.shots,1)
+  const short=createDrive(straight,'sport')
+  short.speed=49
+  run(short,6,right)
+  run(short,5,counter)
+  short.step(idle)
+  assert.equal(short.shots,0)
+  const late=slide(20)
+  run(late,5,{...counter,drift:false})
+  assert.equal(late.shots,1)
+  const corrected=slide(20)
+  run(corrected,4,counter)
+  corrected.step(right)
+  corrected.step(idle)
+  assert.equal(corrected.shots,1)
+})
+
+test('two physical presses just before releasing drift stay distinct in either handling mode',()=>{
+  for(const profile of ['assist','sport'] as const){
+    const d=slide(40,profile)
+    for(let i=0;i<2;i++){
+      d.step({...right,throttle:false})
+      d.step({...right,sprayTap:true})
+    }
+    assert.equal(d.miniCount,0)
+    d.step(idle)
+    assert.equal(d.miniCount,1)
+    assert.equal(d.secondQueued,true)
+    run(d,7)
+    assert.equal(d.miniCount,2)
+    run(d,38)
+    assert.equal(d.miniCount,2)
+  }
+})
+
 test('an early tap is buffered near the exit and the next press has a finite window',()=>{
   const d=slide()
   d.step({...right,spray:true})

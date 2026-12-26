@@ -26,6 +26,7 @@ const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
 const REENTRY = 22, OVERLAP = 7 // inclusive 350 ms and 100 ms at 60 Hz
 const SWAP = 12 // keep the original Shift held and countersteer for 200 ms
+const PULL = 3 // 50 ms of deliberate countersteer with Shift still down
 const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
 const BUFFER = 8
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
@@ -68,6 +69,7 @@ class Drive {
   private cutPressTicks = 0
   private grazeTicks = 0
   private counterTicks = 0
+  private pullReady = false
   private reverseHold = 0
   private returnTicks = 0
   private exitSide = 0
@@ -123,7 +125,7 @@ class Drive {
 
   get travelYaw() { return this.travelAngle }
   get sliding() { return this.slideSide*this.drift>0 }
-  get doubleReady() { return this.charge >= .38 }
+  get doubleReady() { return this.charge >= .38 || this.pullReady }
   get slipAngle() { return this.heading-this.travelAngle }
   get canLinkSpray() { return this.carryTicks>0 }
   get secondQueued() { return this.shots===1 && this.shotIndex===1 && this.bufferedSpray>0 }
@@ -162,7 +164,7 @@ class Drive {
     this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
     this.returnTicks=0
     this.trimming=false
-    this.driftReady = this.rewardPending = false
+    this.driftReady = this.pullReady = this.rewardPending = false
     this.straightening=false
   }
 
@@ -307,6 +309,12 @@ class Drive {
       // A tap only unwinds the slip. A deliberate held reversal with the
       // original Shift is distinct from releasing and re-tapping for a cut.
       this.reverseHold=opposite && (this.reverseHold || Math.abs(this.drift)>.12) ? this.reverseHold+1 : 0
+      // A charged short slide can also earn the second jet by pulling the
+      // nose back before lifting Shift. A steering correction after release
+      // cannot upgrade a banked single. Returning to the turn cancels it.
+      if(!this.counterTicks)this.pullReady=false
+      else if(this.driftReady && this.technical && input.drift && !driftPress && this.reverseHold>=PULL)
+        this.pullReady=true
       // At speed, allow a 50 ms gap between releasing countersteer and
       // returning to a charged slide, even if slip briefly reached zero.
       // The switch itself still requires 12 uninterrupted opposite ticks.
@@ -321,7 +329,10 @@ class Drive {
       if(!opposite || !input.drift || driftPress)this.exitSide=0
       const swap=free && this.technical && input.drift && !driftPress &&
         this.reverseHold>=SWAP && (this.driftReady || this.exitSide!==0) && this.speed>=60/3.6
-      const pullExit=input.drift && this.counterTicks && this.driftReady && (press || (free && this.bufferedSpray>0))
+      // A simultaneous throttle tap must not close a short drift before the
+      // countersteer can register. Lifting Shift still banks it immediately.
+      const startingPull=this.reverseHold>0 && this.reverseHold<PULL && !this.doubleReady
+      const pullExit=input.drift && this.counterTicks && this.driftReady && !startingPull && (press || this.bufferedSpray>0)
       if (this.slideSide && (!input.drift || driftPress || pullExit || swap)) {
         this.bankSlide()
         if (pullExit && !swap) {
@@ -346,7 +357,7 @@ class Drive {
       // Resolve the cut before sampling a simultaneous spray. Allow an early
       // press at the exit, but never turn one held key into two shots.
       if (press && (this.driftReady || this.shots || this.carryTicks)) {
-        if(free && this.bufferedSpray && (this.doubleReady || this.shots===2)){
+        if(this.bufferedSpray && (this.doubleReady || this.shots===2)){
           // Only the two most recent edges can be spent, each with its own expiry.
           if(this.bufferedSecond)this.bufferedSpray=this.bufferedSecond
           this.bufferedSecond=BUFFER

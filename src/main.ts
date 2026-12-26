@@ -2,13 +2,14 @@ import garageURL from './assets/garage.png'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
-import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, releaseKey, steeringAxis, type Action } from './bindings'
+import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, releaseKey, steeringAxis, throttleLabels, type Action } from './bindings'
 import { createRace, type Difficulty } from './race'
 import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type GhostRun } from './ghost'
 import { teamColors, type Traffic } from './traffic'
 import type { Handling } from './drive'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish'
+type Control = Action | 'spray' // Touch has a separate spray button and automatic throttle.
 type World = Awaited<ReturnType<typeof createWorld>>
 type Choice = [string, ()=>void]
 type RecordData = { best:number, laps:number, speed:number, minis:number }
@@ -28,6 +29,7 @@ let roadTest:ReturnType<typeof import('../tests/roadTest').roadTest>|undefined
 let recording:ReturnType<typeof createRecorder>|undefined
 let ghost:GhostRun|null=null
 let queuedSprays=0
+let throttleKey='', sprayKey=''
 let lastDirection=0
 let mode:Mode='garage', world:World | undefined, hud:ReturnType<typeof createHud> | undefined
 let touch=matchMedia('(pointer:coarse)').matches, muted=false
@@ -40,7 +42,7 @@ const overlay=el('overlay'),controls=el('utilities'),countText=el('count')
 const keys=new Set<string>()
 // Very short correction taps can begin and end between two simulation steps.
 const taps=new Set<Action>()
-const pads=new Map<number,Action>()
+const pads=new Map<number,Control>()
 const touchButtons=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-key]'))
 const setTouch=(val:boolean)=>{touch=val;el('app').classList.toggle('touch',val)}
 setTouch(touch)
@@ -98,14 +100,15 @@ function clear(){
   keys.clear();pads.clear();taps.clear()
   lastDirection=0
   queuedSprays=0
+  throttleKey=sprayKey=''
   touchButtons.forEach(b=>b.classList.remove('down'))
 }
-function isDown(action:Action){
+function isDown(action:Control){
   for(const code of keys)if(actionFor(code)===action)return true
   for(const held of pads.values())if(held===action)return true
   return false
 }
-function queuePress(action:Action){
+function queuePress(action:Control){
   if(isDown(action))return
   if(action==='left'||action==='right')lastDirection=action==='right'?1:-1
   if(mode!=='drive')return
@@ -141,7 +144,8 @@ function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
 }
 function row(label:string,value:string){return '<div class="row"><b>'+label+'</b><i>'+value+'</i></div>'}
 function guide(){
-  const jet=touch?'小喷':keyLabel('spray'),nitro=touch?'N₂O':keyLabel('nitro')
+  const jet=touch?'小喷':'油门',nitro=touch?'N₂O':keyLabel('nitro')
+  const [first,second]=throttleLabels()
   const slide=touch?'漂移':keyLabel('drift')
   const data=touch?[
     ['自动油门','按住刹车减速，停车后继续按可倒车'],
@@ -154,12 +158,13 @@ function guide(){
   ]
   const guideText='车速达到 60 km/h 后，右转时按住 '+slide+' 入漂。'+
     (profile==='sport'?'高速入漂时轻点左转，再按回右转可侧身。出弯轻点左转拉正。蓄好小喷后，按住 '+slide+' 持续左转 0.2 秒可换左漂。'+
-      (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')
+      (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
+    (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
   if(profile==='sport')data.push(
     ['弯中控角','按住 '+slide+'，松方向收角，补方向贴弯'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
-    [autoSpray()?'自动小喷':'手动小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':profile==='sport'?'松漂点 '+jet+'，蓄好双喷可在出弯前后连点两次':'松漂后按 '+jet+'，长漂可间隔 0.2 秒再按一次'],
+    [autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':touch?'松漂后点小喷，蓄好双喷可连点两次':'出弯松开再按加速键，双喷再松按一次'],
     ['断位漂移','反打松漂后，0.35 秒内再点 '+slide],
     ['氮气双喷',autoSpray()?'松漂前开 '+nitro+'，接自动双喷':nitro+' → '+jet+' → '+jet+'　或　'+jet+' → '+nitro+' → '+jet])
   panel('驾驶指南 · '+handlingLabel(),data.map(([a,b])=>row(a,b)).join('')+'<p>'+guideText+'</p>',[['计时练习',trial],['返回',hide]])
@@ -216,7 +221,7 @@ function syncRace(active:boolean){
     delta=ghostDelta(ghost,d)
   }
   world!.traffic(contenders)
-  hud!.display(active,touch,isDown('drift'),contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
+  hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey},contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
 }
 async function start(){
   if(mode==='loading')return
@@ -276,7 +281,7 @@ function drawPaused(){
     ['按键设置',settings],['音效 · '+(muted?'关':'开'),()=>{setAudio(!muted);save();drawPaused()}]]
   if(!race)choices.push(['幽灵 · '+(showGhost?'开':'关'),()=>{showGhost=!showGhost;save();drawPaused()}])
   panel('暂停比赛',row(title,clock((race?.racers[0].total||0)+d.elapsed))+
-    row('驾驶手感',handlingLabel()+'　·　'+(autoSpray()?'自动小喷':'手动小喷'+(touch?'':' '+keyLabel('spray'))))+
+    row('驾驶手感',handlingLabel()+'　·　'+(autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷 '+keyLabel('throttle',true)))+
     row(info,Math.floor(100*d.progress)+'%')+
     '<p>'+(race?'复位保留计时和已通过的检查点。':ghost?'最佳幽灵　'+clock(ghost.time)+'　·　幽灵不会碰撞':'跑完首个计时圈后，即可挑战自己的幽灵车。')+'</p>',
     choices,resume)
@@ -380,20 +385,30 @@ window.addEventListener('keydown',e=>{
       queuePress('drift')
       keys.add('Shift')
     }
-    if(e.repeat)return
+    if(e.repeat||keys.has(code))return
     if(action==='pause'){pause();return}
     if(action==='reset'){respawn();return}
-    queuePress(action)
+    if(action==='throttle'){
+      // Count physical presses, not a change in the combined throttle state.
+      // A W tap with ↑ held is a new jet, as is releasing and re-pressing ↑.
+      if(!keys.has(throttleKey))throttleKey=code
+      sprayKey=code
+      if(!autoSpray())queuePress('spray')
+    }else queuePress(action)
     if(touch&&pads.size===0)setTouch(false)
     keys.add(code)
   }
 })
-window.addEventListener('keyup',e=>releaseKey(keys,e))
+window.addEventListener('keyup',e=>{
+  releaseKey(keys,e)
+  // Keep the steering prompts on the held accelerator's layout during W taps.
+  if(keys.has(sprayKey) && !keys.has(throttleKey))throttleKey=sprayKey
+})
 window.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'&&!touch)setTouch(true)
   if((e.target as Element).closest('button:not([data-key])')){audio.unlock();audio.cue('click')}
 })
-const touchActions:Record<string,Action>={KeyS:'brake',ShiftLeft:'drift',KeyE:'nitro',KeyF:'spray',ArrowLeft:'left',ArrowRight:'right'}
+const touchActions:Record<string,Control>={KeyS:'brake',ShiftLeft:'drift',KeyE:'nitro',spray:'spray',ArrowLeft:'left',ArrowRight:'right'}
 for(const btn of touchButtons){
   const action=touchActions[btn.dataset.key!]
   btn.oncontextmenu=e=>e.preventDefault()

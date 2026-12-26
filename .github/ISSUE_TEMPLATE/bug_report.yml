@@ -21,9 +21,9 @@ body:
       label: 复现步骤
       description: 从打开游戏写起。手感问题请说明操控模式、弯道位置、入弯速度、按键或触屏动作的顺序和时长。
       placeholder: |
-        1. 选择自由操控、手动小喷，进入计时挑战。
-        2. 灯塔右弯约 240 km/h，按住油门、右转和 Shift。
-        3. 短松右转后补按，出弯松 Shift，点两次 F。
+        1. 选择自由操控、油门小喷，进入计时挑战。
+        2. 灯塔右弯约 240 km/h，按住 ↑、→ 和 Shift。
+        3. 短松右转后补按，出弯松开 Shift 和 ↑，接着按两次 ↑。
     validations:
       required: true
   - type: textarea

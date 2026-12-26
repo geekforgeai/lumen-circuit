@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {actionFor,applySprayMode,autoSpray,bindKey,defaults,keyboardCode,keyLabel,releaseKey,restoreBindings} from '../src/bindings.ts'
+import {actionFor,applySprayMode,autoSpray,bindKey,defaults,drivingKey,keyboardCode,keyLabel,releaseKey,restoreBindings} from '../src/bindings.ts'
 
 test('Shift without a physical code retains its side and shifted steering remains independent',()=>{
   const right={code:'',key:'Shift',location:2,keyCode:16}
@@ -45,48 +45,54 @@ test('default keys retain both keyboard schemes and primary HUD labels',()=>{
   for (const [code,action] of Object.entries({
     KeyW:'throttle',ArrowUp:'throttle',KeyS:'brake',ArrowDown:'brake',
     KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',
-    ShiftLeft:'drift',ShiftRight:'drift',KeyF:'spray',Space:'nitro',KeyE:'nitro',KeyR:'reset',Escape:'pause',
+    ShiftLeft:'drift',ShiftRight:'drift',Space:'nitro',KeyE:'nitro',KeyR:'reset',Escape:'pause',
   })) assert.equal(actionFor(code),action)
   assert.equal(actionFor(''),undefined)
   assert.equal(actionFor('KeyH'),undefined)
   assert.equal(keyLabel('drift'),'Shift')
   assert.equal(keyLabel('drift',true),'左 Shift / 右 Shift')
-  assert.equal(keyLabel('spray',true),'F')
+  assert.equal(actionFor('KeyF'),undefined)
+  assert.equal(keyLabel('throttle',true),'W / ↑')
   assert.equal(keyLabel('nitro',true),'E / 空格')
   assert.equal(autoSpray(),false)
 })
 
-test('arrow controls can use W for manual sprays and keep both nitro keys',()=>{
-  const draft=defaults()
-  assert.ok(bindKey(draft,{action:'spray',index:0},'KeyW').ok)
-  assert.deepEqual(draft.keys.throttle,['KeyF','ArrowUp'])
-  assert.deepEqual(draft.keys.spray,['KeyW',''])
-  assert.deepEqual(draft.keys.nitro,['KeyE','Space'])
-  assert.ok(bindKey(draft,{action:'spray',index:1},'KeyC').ok)
-  draft.autoSpray=true
-  assert.deepEqual(restoreBindings(JSON.stringify(draft)),draft)
+test('re-press prompts follow the physical accelerator and steering layout',()=>{
+  assert.equal(drivingKey('throttle','ArrowUp'),'↑')
+  assert.equal(drivingKey('right','ArrowUp'),'→')
+  assert.equal(drivingKey('left','KeyW'),'A')
+  assert.equal(drivingKey('throttle','KeyW'),'W')
+  assert.equal(drivingKey('throttle','KeyF'),'W')
+  assert.equal(drivingKey('drift','ArrowUp'),'Shift')
 })
 
-test('legacy controls keep every existing binding even when F and fallback letters are occupied',()=>{
-  const {spray,...keys}=defaults().keys
-  const legacy={southpaw:true,keys}
-  assert.deepEqual(restoreBindings(JSON.stringify(legacy)),{...defaults(),southpaw:true})
+test('legacy standalone sprays retire without consuming another binding',()=>{
+  const {keys}=defaults()
   keys.reset=['KeyF','KeyG']
   keys.pause=['KeyH','KeyI']
-  const upgraded=restoreBindings(JSON.stringify(legacy))
-  assert.equal(upgraded.southpaw,true)
-  assert.equal(upgraded.autoSpray,false)
-  for(const [action,pair] of Object.entries(keys))assert.deepEqual(upgraded.keys[action as keyof typeof keys],pair)
-  assert.match(upgraded.keys.spray[0],/^Key[A-Z]$/)
-  assert.ok(!Object.values(keys).flat().includes(upgraded.keys.spray[0]))
-  assert.deepEqual(restoreBindings(JSON.stringify(upgraded)),upgraded)
+  keys.throttle=['KeyJ','ArrowUp']
+  for(const spray of [undefined,['KeyP','']]){
+    const upgraded=restoreBindings(JSON.stringify({southpaw:true,keys:{...keys,spray},autoSpray:true}))
+    assert.deepEqual(upgraded,{keys,southpaw:true,autoSpray:true})
+    assert.deepEqual(restoreBindings(JSON.stringify(upgraded)),upgraded)
+  }
 })
 
-test('changing spray mode does not change the spray key or defaults',()=>{
+test('the recommended legacy W spray swap returns to W and ↑ without reassigning a custom F',()=>{
+  const {keys}=defaults()
+  keys.throttle=['KeyF','ArrowUp']
+  const old=(code:string)=>JSON.stringify({southpaw:false,keys:{...keys,spray:[code,'']}})
+  assert.deepEqual(restoreBindings(old('KeyW')),defaults())
+  assert.deepEqual(restoreBindings(old('KeyJ')).keys,keys)
+  keys.left=['KeyW','ArrowLeft']
+  assert.deepEqual(restoreBindings(old('KeyJ')).keys,keys)
+})
+
+test('changing spray mode does not allocate another key or change defaults',()=>{
   applySprayMode(true)
   assert.equal(autoSpray(),true)
   assert.equal(defaults().autoSpray,false)
-  assert.equal(actionFor('KeyF'),'spray')
+  assert.equal(actionFor('KeyF'),undefined)
   applySprayMode(false)
   assert.equal(autoSpray(),false)
 })

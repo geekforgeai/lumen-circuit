@@ -1,9 +1,11 @@
 import type {createDrive} from './drive'
 import type {createCourse} from './harbor'
 import { cornerGuide } from './cornerGuide'
-import { autoSpray, keyLabel } from './bindings'
+import { autoSpray, drivingKey, keyLabel } from './bindings'
 import { teamColors, type Traffic } from './traffic'
 import type { Racer } from './race'
+
+type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string }
 
 export const el = (id:string)=>document.getElementById(id)!
 export function clock(seconds:number){
@@ -39,16 +41,18 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     return mark
   })
   function controls(){
-    const spray=autoSpray()?'自动小喷':'<kbd>'+keyLabel('spray')+'</kbd> 小喷'
-    const actions=['<kbd>'+keyLabel('throttle')+'</kbd> 加速','<kbd>'+keyLabel('left')+'</kbd><kbd>'+keyLabel('right')+'</kbd> 转向',
-      '<kbd id="driftKey">'+keyLabel('drift')+'</kbd> 漂移',spray,'<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
+    const gas='<kbd>'+keyLabel('throttle',true)+'</kbd> 加速'+(autoSpray()?' · 自动小喷':' · 回按小喷')
+    const actions=[gas,'<kbd id="leftKey"></kbd><kbd id="rightKey"></kbd> 转向',
+      '<kbd id="driftKey">'+keyLabel('drift')+'</kbd> 漂移','<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
     el('keys').innerHTML=actions.map(label=>'<span>'+label+'</span>').join('')
     el('resetCar').title='复位 '+keyLabel('reset')
     el('pauseRace').title='暂停 '+keyLabel('pause')
     for(const id of ['resetCar','pauseRace'])el(id).setAttribute('aria-label',el(id).title)
   }
   controls()
-  function display(active:boolean,touch:boolean,driftHeld:boolean,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+    const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
+    set(el('leftKey'),left);set(el('rightKey'),right)
     el('driftKey').classList.toggle('held',driftHeld)
     const sport=d.profile==='sport'
     const me=pack?.find(r=>!r.id)
@@ -103,11 +107,11 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(d.wrongWay)hint='正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     else if(speed<12 && !touch)hint='按住 '+keyLabel('throttle',true)+' 加速'
     else if(me && d.lap>1 && d.lap<=3 && d.elapsed<1.8)hint=d.lap===3?'最后一圈':'第 2 圈'
-    else if(d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':keyLabel('left')+' / '+keyLabel('right')+' 转向　·　'+keyLabel('brake')+' 刹车'
+    else if(d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':left+' / '+right+' 转向　·　'+drivingKey('brake',throttleKey)+' 刹车'
     else if(d.lap===1 && d.s>=(sport?100:75) && d.s<turnIn)hint='前方右弯　·　准备漂移'
-    else if(d.lap===1 && d.s>=turnIn && d.s<198 && !d.driftReady)hint=touch?'右弯　·　按住右转和漂移':'右弯　·　按住 '+keyLabel('right')+' + '+keyLabel('drift')
+    else if(d.lap===1 && d.s>=turnIn && d.s<198 && !d.driftReady)hint=touch?'右弯　·　按住右转和漂移':'右弯　·　按住 '+right+' + '+keyLabel('drift')
     else if(cueCounter)
-      hint=touch?'轻点左转　·　拉正车头':'轻点 '+keyLabel('left')+'　·　拉正车头'
+      hint=touch?'轻点左转　·　拉正车头':'轻点 '+left+'　·　拉正车头'
     else if(d.lap===1 && d.s>298 && d.s<400 && d.gas>=1 && !d.nitro)hint=touch?'点击 N₂O 加速':'按 '+keyLabel('nitro')+' 释放氮气'
     else if(d.s>1930 && d.splits.length===2 && (!me||d.lap===3))hint='终点冲刺'
     const gate=d.splits.at(-1)
@@ -115,9 +119,9 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(sport && d.hit>0 && !d.wrongWay){
       const side=d.offset>0?'left':'right'
       const direction=side==='left'?'左':'右'
-      hint=touch?'轻点'+direction+'转回正':'轻点 '+keyLabel(side)+' 向'+direction+'回正'
+      hint=touch?'轻点'+direction+'转回正':'轻点 '+drivingKey(side,throttleKey)+' 向'+direction+'回正'
     }else if(!sport && d.hit>.55)hint='擦碰护栏　·　向路中转向'
-    const auto=autoSpray(),key=touch?'小喷':keyLabel('spray')
+    const auto=autoSpray(),key=touch?'小喷':drivingKey('throttle',throttleKey)
     if(d.canCut && !d.shotIndex)hint='再点 '+(touch?'漂移':keyLabel('drift'))+'　·　断位收车'
     else if(d.shots && d.gas>=1 && !d.nitro)hint='可接 '+(touch?'N₂O':keyLabel('nitro'))+' 氮气加速'
     else if(d.glow>.1 && !d.hit)hint='追光弯　·　集气 +10%'
@@ -125,7 +129,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       const cue=cornerGuide(track,d)
       if(cue){
         const direction=cue.side==='left'?'左':'右'
-        const button=touch?direction+'转':keyLabel(cue.side)
+        const button=touch?direction+'转':drivingKey(cue.side,throttleKey)
         if(cue.action==='correct')hint='轻点 '+button+'　·　向'+direction+'微调'
         else if(d.lap>1 || d.s>294){
           hint=cue.action==='turn'?direction+'弯　·　'+button+' + '+(touch?'漂移':keyLabel('drift'))
@@ -135,7 +139,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     }
     if(driftHeld && !touch && !d.wrongWay && !d.hit && !d.sliding && !d.driftReady && !d.cutFlash && !d.canCut){
       if(d.speed<60/3.6)hint='加速到 60 km/h 再漂移'
-      else if(!d.steer)hint='保持漂移键，按 '+keyLabel('left')+' 或 '+keyLabel('right')+' 转向'
+      else if(!d.steer)hint='保持漂移键，按 '+left+' 或 '+right+' 转向'
     }
     set(tip,hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
@@ -153,14 +157,14 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       message='起漂　'+angle+'°'
     }
     if(d.shots && !d.shotIndex){
-      message=(d.cutExit?'断位 · ':'')+(d.shots===2?'双喷':'小喷')+'就绪　'+key
+      message=(d.cutExit?'断位 · ':'')+(d.shots===2?'双喷':'小喷')+'就绪　'+(auto?'自动':touch?key:'回按 '+key)
     }else if(d.canLinkSpray && !auto){
       message='接喷　'+key
     }else if(d.mini>0 && (d.burstFlash || !d.driftReady) && !(d.driftReady && d.driftChain>1)
       && !(sport && d.sliding && !d.burstFlash)){
       const linked=d.burstKind==='combo'
       const prefix=linked?(d.cutExit && d.shotIndex===2?'断位 · 氮气':'氮气'):d.cutExit?'断位':''
-      const next=d.secondQueued?'　已接二喷':auto?'':'　再按 '+key
+      const next=d.secondQueued?'　已接二喷':auto?'':'　再按 '+(touch?key:drivingKey('throttle',sprayKey))
       message=prefix+(d.shotIndex===2?'双喷':d.shots?'一喷'+next:'小喷')
     }
     if(d.sideFlash && d.sliding && !d.canLinkSpray && !d.driftReady)

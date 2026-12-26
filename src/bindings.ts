@@ -1,4 +1,4 @@
-export type Action = 'throttle' | 'brake' | 'left' | 'right' | 'drift' | 'spray' | 'nitro' | 'reset' | 'pause'
+export type Action = 'throttle' | 'brake' | 'left' | 'right' | 'drift' | 'nitro' | 'reset' | 'pause'
 
 // Reversing direction on the keyboard or touch pad often overlaps the two
 // buttons. Give the newer press priority, including taps between two ticks.
@@ -38,7 +38,7 @@ export function releaseKey(keys: Set<string>, event: KeyIdentity & Pick<Keyboard
 
 const names: Record<Action, string> = {
   throttle: '加速', brake: '刹车 / 倒车', left: '左转', right: '右转',
-  drift: '漂移', spray: '小喷', nitro: '氮气', reset: '复位', pause: '暂停',
+  drift: '漂移', nitro: '氮气', reset: '复位', pause: '暂停',
 }
 const actions = Object.keys(names) as Action[]
 const storageKey = 'lumen.controls.v1'
@@ -61,7 +61,7 @@ export function defaults(): Settings {
     keys:{
       throttle:['KeyW','ArrowUp'], brake:['KeyS','ArrowDown'],
       left:['KeyA','ArrowLeft'], right:['KeyD','ArrowRight'],
-      drift:['ShiftLeft','ShiftRight'], spray:['KeyF',''], nitro:['KeyE','Space'],
+      drift:['ShiftLeft','ShiftRight'], nitro:['KeyE','Space'],
       reset:['KeyR',''], pause:['Escape',''],
     },
   }
@@ -76,7 +76,6 @@ export function restoreBindings(raw:string | null): Settings {
     if (typeof value?.southpaw !== 'boolean') return defaults()
     for (const action of actions) {
       const pair = value.keys?.[action]
-      if (action==='spray' && pair===undefined) continue
       if (!Array.isArray(pair) || pair.length!==2 || !pair[0]) return defaults()
       for (const code of pair) {
         if (code==='') continue
@@ -85,10 +84,10 @@ export function restoreBindings(raw:string | null): Settings {
       }
       next.keys[action]=[pair[0],pair[1]]
     }
-    // Older saves have at most 16 occupied keys. Pick a free letter after reading them all.
-    if (value.keys.spray===undefined && used.has(next.keys.spray[0])) {
-      next.keys.spray[0]=Array.from('GHIJKLMNOPQRSTUVWXYZABCDEF',c=>'Key'+c).find(code=>!used.has(code))!
-    }
+    // The old guide recommended swapping F and W for W-sprays. Restore the
+    // original throttle pair for that preset. Ignore the obsolete spray slot.
+    if (next.keys.throttle[0]==='KeyF' && next.keys.throttle[1]==='ArrowUp' &&
+        value.keys.spray?.[0]==='KeyW' && !used.has('KeyW')) next.keys.throttle[0]='KeyW'
     next.southpaw=value.southpaw
     next.autoSpray=value.autoSpray===true
     return next
@@ -159,6 +158,18 @@ export function keyLabel(action:Action,all=false):string {
   if(a==='ShiftLeft'&&b==='ShiftRight') return 'Shift'
   return label(a)
 }
+export function throttleLabels(){return current.keys.throttle.map(label)}
+
+// Follow the last physical accelerator so a player using the arrow keys
+// gets arrow prompts. Never suggest a key that has been remapped.
+export function drivingKey(action:Action, throttle:string):string {
+  if(action==='throttle' && throttle && current.keys.throttle.includes(throttle))return label(throttle)
+  if(throttle==='ArrowUp' && (action==='left'||action==='right'||action==='brake')){
+    const arrow=action==='left'?'ArrowLeft':action==='right'?'ArrowRight':'ArrowDown'
+    if(current.keys[action].includes(arrow))return label(arrow)
+  }
+  return keyLabel(action)
+}
 
 export function editBindings(done:()=>void):void {
   if(open) return
@@ -194,8 +205,10 @@ export function editBindings(done:()=>void):void {
   mode.setAttribute('aria-label','小喷触发方式')
   mode.innerHTML=`
     <span>出弯喷射</span>
-    <button type="button" data-spray-mode="manual">手动小喷</button>
+    <button type="button" data-spray-mode="manual">油门小喷</button>
     <button type="button" data-spray-mode="auto">自动小喷</button>`
+  const sprayTip=document.createElement('div')
+  sprayTip.className='bind-row bind-tip'
   const modes=Array.from(mode.querySelectorAll<HTMLButtonElement>('button'))
   const fields:{slot:Slot,button:HTMLButtonElement}[]=[]
   const removes=new Map<Action,HTMLButtonElement>()
@@ -203,6 +216,9 @@ export function editBindings(done:()=>void):void {
 
   function refresh(message=hint) {
     note.textContent=message
+    const [first,second]=draft.keys.throttle.map(label)
+    sprayTip.textContent=draft.autoSpray?'松漂后自动释放已攒的小喷'
+      :second?'松开再按油门，或按住 '+second+' 点 '+first:'松开再按 '+first+' 小喷，回按两次双喷'
     if (target?.action==='pause') {
       const useEsc=document.createElement('button')
       useEsc.type='button'
@@ -271,6 +287,7 @@ export function editBindings(done:()=>void):void {
     }
   }
   grid.firstElementChild!.append(mode)
+  grid.lastElementChild!.append(sprayTip)
   function close() {
     if(!open)return
     open=false
@@ -295,7 +312,8 @@ export function editBindings(done:()=>void):void {
       if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (label(code)||code==='Shift')){
         const action=boundAction(draft,code)
         const name=code==='Shift'?'Shift（未区分左右）':label(code)
-        note.textContent='已识别 '+name+'　·　'+(action?names[action]:'未绑定')
+        const usage=action==='throttle'&&!draft.autoSpray?'加速 / 小喷':action?names[action]:'未绑定'
+        note.textContent='已识别 '+name+'　·　'+usage
       }
       return
     }
@@ -328,7 +346,7 @@ export function editBindings(done:()=>void):void {
   for(const button of modes)button.onclick=()=>{
     target=undefined
     draft.autoSpray=button.dataset.sprayMode==='auto'
-    refresh(draft.autoSpray?'漂移结束后，自动释放可用的小喷。':'小喷亮起时按小喷键，每按一次释放一喷。')
+    refresh(draft.autoSpray?'漂移结束后，自动释放可用的小喷。':'键盘回按加速键，每按一次喷一次。触屏点小喷键。')
   }
   dialog.querySelector<HTMLButtonElement>('#bindingDefault')!.onclick=()=>{
     target=undefined; draft=defaults();refresh('已恢复默认布局，保存后生效。')
