@@ -27,6 +27,8 @@ const FIRST = 54, SECOND = 39, GAP = 7
 const LINK_OPEN = 9, LINK_CLOSE = 30, LINK_GAP = 12
 const REENTRY = 22, OVERLAP = 7 // inclusive 350 ms and 100 ms at 60 Hz
 const SWAP = 12 // keep the original Shift held and countersteer for 200 ms
+const RETARGET = 8 // a held correction after the initial side-tap interval
+const NITRO_CUT = 5 // the nitro press and four later ticks for Shift
 const PULL = 3 // 50 ms of deliberate countersteer with Shift still down
 const RETURN = 4 // up to 3 neutral ticks between steering presses
 const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
@@ -75,6 +77,7 @@ class Drive {
   private lockedDrift = false
   private cutSide = 0
   private cutTicks = 0
+  private nitroCut = 0
   private cutPressTicks = 0
   private aligningCut = false
   private grazeTicks = 0
@@ -161,7 +164,7 @@ class Drive {
       && (!this.returnTicks || this.returnTicks===RETURN)
       ? -this.slideSide : 0
   }
-  get canCut() { return this.cutTicks>0 && this.counterTicks>0 }
+  get canCut() { return (this.cutTicks>0 || this.nitroCut>0) && this.counterTicks>0 }
   get sprayWindow() { return this.carryTicks ? this.carryTicks/this.carryDuration : this.sprayTicks / (this.shotIndex ? SECOND : FIRST) }
   get progress() { return Math.max(0, Math.min(1, this.distance / this.track.length)) }
   get raceDistance() { return (this.lap-1)*this.track.length + this.distance }
@@ -207,7 +210,7 @@ class Drive {
     this.linking=false
     this.shots=this.sprayTicks=this.shotIndex=this.sinceShot=this.bufferedSpray=0
     this.bufferedSecond=0
-    this.cutTicks=this.cutPressTicks=this.cutSide=this.counterTicks=this.burstFlash=this.cutFlash=0
+    this.cutTicks=this.nitroCut=this.cutPressTicks=this.cutSide=this.counterTicks=this.burstFlash=this.cutFlash=0
     this.cutExit=false
     this.burstKind=''
     this.lockedDrift=this.doubleThrust=false
@@ -245,6 +248,7 @@ class Drive {
   }
 
   private startSlide(side:number, switching=false) {
+    this.nitroCut=0
     // A tap can still have physical slip even when it earned no jet.
     this.rejoining=this.drift*side>0
     this.coast=undefined
@@ -284,7 +288,7 @@ class Drive {
     this.cutExit=true
     this.lockedDrift=true
     this.pullSide=this.reverseHold=this.exitSide=0
-    this.counterTicks=this.cutTicks=this.cutPressTicks=0
+    this.counterTicks=this.cutTicks=this.nitroCut=this.cutPressTicks=0
     this.shots=2-this.shotIndex
     if (!this.shotIndex) this.sprayTicks=FIRST
     else if (this.shots) this.sprayTicks=SECOND-this.sinceShot
@@ -307,7 +311,7 @@ class Drive {
     this.mini=this.linkJet ? 1.13 : this.doubleThrust ? .93 : .78
     this.burstKind=this.nitro>0 ? 'combo' : this.shotIndex===2 ? 'double' : 'single'
     this.burstFlash=1
-    if (this.shotIndex===2) this.cutTicks=0
+    if (this.shotIndex===2) this.cutTicks=this.nitroCut=0
   }
 
   private controls(input: DriveInput) {
@@ -347,10 +351,12 @@ class Drive {
     this.steer = approach(this.steer, turn, DT * (free ? (turningIn?14:21) : (turningIn ? 7 : 11)))
     const entry=free ? turn : this.steer
 
+    let spentNitro=false
     if (input.brake) {
       this.nitro = this.mini = 0
     } else if ((input.nitroTap || (input.nitro && !this.wasNitro)) && this.gas >= 1 && this.speed >= 4 && this.hit < .5) {
       this.gas -= 1
+      spentNitro=true
       this.nitro += 2.25
       if (this.mini>0) {
         this.burstKind='combo'
@@ -365,9 +371,15 @@ class Drive {
     } else {
       // The physical pull can outlast the cut window. Keep its side until
       // the key lifts so the front wheels regain authority progressively.
-      const side=this.slideSide || this.exitSide || (this.cutTicks ? this.cutSide : 0)
+      const side=this.slideSide || this.exitSide || (this.cutTicks || this.nitroCut ? this.cutSide : 0)
         || this.pullSide || Math.sign(this.coast?.drift ?? 0)
       const opposite=side*turn<-.15
+      // A real nitro press during the pull can lead Shift by a few ticks.
+      // Letting go of countersteer immediately cancels that extra time.
+      if(!opposite)this.nitroCut=0
+      else if(free && spentNitro && !input.drift && this.cutTicks && this.speed>=54)
+        this.nitroCut=NITRO_CUT
+      else if(this.nitroCut)this.nitroCut--
       if (opposite) this.counterTicks=Math.max(12,this.cutTicks)
       if (side*turn>.15) this.counterTicks=0
       // A tap only unwinds the slip. A deliberate held reversal with the
@@ -375,7 +387,9 @@ class Drive {
       // A brief neutral key gap pauses a fast pull. Count only frames
       // spent pressing the opposite direction, even after the first jet.
       const pausePull=this.reverseHold>0 && this.returnTicks>1 && input.drift && !driftPress && Math.abs(turn)<=.15
-      if(opposite && (this.reverseHold || Math.abs(this.drift)>.12))this.reverseHold++
+      const correcting=free && this.technical && input.drift && !driftPress && opposite &&
+        this.slideSide!==0 && !this.driftReady && this.speed>=60/3.6
+      if(opposite && (this.reverseHold || correcting || Math.abs(this.drift)>.12))this.reverseHold++
       else if(!pausePull)this.reverseHold=0
       this.pullSide=free && !input.drift && this.reverseHold ? side : 0
       // A charged short slide can also earn the second jet by pulling the
@@ -418,7 +432,13 @@ class Drive {
       // A chord can span several keyboard scans. Accept Shift slightly before
       // countersteer, but never extend the 350 ms cut window or infer a turn.
       if (driftPress && this.cutTicks && Math.abs(turn)<.15) this.cutPressTicks=OVERLAP
-      if(swap){
+      if(correcting && this.reverseHold>=RETARGET){
+        // The driver changed the entry before earning a jet. Let the rear
+        // follow the new lock without paying for the abandoned direction.
+        this.dropSlide()
+        this.startSlide(-side)
+        this.drift=-side*.12
+      }else if(swap){
         // The boundary tick belongs to both corners. Spend a deliberate
         // first press here so only the remaining jet crosses the boundary.
         if(press && !auto && this.shots===2){
@@ -532,7 +552,7 @@ class Drive {
     if(inward<-.15)this.straightening=true
     // During initial breakaway a short opposite tap can flatten the line.
     // Resuming the original direction still needs a held drift key.
-    if(inward>.15 && (this.drift*side>0 || this.entryTicks>0))this.straightening=false
+    if(inward>.15 && (this.drift*side>0 || this.entryTicks>0 || !this.driftReady))this.straightening=false
     if(this.entryTicks)this.entryTicks--
     const pulling=this.pulling
     const lock=Math.max(0,this.steer*side)
@@ -626,8 +646,11 @@ class Drive {
     // steering through the direction change as the rear regains grip.
     const t=turn ? clamp((this.reverseHold-5)/9,0,1) : 0
     const bite=.24+(this.wasDrifting ? .10*fast : 0)
-    const wheel=pulling && (slip>.12 || this.reverseHold>0 || !turn)
+    let wheel=pulling && (slip>.12 || this.reverseHold>0 || !turn)
       ? this.steer*(bite+(1-bite)*t*t*(3-2*t)) : this.steer
+    // A digital wheel takes several ticks to cross centre. Unload the
+    // old steering force as soon as the driver pulls against the slide.
+    if(this.pullSide && wheel*turn<0)wheel*=1-.85*fast
     const pace=this.pace
     // After a lift, damp residual rotation toward zero. Countersteering
     // settles it faster. Both act on yaw rate, never on the heading itself.
@@ -654,8 +677,11 @@ class Drive {
     // distance bounded at boost speeds and let countersteer take priority.
     if(this.coast){
       const depth=clamp(Math.abs(this.slipAngle)/.8,0,1)
-      if(!turn)response=1/(1/response+(11-5*fast)*depth)
-      else targetRate*=1-.16*depth
+      // At high speed reduce the initial inward sweep, then let the
+      // remaining yaw decay along the same long, unassisted arc.
+      const elapsed=this.coast.elapsed
+      if(!turn)response=1/(1/response+(11-5*fast)*depth*(1-.5*fast*Math.max(0,1-elapsed/6)))
+      else targetRate*=1-(.16+.18*fast*Math.max(0,1-elapsed/9))*depth
     }
     this.yawRate+=(targetRate-this.yawRate)*response
     const yaw=this.yawRate*DT

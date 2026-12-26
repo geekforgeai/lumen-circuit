@@ -36,6 +36,38 @@ test('a short correction during initial breakaway can resume the original slide 
   }
 })
 
+test('an uncharged entry can follow a sustained correction without paying for a switch',()=>{
+  for(const side of [-1,1])for(const early of [1,3,6,11]){
+    const d=slide(side,early)
+    assert.ok(!d.driftReady)
+    const correction=turn(-side)
+    advance(d,7,correction)
+    assert.ok(d.drift*side>=0)
+    const before=d.travelYaw
+    d.step(correction)
+    assert.ok(d.sliding && d.drift*side<0)
+    assert.deepEqual([d.switchCount,d.bankCount,d.shots,d.sideCount],[0,0,0,0])
+    advance(d,7,{...correction,spray:true})
+    assert.equal(d.miniCount,0)
+    assert.ok(!d.driftReady)
+    advance(d,12,correction)
+    assert.ok(d.driftReady && d.driftChain===1)
+    assert.ok(-side*(d.travelYaw-before)>.26)
+    d.step(gas)
+    assert.deepEqual([d.bankCount,d.shots],[1,1])
+  }
+})
+
+test('abandoning an uncharged correction can still resume the original line',()=>{
+  for(const side of [-1,1]){
+    const d=slide(side,8)
+    advance(d,7,turn(-side))
+    advance(d,20,turn(side))
+    assert.ok(d.sliding && d.drift*side>.9)
+    assert.deepEqual([d.switchCount,d.sideCount,d.bankCount,d.miniCount],[0,0,0,0])
+  }
+})
+
 test('a direction lift trims a held drift while a full release carries its angle',()=>{
   for(const speed of [48,68,83])for(const side of [-1,1]){
     const d=slide(side,40,speed),exit=slide(side,40,speed)

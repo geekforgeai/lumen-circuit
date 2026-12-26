@@ -47,6 +47,23 @@ test('unwinding, coasting, steering and holding a drift follow four distinct lin
   }
 })
 
+test('boosted exits leave room on the inside while retaining a tail and a steerable arc',()=>{
+  for(const side of [-1,1]){
+    const free=enter(299,side),held=enter(299,side)
+    const coast=path(free,side,0),steer=path(held,side,side)
+    assert.ok(coast.inside>2.7 && coast.inside<3.2)
+    assert.ok(steer.inside>5.8 && steer.inside<6.55)
+    assert.ok(degrees(free.slipAngle)*side>16)
+    assert.ok(coast.yaw[23]-coast.yaw[11]>.65)
+    const yaw=held.travelYaw
+    for(let i=0;i<6;i++){
+      held.step({...gas,steer:-side})
+      assert.ok(side*degrees(held.travelYaw-yaw)<.6,'too much inward yaw during the pull')
+    }
+    assert.ok(Math.abs(degrees(held.slipAngle))<3)
+  }
+})
+
 test('a changing road tangent cannot pull the coasting car off its world trajectory',()=>{
   for(const radius of [-240,240]){
     const curve:Track={...straight,sample:s=>{

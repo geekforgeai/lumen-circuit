@@ -1,5 +1,7 @@
 # 逐光环线 · Lumen Circuit
 
+**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/)**　电脑用键盘，手机横屏触控。
+
 [![CI](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml/badge.svg)](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml)
 [![Code license MIT](https://img.shields.io/badge/code-MIT-176655)](LICENSE)
 [美术授权](ASSETS.md) · [驾驶指南](docs/driving.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
@@ -17,6 +19,8 @@
 ![白帆港灯塔弯的游戏实机画面](docs/harbor.jpg)
 
 ## 开始试玩
+
+打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布同一份游戏。纪录和幽灵车保存在当前浏览器，在线版与本地版各自保存。
 
 已下载离线版时，用支持 WebGL 2 的浏览器打开 `逐光环线.html` 即可。键盘按 **T** 进入计时挑战，按 **Enter** 进入六车竞速。支持手机横屏、自动油门和左右手触控布局。
 

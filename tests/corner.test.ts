@@ -136,10 +136,11 @@ test('delayed keyboard laps stay off the rails more often without sacrificing sp
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
   assert.equal(laps.length, 7)
   // v0.3.0: 19 impacts, 711 ticks near a rail, 93 sprays, 5.33° after exits.
-  assert.ok(laps.slice(0, 3).every(lap => lap.hits.length === 0 && lap.sprays === 16))
-  assert.ok(sum(laps.map(lap => lap.hits.length)) <= 15)
-  assert.ok(sum(laps.map(lap => lap.nearTicks)) < 500)
-  assert.ok(sum(laps.map(lap => lap.sprays)) >= 98)
+  // v0.5.3: 8 impacts, 238 near-rail ticks and 105 sprays across the 7 runs.
+  assert.ok(laps.slice(0, 4).every(lap => lap.hits.length === 0 && lap.sprays === 16))
+  assert.ok(sum(laps.map(lap => lap.hits.length)) <= 6)
+  assert.ok(sum(laps.map(lap => lap.nearTicks)) < 170)
+  assert.ok(sum(laps.map(lap => lap.sprays)) >= 102)
   const exits = laps.flatMap(lap => lap.exitYaw)
   assert.equal(exits.length, 56)
   assert.ok(sum(exits) / exits.length < 5.2)

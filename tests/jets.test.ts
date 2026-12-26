@@ -235,6 +235,53 @@ test('holding countersteer past release retains the whole 350 ms cut window',()=
   assert.equal(d.shots,2)
 })
 
+function boostedExit(side:number,delay=21,speed=83){
+  const d=createDrive(straight,'sport')
+  d.speed=speed
+  run(d,25,{...right,steer:side})
+  run(d,delay)
+  assert.equal(d.shots,1)
+  return d
+}
+
+test('a paid nitro during a late pull leaves four ticks to cut and double spray',()=>{
+  for(const side of [-1,1])for(const gap of [1,2,3,4]){
+    const d=boostedExit(side)
+    const pull={...idle,steer:-side}
+    const gas=d.gas
+    d.step({...pull,nitro:true})
+    run(d,gap-1,pull)
+    assert.ok(d.canCut)
+    d.step({...pull,drift:true})
+    assert.ok(d.cutExit && d.shots===2)
+    d.step(shot)
+    run(d,7)
+    d.step(shot)
+    run(d,12)
+    d.step(shot)
+    assert.deepEqual([d.burstKind,d.miniCount,d.bankCount,d.shots],['combo',2,1,0])
+    assert.equal(d.gas,gas-1)
+    assert.ok(d.doubleActive && d.speed>91)
+  }
+})
+
+test('only an uninterrupted, paid high-speed nitro pull can bridge the cut deadline',()=>{
+  for(const mode of ['miss','empty','late','slow','alreadyBoosted','lift','back','brake','reset','timeout']){
+    const d=boostedExit(1,mode==='late'?22:21,mode==='slow'?48:83)
+    const pull={...idle,steer:-1}
+    if(mode==='empty')d.gas=0
+    if(mode==='alreadyBoosted')d.nitro=1
+    d.step({...pull,nitro:mode!=='miss' && mode!=='alreadyBoosted'})
+    if(mode==='lift')d.step(idle)
+    if(mode==='back')d.step({...idle,steer:1})
+    if(mode==='brake')d.step({...pull,brake:true})
+    if(mode==='reset'){d.respawn();d.speed=83}
+    if(mode==='timeout')run(d,4,pull)
+    d.step(counter)
+    assert.ok(!d.cutExit && d.cutFlash===0,mode)
+  }
+})
+
 test('a simultaneous cut and second tap after a single spray is buffered to the first legal tick',()=>{
   const d=slide(20)
   d.step(shot)
