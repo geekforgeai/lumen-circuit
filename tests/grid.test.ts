@@ -11,7 +11,7 @@ test('every car and track have unique records, paint is cosmetic and old options
   const original=selection({})
   assert.equal(original.scope,'')
   assert.equal(original.label,'海风 07')
-  assert.deepEqual(selection({course:'missing',car:99,paint:Infinity}),original)
+  assert.deepEqual(selection({course:'missing',car:999,paint:Infinity}),original)
   const scopes=new Set<string>()
   for(const {id:car} of vehicles)for(const {id:course} of tracks){
     const pick=selection({car,course})
@@ -52,6 +52,25 @@ test('a side impact cannot shove a car through the port divider in either direct
   }
 })
 
+test('neon shortcut contacts measure car lengths on the actual road',()=>{
+  const track=getCourse('neon'),c=track.shortcut!
+  for(const gap of [4.7,5.6,6.4]){
+    const d=createDrive(track)
+    const race=createRace(track,d,'normal',42)
+    const lead=race.racers[1].d
+    for(const car of [d,lead]){
+      car.grid(0,0)
+      car.commitStep(c.start+100+(car===lead?gap:0))
+      car.offset=c.center
+    }
+    d.speed=5
+    race.step({...gas,throttle:false})
+    const hit=gap*c.ratio<4.58
+    assert.equal(d.contact>0,hit)
+    assert.equal(d.speed<1,hit)
+  }
+})
+
 test('AI can pass a parked car on both sides of the port divider',()=>{
   for(const offset of [-3,6.5]){
     const track=getCourse('port')
@@ -66,7 +85,7 @@ test('AI can pass a parked car on both sides of the port divider',()=>{
   }
 })
 
-for(const id of ['cape','port','bridge','sakura'] as const){
+for(const id of ['cape','port','bridge','sakura','citrus','bazaar','frost','neon'] as const){
   test(id+' completes three laps with six distinct cars and no missing opponents',()=>{
     const track=getCourse(id)
     const d=createDrive(track,'assist',12)

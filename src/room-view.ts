@@ -2,6 +2,8 @@ import {tracks,vehicles,type CourseId} from './catalog'
 import {canLaunch,capacity,cleanName,type Lobby,type Member} from './net-protocol'
 import {carThumbnail} from './showroom-model'
 import {scenes} from './showroom'
+import {networkMode} from './link'
+import qrcode from 'qrcode-generator'
 
 const arrows='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
 const copyIcon='<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="11" y="10" width="15" height="18" rx="2"/><path d="M6 21V5q0-2 2-2h11"/></svg>'
@@ -76,7 +78,9 @@ function rosterSlot(){
 }
 
 export function createRoomView(actions:RoomActions){
-  const lan=location.protocol==='http:' && new URLSearchParams(location.search).get('lan')==='1'
+  const mode=networkMode()
+  const lan=mode!=='online'
+  const shareURL=location.protocol==='https:'||location.protocol==='http:'
   const dialog=document.createElement('dialog')
   dialog.id='roomDialog'
   dialog.className='show-screen'
@@ -87,10 +91,11 @@ export function createRoomView(actions:RoomActions){
       <header class="show-head">
         <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/></svg></button>
         <h2 id="roomTitle">好友联机</h2>
-        <div class="room-mode">2–4 人实时竞速</div>
+        <div class="room-mode">${lan?'局域网':'在线'} · 2–4 人竞速</div>
         <div class="room-share" hidden>
           <button id="roomCopy" aria-label="复制房间码" title="复制房间码">房间码 <strong></strong>${copyIcon}</button>
-          <button id="roomInvite" title="复制房间邀请链接">
+          <button id="roomQR" ${shareURL?'':'hidden'}>扫码邀请</button>
+          <button id="roomInvite" title="复制房间邀请链接" ${shareURL?'':'hidden'}>
             <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M14 11l5-5a6 6 0 1 1 8 8l-5 5M19 21l-5 5a6 6 0 1 1-8-8l5-5M11 21l10-10"/></svg>
             复制邀请链接
           </button>
@@ -106,9 +111,10 @@ export function createRoomView(actions:RoomActions){
           <button id="roomJoin">加入房间</button>
         </div>
       </div>
-      <div class="room-privacy">${lan?'房间仅限同一局域网，信令经本地服务器明文传输。请只在可信网络内与信任的好友联机。':'好友联机使用 PeerJS 公共信令，设备直连时对方可能看到你的网络地址。请只与信任的好友分享房间。'}</div>
+      <button id="roomNetwork">${lan?'局域网连接帮助':'局域网联机'} <span>›</span></button>
+      <div class="room-privacy">${lan?'同一 Wi-Fi 下请用电脑分享的地址进入。局域网使用明文连接，仅与可信好友联机。':'使用 PeerJS 公共信令，直连时对方可能看到你的网络地址。只与可信好友分享房间。'}</div>
       <section class="room-grid" hidden>
-        ${lan?'<div class="room-lan">仅限同一可信局域网 · 信令明文传输</div>':''}
+        ${lan?'<div class="room-lan">局域网 · '+(mode==='rtc'?'设备直连':'电脑转发')+'</div>':''}
         <ol class="room-roster" aria-label="房间车手"></ol>
         <div class="room-course">
           <div class="room-route">
@@ -134,6 +140,21 @@ export function createRoomView(actions:RoomActions){
       <div id="roomMessage" role="status"></div>
     </div>
     <div class="show-portrait">请横屏进入好友联机</div>
+    <dialog class="room-prompt" id="roomGuide" aria-label="局域网联机">
+      <h3>局域网联机</h3>
+      <ol>
+        <li>电脑和手机连同一个 Wi-Fi，避免使用访客网络。</li>
+        <li>电脑安装 Node.js 24。解压联机包，双击「手机试玩.cmd」，或运行 <code>node phone.mjs</code>。</li>
+        <li>所有人打开电脑显示的本地地址。房主建房后点「扫码邀请」，好友扫码即可填入房间码。</li>
+      </ol>
+      <p>比赛期间请保持电脑服务和房主页面开启。公网和局域网房间码不互通。</p>
+      <div><button id="roomUnderstood">关闭</button>${lan?'':'<a href="https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip" download>下载电脑联机包</a>'}</div>
+    </dialog>
+    <dialog class="room-prompt" id="roomScan" aria-label="扫码邀请">
+      <h3>${lan?'同一 Wi-Fi 扫码入房':'好友扫码入房'}</h3>
+      <img alt="房间邀请二维码">
+      <button id="roomScanClose">关闭</button>
+    </dialog>
     <dialog class="room-prompt" aria-labelledby="roomPromptText">
       <div id="roomPromptText"></div>
       <input type="text" aria-label="邀请内容" readonly hidden>
@@ -150,7 +171,9 @@ export function createRoomView(actions:RoomActions){
   const slots=Array.from({length:capacity},rosterSlot)
   get('.room-roster').append(...slots.map(s=>s.slot))
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
-  const prompt=get<HTMLDialogElement>('.room-prompt')
+  const prompt=get<HTMLDialogElement>('dialog[aria-labelledby="roomPromptText"]')
+  const guide=get<HTMLDialogElement>('#roomGuide')
+  const scan=get<HTMLDialogElement>('#roomScan')
   const fallback=get<HTMLInputElement>('.room-prompt input')
   let state:RoomViewState|undefined
   let scene:CourseId|undefined
@@ -164,7 +187,7 @@ export function createRoomView(actions:RoomActions){
     if(s.screen==='busy')hint='正在连接…'
     if(s.screen==='room'){
       if(s.players.some(p=>!p.online))hint='等待车手重新连接'
-      else if(host)hint=s.players.length<2?'复制链接，邀请好友加入':
+      else if(host)hint=s.players.length<2?(shareURL?'复制链接，邀请好友加入':'点击房间码复制，邀请好友加入'):
         s.players.some(p=>p.id!==0 && !p.ready)?'等待其他车手准备':'全员已准备，可以出发！'
       else hint=s.players.find(p=>p.id===s.self)?.ready?'等待房主开始比赛':'准备后由房主发车'
     }
@@ -195,16 +218,30 @@ export function createRoomView(actions:RoomActions){
   }
   button('Keep').onclick=()=>prompt.close()
   button('Disband').onclick=()=>{prompt.close();actions.leave()}
+  function invitation(id:string){
+    const version=new URLSearchParams(location.search).get('v')
+    const query=lan?(mode==='rtc'?'?lan=rtc':'?lan=1'):version && /^\d+\.\d+\.\d+$/.test(version)?'?v='+version:''
+    return location.origin+location.pathname+query+'#room='+id
+  }
+  button('Network').onclick=()=>guide.showModal()
+  button('Understood').onclick=()=>guide.close()
+  button('ScanClose').onclick=()=>scan.close()
+  button('QR').onclick=()=>{
+    if(!shareURL || state?.screen!=='room')return
+    const qr=qrcode(0,'M')
+    qr.addData(invitation(state.code))
+    qr.make()
+    scan.querySelector('img')!.src=qr.createDataURL(8,32)
+    scan.showModal()
+  }
   async function copy(link:boolean){
     if(state?.screen!=='room')return
     const id=state.code
-    if(link && location.origin==='null'){
+    if(link && !shareURL){
       notice('离线文件无法分享链接，请复制房间码')
       return
     }
-    const version=new URLSearchParams(location.search).get('v')
-    const query=lan?'?lan=1':version && /^\d+\.\d+\.\d+$/.test(version)?'?v='+version:''
-    const text=link?location.origin+location.pathname+query+'#room='+id:id
+    const text=link?invitation(id):id
     try{
       await navigator.clipboard.writeText(text)
       if(state?.screen==='room' && state.code===id)notice(link?'邀请链接已复制':'房间码已复制')
@@ -311,7 +348,7 @@ export function createRoomView(actions:RoomActions){
     const changed=s.screen!==state?.screen
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
-      if(prompt.open)prompt.close()
+      for(const modal of [prompt,scan,guide])if(modal.open)modal.close()
       dialog.dataset.screen=s.screen
       get('#roomTitle').textContent=room?'好友房间':'好友联机'
       const back=button('Leave')
@@ -319,6 +356,7 @@ export function createRoomView(actions:RoomActions){
       back.setAttribute('aria-label',back.title)
       back.hidden=busy
       get('.room-mode').hidden=room
+      button('Network').hidden=room||busy
       get('.room-entry').hidden=room||busy
       get('.room-privacy').hidden=room
       get('.room-share').hidden=get('.room-grid').hidden=get('.room-actions').hidden=!room
@@ -344,7 +382,7 @@ export function createRoomView(actions:RoomActions){
   }
   function hide(){
     clearNotice()
-    if(prompt.open)prompt.close()
+    for(const modal of [prompt,scan,guide])if(modal.open)modal.close()
     dialog.close()
     dialog.remove()
     state=undefined

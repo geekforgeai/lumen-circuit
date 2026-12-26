@@ -27,7 +27,8 @@ function blankScores(){
 }
 const historyByCourse=new Map<string,ReturnType<typeof blankScores>>()
 let scores=blankScores()
-let profile:Handling='sport'
+let profile:Handling='deep'
+const profiles=['deep','sport','assist'] as const
 let raceKey='',storeKey=''
 let standingsRecord=scores.race
 let selected:Difficulty='normal', sprint=false, showGhost=true
@@ -88,7 +89,7 @@ updateLobby()
 function selectHandling(next:Handling){
   scores.ghost=ghost
   profile=next
-  const suffix=(profile==='assist'?'v1':'sport.v1')+(chosen.scope?'.'+chosen.scope:'')
+  const suffix=(profile==='assist'?'v1':profile+'.v1')+(chosen.scope?'.'+chosen.scope:'')
   scores=historyByCourse.get(suffix)??blankScores()
   historyByCourse.set(suffix,scores)
   ghost=scores.ghost
@@ -97,11 +98,11 @@ function selectHandling(next:Handling){
   storeKey='lumen.harbor.trial.'+suffix
   raceKey='lumen.harbor.sprint.'+suffix
   mergeRecords()
-  for(const id of ['sport','assist'])el(id).setAttribute('aria-pressed',String(id===profile))
+  for(const id of profiles)el(id).setAttribute('aria-pressed',String(id===profile))
 }
-selectHandling(opts.profile==='assist'?'assist':'sport')
-function handlingLabel(){return profile==='sport'?'自由操控':'原版辅助'}
-for(const id of ['sport','assist'] as const)el(id).onclick=()=>{
+selectHandling(opts.profile==='assist'||opts.profile==='sport'?opts.profile:'deep')
+function handlingLabel(){return profile==='deep'?'大角度':profile==='sport'?'自由操控':'原版辅助'}
+for(const id of profiles)el(id).onclick=()=>{
   if(mode!=='garage'||!overlay.hidden||editing())return
   selectHandling(id);save();el(id).blur()
 }
@@ -202,14 +203,14 @@ function guide(){
     ['漂移　·　氮气',keyLabel('drift',true)+'　·　'+keyLabel('nitro',true)],
     ['复位　·　暂停',keyLabel('reset',true)+'　·　'+keyLabel('pause',true)]
   ]
-  const [into,out]=chosen.course.id==='cape'?['左','右']:['右','左']
+  const [into,out]=['cape','citrus'].includes(chosen.course.id)?['左','右']:['右','左']
   const guideText='车速达到 60 km/h 后，'+into+'转时按住 '+slide+' 入漂。'+
-    (profile==='sport'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，轻点'+out+'转可快速拉正。蓄好小喷后，按住 '+slide+' 持续'+out+'转 0.2 秒可换'+out+'漂。'+
+    (profile!=='assist'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，轻点'+out+'转可快速拉正。蓄好小喷后，按住 '+slide+' 持续'+out+'转 0.2 秒可换'+out+'漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点'+out+'转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
-  if(profile==='sport')data.push(
+  if(profile!=='assist')data.push(
     ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
-    ['弯中控角','按住 '+slide+'，松方向收角，补方向贴弯'],
+    ['弯中控角',profile==='deep'?'方向和漂移按住约一秒收紧路线，松方向放宽弧线':'按住 '+slide+'，松方向收角，补方向贴弯'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
     [autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':touch?'松漂后点小喷，蓄好双喷可连点两次':'出弯松开再按加速键，双喷再松按一次'],
@@ -345,11 +346,11 @@ async function start(){
       const kind=new URLSearchParams(location.search).get('roadTest')
       if(kind==='lap'||kind==='keys'||kind==='rhythm'||kind==='switch'||kind==='side')roadTest=(await import('../tests/roadTest')).roadTest(track,kind)
     }
-    const slot=profile==='sport'?'tech':'techAssist'
+    const slot=profile==='deep'?'deep':profile==='sport'?'tech':'techAssist'
     recording=sprint||roadTest?undefined:createRecorder(track,slot)
     if(!sprint && !roadTest){
       // Keep the earlier best lap as the target until a faster run replaces it.
-      const best=await loadGhost(track,slot,chosen.scope) ?? (chosen.scope?null:await loadGhost(track,profile))
+      const best=await loadGhost(track,slot,chosen.scope) ?? (chosen.scope||slot==='deep'?null:await loadGhost(track,profile))
       if(best&&(!ghost||best.time<ghost.time))ghost=best
     }
     recording?.capture(drive)
@@ -607,7 +608,7 @@ function frame(now:number){
       }
       const current={
         ...input,
-        steer:profile==='sport'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
+        steer:profile!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
           :input.steer||Number(taps.has('right'))-Number(taps.has('left')),
         drift:input.drift||taps.has('drift'),driftTap:taps.has('drift'),
         nitroTap:taps.has('nitro'),sprayTap:queuedSprays>0

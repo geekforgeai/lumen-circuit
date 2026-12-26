@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type {CourseId} from './catalog.ts'
+import type {Shortcut} from './tour.ts'
 
 export type Frame = { x:number, z:number, tx:number, tz:number, y?:number, grade?:number }
 type Segment = Frame & { s:number, distance:number, k:number }
@@ -211,36 +213,81 @@ function ocean(scene:THREE.Scene) {
 }
 
 const white=0xf5faff, blue=0x1568ed, navy=0x0a2354, gold=0xffae16
-export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|'port'|'bridge'|'sakura'='harbor') {
-  const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE',sakura:'SAKURA PASS'}[theme]
-  const night=theme==='bridge', sunset=theme==='port', spring=theme==='sakura'
-  const kerb=spring?0xf1417f:blue, rail=spring?0xe94070:0x2873ef, cap=spring?0xff759f:0x498afe
+export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut}, theme:CourseId='harbor') {
+  const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE',sakura:'SAKURA PASS',
+    citrus:'CITRUS BAY',bazaar:'GOLDEN SOUK',frost:'FROST RIDGE',neon:'NEON LOOP'}[theme]
+  const night=theme==='bridge'||theme==='neon', sunset=theme==='port'||theme==='bazaar', spring=theme==='sakura'
+  const kerb=spring?0xf1417f:theme==='citrus'?0xff8424:theme==='bazaar'?0x208cad:blue
+  const rail=spring?0xe94070:kerb, cap=spring?0xff759f:theme==='citrus'?0xffaf40:0x498afe
   const ground=new Batch(), b=new Batch(), panels=new Batch()
   const {length,sample}=course
   const n=Math.ceil(length/3.3/2)*2
   const repeats=Math.round(length/20)
+  const fork=course.shortcut
+  const steps=Array.from({length:n+1},(_,i)=>length*i/n)
+  if(fork)steps.push(fork.start,fork.end)
+  steps.sort((a,b)=>a-b)
   let prev=sample(0)
-  for(let i=0;i<n;i++) {
-    const s=length*i/n, curr=sample(length*(i+1)/n)
+  for(let i=0;i<steps.length-1;i++) {
+    const s=steps[i],next=steps[i+1],curr=sample(next)
+    const island=fork && s>=fork.start && next<=fork.end?fork:undefined
     const road=night?0x96adf0:sunset?0xffdbd5:white
-    ground.quad(at(prev,-W,0),at(prev,W,0),at(curr,W,0),at(curr,-W,0),road)
-    const v=repeats*i/n,w=repeats*(i+1)/n
-    ground.uv.push(0,v,1,v,1,w,0,w)
+    const left=island?.side===-1?island.right:-W,right=island?.side===1?island.left:W
+    ground.quad(at(prev,left,0),at(prev,right,0),at(curr,right,0),at(curr,left,0),road)
+    const v=repeats*s/length,w=repeats*next/length
+    // Match the full-width pavement at the two junctions. The lane markings
+    // and wet reflections then fan out to the edges of each separate deck.
+    const blend=(d:number)=>island?Math.max(0,1-Math.min(d-island.start,island.end-d)/24):0
+    const from=blend(s),to=blend(next)
+    const uv=(l:number,r:number)=>{
+      const u=(l+W)/(2*W),t=(r-W)/(2*W)
+      ground.uv.push(from*u,v,1+from*t,v,1+to*t,w,to*u,w)
+    }
+    uv(left,right)
+    if(island){
+      const a=island.sample((s-island.start)*island.ratio),z=island.sample((next-island.start)*island.ratio)
+      const half=island.width/2
+      ground.quad(at(a,-half,0),at(a,half,0),at(z,half,0),at(z,-half,0),road)
+      uv(island.center-half,island.center+half)
+      for(const side of [-1,1]){
+        const line=(d1:number,y1:number,d2:number,y2:number,c:number)=>
+          b.quad(at(a,d1*side,y1),at(a,d2*side,y2),at(z,d2*side,y2),at(z,d1*side,y1),c)
+        line(half,0,half,.78,night?0x233983:0x577890)
+        line(half,.78,half+.22,.78,0xc1edff)
+        line(half+.22,.78,half+.22,-.85,0x3f5278)
+        line(half-.15,.013,half,.013,0x02a9ca)
+        if(i%2)line(half-.45,.025,half-.21,.025,0x57ffff)
+        if(night)line(half-.02,.59,half-.02,.72,0x40ffff)
+      }
+    }
     for(const side of [-1,1]) {
       const ribbon=(d1:number,y1:number,d2:number,y2:number,col:number,light=1)=>
         b.quad(at(prev,d1*side,y1),at(prev,d2*side,y2),
           at(curr,d2*side,y2),at(curr,d1*side,y1),col,light)
+      if(island?.side===side){
+        const x=side*(side>0?right:left)
+        ribbon(x,0,x,.81,night?0x172454:i%2?kerb:white)
+        ribbon(x,.81,x+.3,.81,night?0xff4ca6:0xffda53)
+        ribbon(x+.3,.81,x+.3,-.85,0x405172)
+        continue
+      }
+      if(fork && s>fork.start-54 && s<fork.start && side===fork.side && i%2)
+        ribbon(Math.abs(fork.center)-.21,.023,Math.abs(fork.center)+.21,.023,0x3beefb)
       ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:kerb)
       ribbon(9.89,.075,10.4,.075,0x52667e)
       ribbon(10.4,.075,10.4,-5.5,0x7f97b3)
       ribbon(10,0,10,.68,night?0x283472:i%2?0xe2eeff:rail)
+      if(theme==='neon'){
+        ribbon(9.98,.27,9.98,.48,0xd720a9)
+        ribbon(9.97,.36,9.97,.44,0xffb5f1)
+      }
       ribbon(10,.68,10.4,.68,night?0x5484eb:i%2?white:cap)
       ribbon(10.4,.68,10.4,.075,0x617794)
       ribbon(10.13,.965,10.13,1.085,night?0x53dbff:0x526585)
       ribbon(10.13,1.085,10.28,1.085,night?0xc6fbff:0xc7e3ff)
       b.box(prev,10.2*side,.67,0,.12,.35,.108,0x536680)
       if(i%5===1) b.box(prev,9.982*side,.41,0,.052,.145,.54,0xffd98f)
-      const split=sunset && s>108 && s<280
+      const split=theme==='port' && s>108 && s<280 || !!island
       if(!split && (night || !course.glowSide(s)) && i%3===0 && s>8 && s<length-8) {
         ribbon(3.25,.009,3.373,.009,night?0xb7ceff:0xabb7ce)
       }
@@ -250,10 +297,11 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
   for(const seg of course.segments) {
     if(!seg.k) continue
     const side=Math.sign(seg.k)
+    const divided=fork && seg.s>=fork.start && seg.s<fork.end
     for(let a=seg.s+.18*seg.distance;a<seg.s+.84*seg.distance;a+=4.2) {
       const f=sample(a)
       const stripe=(w:number,l:number,y:number,col:number)=>{
-        const x=8.22*side
+        const x=divided && fork.side===side?fork.split-1.28*side:8.22*side
         b.quad(at(f,x-w,y,-l),at(f,x+w,y,-l),at(f,x+w,y,l),at(f,x-w,y,l),col)
       }
       stripe(.43,.84,.022,0x926436)
@@ -262,6 +310,7 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
     }
     for(let a=seg.s+4;a<seg.s+seg.distance;a+=21) {
       // Boards face the approaching driver's line of sight, including on tight turns.
+      if(divided && -side===fork.side && Math.min(a-fork.start,fork.end-a)<76)continue
       const p=at(sample(a),-12.61*side,0)
       const approach=sample(a-24)
       const f=dir(p[0],p[2],Math.atan2(p[0]-approach.x,approach.z-p[2]))
@@ -322,6 +371,15 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
         float reach=1.-smoothstep(.03,.2,edge);
         diffuseColor.rgb+=grain*reach*(vec3(.018,.033,.115)+vec3(.21,.10,.031)*lamp*lamp);
         diffuseColor.rgb+=grain*vec3(.045,.015,.055)*(1.-smoothstep(.03,.33,edge));
+        ${theme==='neon'?`
+          float ripple = .02*sin(roadPoint.x*22.+roadPoint.z*41.);
+          float strip=fract(vMapUv.x+ripple+ray.x*.028);
+          float pink=pow(max(0.,1.-abs(strip-.155)*4.),3.);
+          float violet=pow(max(0.,1.-abs(strip-.84)*4.),2.);
+          float streak=pow(max(0.,sin(roadPoint.z*.087+roadPoint.x*.042)),6.);
+          diffuseColor.rgb+=grain*(vec3(.43,.016,.21)*pink+vec3(.06,.12,.52)*violet)*(.52+.66*streak);
+          diffuseColor.rgb+=grain*vec3(.25,.09,.014)*streak*pow(abs(strip-.5)*2.,2.);
+        `:''}
       `}
     `)
   }

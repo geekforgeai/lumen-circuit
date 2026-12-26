@@ -28,7 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify
-      - name: Race two friends over WebRTC using local signalling
+      - name: Test local relay and WebRTC races
         run: npm run test:friends
       - name: Exercise desktop and touch controls in Chrome
         run: npm run test:browser
@@ -36,12 +36,16 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: lumen-circuit
-          path: dist/逐光环线.html
+          path: |
+            dist/逐光环线.html
+            dist/lumen-lan.zip
           if-no-files-found: error
           retention-days: 14
       - name: Stage the tested HTML for GitHub Pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: install -D -m 0644 dist/逐光环线.html _site/index.html
+        run: |
+          install -D -m 0644 dist/逐光环线.html _site/index.html
+          install -m 0644 dist/lumen-lan.zip _site/lumen-lan.zip
       - name: Upload the site
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

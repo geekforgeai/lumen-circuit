@@ -78,7 +78,14 @@ const begin=async(p,sprint=false)=>{
 async function desktop(){
   const p=await open(false)
   await shot(p,'garage')
-  assert.equal(await p.getAttribute('#sport','aria-pressed'),'true')
+  assert.equal(await p.getAttribute('#deep','aria-pressed'),'true')
+  await p.click('#friends')
+  assert.ok(await p.locator('#roomQR').evaluate(el=>el.hidden))
+  assert.ok(await p.locator('#roomInvite').evaluate(el=>el.hidden))
+  await p.click('#roomNetwork')
+  await p.locator('#roomGuide[open] a[download]').waitFor()
+  await p.click('#roomUnderstood')
+  await p.click('#roomLeave')
   await p.click('#bindings')
   assert.equal(await p.getAttribute('#bindingDialog [data-spray-mode="manual"]','aria-pressed'),'true')
   assert.equal(await p.locator('[data-action="spray"]').count(),0)
@@ -199,6 +206,26 @@ async function desktop(){
 }
 async function freeCorner(){
   const p=await open(false)
+  await begin(p)
+  assert.match(await p.textContent('#lap'),/大角度/)
+  await p.keyboard.down('ArrowUp')
+  await step(p,5180)
+  await p.keyboard.down('ArrowRight')
+  await p.keyboard.down('ShiftRight')
+  await step(p,1050)
+  assert.match(await p.textContent('#pop'),/6[0-5]°/)
+  await shot(p,'deep-lock')
+  await p.keyboard.up('ShiftRight')
+  await p.keyboard.up('ArrowRight')
+  await step(p,95)
+  assert.match(await p.textContent('#tip'),/余滑 [56]\d°/)
+  await p.keyboard.down('ArrowLeft')
+  await step(p,160)
+  assert.doesNotMatch(await p.textContent('#tip'),/余滑/)
+  await p.keyboard.up('ArrowLeft')
+  await p.keyboard.up('ArrowUp')
+  await p.reload()
+  await p.click('#sport')
   await p.click('#bindings')
   await p.keyboard.press('ShiftRight')
   assert.match(await p.textContent('.bind-info'),/已识别 右 Shift.*漂移/)
@@ -490,7 +517,7 @@ async function showroom(){
   const p=await open(true)
   const tap=s=>p.locator(s).tap()
   await tap('#chooseCar')
-  for(const car of [23,31,56,88,39,7,12]){
+  for(const car of [23,31,56,88,39,16,46,62,99,7,12]){
     const item='[data-car="'+car+'"]'
     await tap(item)
     assert.equal(await p.getAttribute(item,'aria-pressed'),'true')
@@ -505,7 +532,8 @@ async function showroom(){
   await tap('#carBadge')
   assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true')
   await tap('#showroom .show-back')
-  for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['sakura','绯樱山道'],['bridge','星潮大桥']]){
+  for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['sakura','绯樱山道'],
+    ['citrus','晴橘海湾'],['bazaar','金沙古城'],['frost','霜峰天路'],['neon','雾都叠环'],['bridge','星潮大桥']]){
     const pack=id==='bridge'
     await tap('#chooseTrack')
     await tap('[data-course="'+id+'"]')
@@ -537,7 +565,7 @@ async function showroom(){
   await p.reload()
   assert.ok((await p.textContent('#trackBadge')).includes('星潮大桥'))
   await p.close()
-  console.log('seven-car selection, paint, course switching, trials, bridge grid and persistence verified')
+  console.log('eleven cars, paint, nine tracks, trials, bridge grid and persistence verified')
 }
 try{
   if(process.argv.includes('--showroom'))await showroom()

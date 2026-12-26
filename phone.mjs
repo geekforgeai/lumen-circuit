@@ -1,4 +1,4 @@
-// Serve the bundled HTML and optional WebRTC signaling on a trusted LAN.
+// Serve the game and its LAN relay on the same trusted subnet.
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {networkInterfaces} from 'node:os'
@@ -28,7 +28,8 @@ for(const {address,netmask} of routes){
     if(!test&&(!privateIP.test(ip)||((ipNumber(ip)^ipNumber(address))&ipNumber(netmask))!==0)){
       res.writeHead(403);res.end();return
     }
-    if(!['GET','HEAD'].includes(req.method)||!(req.url==='/' || (attachSignal && req.url==='/?lan=1'))){
+    if(!['GET','HEAD'].includes(req.method)||!(req.url==='/' ||
+      (attachSignal && (req.url==='/?lan=1'||req.url==='/?lan=rtc')))){
       res.writeHead(404);res.end();return
     }
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Length':html.length,'X-Content-Type-Options':'nosniff'})
@@ -52,7 +53,7 @@ for(const {address,netmask} of routes){
       return
     }
     console.log('逐光环线 · 手机横屏试玩\n请在同一局域网内扫码或输入以下地址\n'+url)
-    if(attachSignal)console.log('好友联机时，所有设备请使用同一地址并保持此窗口开启。')
+    if(attachSignal)console.log('局域网比赛由这台电脑转发，无需外网。请在房主和好友的设备上都打开上面的网址，再点「好友联机」。')
     try{require(join(dirname(process.execPath),'node_modules','npm','node_modules','qrcode-terminal')).generate(url,{small:true})}catch{}
     console.log('同一子网内的设备可以打开此游戏。请仅在可信网络中使用。关闭本窗口即可停止分享。')
   })

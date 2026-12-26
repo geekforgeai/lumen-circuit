@@ -1,6 +1,8 @@
 # 逐光环线 · Lumen Circuit
 
-**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/)**　电脑用键盘，手机横屏触控。
+**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/?v=0.10.0)**　·　[下载电脑局域网联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)
+
+11 辆赛车，9 条赛道。电脑用键盘，手机横屏触控。支持 2–4 人好友赛、六车竞速和计时挑战。
 
 [![CI](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml/badge.svg)](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml)
 [![Code license MIT](https://img.shields.io/badge/code-MIT-176655)](LICENSE)
@@ -8,38 +10,58 @@
 
 ## 🌐 About (English)
 
-**Lumen Circuit** is an HTML5 arcade racer with seven cars and five circuits. Play online in a private WebRTC room for 2–4 friends, race five AI drivers or chase your own ghost. The portable build includes all assets for offline solo play. Keyboard and touch controls are supported.
+**Lumen Circuit** is an HTML5 arcade racer with 11 cars and 9 circuits. Race with 2–4 friends online via WebRTC or over local Wi-Fi using a computer as a relay. Race five AI drivers or chase your own ghost offline. Keyboard and touch controls are supported.
 
 - 🚀 Quick start: Node.js 24 — `npm ci && npm run dev` (see below)
-- 📱 Play on your phone over local Wi-Fi with the built-in phone server
+- 📱 To host a LAN game, extract the [LAN package](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip) and run `node phone.mjs` with Node.js 24 or later. Everyone opens the same local URL.
 - 📄 Code: MIT (see LICENSE); game artwork all rights reserved (see ASSETS.md)
 
 进入「我的车库」，拖动旋转赛车，挑选车漆后点「选择出战」。在「选择赛道」中切换六车竞速或计时挑战。下次进入大厅，可直接用上次选择的车和赛道开跑。
 
-| 赛道 | 难度 | 单圈 | 跑法 |
+| 赛道 | 难度 | 主路单圈 | 跑法 |
 | --- | --- | ---: | --- |
 | 星潮大桥 | ★ | 2.68 km | 大半径缓弯，长直道接氮气 |
 | 白帆港 | ★★ | 2.02 km | 驾驶海风 07 熟悉首个右弯，出弯反打接双喷 |
+| 晴橘海湾 | ★★ | 2.30 km | 起步靠右，沿花架直穿海湾，汇合后准备右转 |
 | 落日货港 | ★★★ | 2.39 km | 过货船后选线，左侧宽路留出漂移空间，右侧穿集装箱走内线 |
+| 金沙古城 | ★★★ | 2.97 km | 靠左穿石门，连续直角弯之间提前收漂 |
 | 风机岬 | ★★★★ | 2.29 km | 上坡先左漂，提前收角准备连续发夹弯 |
+| 霜峰天路 | ★★★★ | 3.51 km | 连续换向后靠右进雪棚，红桥尽头接急左弯 |
 | 绯樱山道 | ★★★★★ | 2.96 km | 连续回头弯，提前反打，等走线稳定再接喷 |
+| 雾都叠环 | ★★★★★ | 4.17 km | 连续弯后贴左进下沉匝道，合流后向右，留力应对反向发夹弯 |
 
 ## 和好友比赛
 
-1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.9.0)，选择「好友联机」，填写昵称并创建房间。
-2. 私下发送邀请链接或六位房间码。打开链接会填好房间码，好友确认昵称后点「加入房间」。每人可独立换车。
+1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.10.0)，选择「好友联机」，填写昵称并创建房间。
+2. 点「扫码邀请」让好友扫描二维码，也可私下发送邀请链接或六位房间码。打开邀请链接会填好房间码，好友确认昵称后点「加入房间」。每人可独立换车。
 3. 房主选好赛道和 1–3 圈。所有客人点「准备」后，房主即可开始。换图或改圈数需重新准备。
 4. 大家加载完才同步倒计时。好友赛无车身碰撞，打开联机菜单仍计时。首车到达后还有 30 秒，单场上限 10 分钟。「退出比赛」可留在房间等待结算，结算后点「返回房间」再赛。
 
 房主的浏览器负责判圈和排名，需保持页面开启。房主离开会解散房间。客人短暂掉线时请留在原页面等待自动重连，刷新页面无法恢复本场。好友赛不写入个人计时和单机竞速纪录。
 
-仅在点击创建或加入时启动 [PeerJS](https://peerjs.com/) 信令连接，玩家之间通过 WebRTC 传送昵称、赛车信息、输入和比赛状态。房间码没有密码保护，直连可能暴露网络地址，请仅与信任的好友分享。公共信令不可达或网络限制设备直连时，可试用下方同一局域网入口。
+公网版仅在点击创建或加入时连接 [PeerJS](https://peerjs.com/) 公共信令服务。玩家通过 WebRTC 直连，传送昵称、赛车信息、输入和比赛状态。房间码没有密码保护，直连可能暴露网络地址，请仅与信任的好友分享。
+
+### 同一 Wi-Fi 下联机
+
+公网房间连不上，或想在没有外网时比赛，可以让一台电脑转发比赛数据。手机只需浏览器。
+
+1. 电脑安装 Node.js 24 或更高版本，完整解压[联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)。游戏内也可从「好友联机 → 局域网联机」下载。包内已包含游戏和转发服务，无需安装 npm 依赖。
+2. 电脑和手机接入同一可信局域网。Windows 双击「手机试玩.cmd」，其他系统在解压目录运行 `node phone.mjs`。从源码运行时，先执行 `npm ci` 和 `npm run build`。
+3. **所有玩家，包括房主，都打开电脑窗口显示的同一个本地地址**，一般以 `/?lan=1` 结尾。任选一人建房，看到「局域网 · 电脑转发」后，邀请其他人扫码或输入房间码加入。
+4. 比赛期间保持电脑服务和房主页面开启。结束后关闭终端或按 Ctrl+C 即可停止分享。
+
+默认使用 WebSocket 转发，无需公网信令或 WebRTC。也可让所有人将本地地址末尾换成 `/?lan=rtc`，使用本地信令和 WebRTC 直连。公网、局域网转发、局域网直连三种模式的房间互不相通。局域网转发使用明文连接，请勿将端口映射到公网。
+
+**排查连接问题**
+
+- 打不开本地地址时，确认手机没有切换到移动网络，电脑和手机在同一子网。访客 Wi-Fi 和设备隔离可能阻止互访。检查电脑防火墙是否允许 Node.js 在专用网络使用 TCP 4177。
+- 页面能打开但找不到房间时，核对版本、地址、联机模式和房间码。旧版玩家请在开赛前重新打开同一份邀请链接。公网直连受限时，同一局域网的玩家可改用上面的电脑转发模式重新建房。
 
 ![白帆港灯塔弯的游戏实机画面](docs/harbor.jpg)
 
 ## 开始试玩
 
-打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布同一份游戏。纪录和幽灵车保存在当前浏览器，在线版与本地版各自保存。
+打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/?v=0.10.0) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布游戏和局域网联机包。纪录、键位和幽灵车保存在当前浏览器，在线版与本地版各自保存。
 
 已下载离线版时，用支持 WebGL 2 的浏览器打开 `逐光环线.html` 即可。键盘按 **T** 进入计时挑战，按 **Enter** 进入六车竞速。支持手机横屏、自动油门和左右手触控布局。
 
@@ -72,29 +94,23 @@ npm run dev
 
 第一次练双喷时，按住 ↑、→ 和 Shift 右漂。攒好双喷后松开 →，轻点 ← 拉正，再松开 Shift。松开 ↑，点一下 ↑，再按住 ↑ 就能双喷。也可以全程按住 ↑，出弯点两次 W。
 
-默认使用自由操控。切至原版辅助后游戏会帮助弯道修正，两种模式分别保存纪录。更多操作见[按键、断位、换向和连漂](docs/driving.md)。
+首次打开默认使用「大角度」，已有存档会沿用原来的选择。想试新手感，在大厅右上角点 **大角度**。入发夹弯时按住方向和 Shift 约一秒，车尾会摆得更开，路线也会收紧。手机上同时按住方向和漂移即可，好友赛也能用。
+
+「自由操控」保留原来的漂移手感，「原版辅助」提供弯道修正。三种模式分别保存成绩和幽灵车。更多操作见[驾驶指南](docs/driving.md)。
 
 ## 在手机上玩
 
-用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
+用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/?v=0.10.0)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
 
 在大厅或暂停菜单打开 **按键设置 → 手机触控**。可以切换左手或右手转向，选择手动或自动小喷。进入 **自定义按键布局**，拖动任一按键，点 **− / +** 调整大小，再点 **保存设置**。空间不足时先移开旁边的按键。编辑器的 **恢复默认** 只重置位置和大小，保留手位。布局保存在当前浏览器中。
-
-### 从电脑分享本地构建
-
-1. 在电脑上运行 `npm run build`。电脑和手机连接同一可信家庭网络。
-2. Windows 可双击 [手机试玩.cmd](手机试玩.cmd)，也可在终端执行 `node phone.mjs`。
-3. 手机扫描终端中的二维码或输入显示的地址，横屏游玩。关闭终端即可停止分享。
-
-服务使用 4177 端口。安装依赖后，所有玩家均用终端提供的同一 `/?lan=1` 地址进入，可通过电脑本地信令建房，不依赖公网。局域网信令为明文，请勿将端口暴露到公网。局域网房间与在线版互不相通。比赛纪录、键位与幽灵保存在当前浏览器中。换设备、浏览器、网址或文件路径后，原纪录可能不再显示。
 
 ## 开发与验证
 
 | 命令 | 内容 |
 | --- | --- |
-| `npm run verify` | 类型检查、模拟测试、打包、资源检查和本地试玩服务自测 |
+| `npm run verify` | 类型检查、模拟测试、打包、资源检查及在源码目录外解压运行局域网服务 |
 | `npm test` | 驾驶、AI、计时、回放和按键回归测试 |
-| `npm run test:friends` | 构建后用两个独立 Chrome 环境验证本地 WebRTC、换图、开赛、断线恢复、退赛结算与再赛 |
+| `npm run test:friends` | 构建后用两个独立 Chrome 环境分别测试 WebSocket 转发和本地 WebRTC，验证邀请、换图、开赛、断线恢复、退赛结算与再赛 |
 | `npm run test:browser` | 构建后用本机 Chrome 检查桌面与模拟触屏流程 |
 
 开发预览下打开 `/?roadTest=side`，使用白帆港、海风 07 和「自由操控」进入计时挑战，可观察两次高速侧身和提前双喷。试车不会写入成绩和幽灵。更多测试入口和复现要求见[贡献指南](CONTRIBUTING.md)。

@@ -1,8 +1,8 @@
 {
   "name": "lumen-circuit",
   "private": true,
-  "version": "0.9.0",
-  "description": "逐光环线，支持键盘、触控和好友联机的 WebGL 竞速游戏，包含七款赛车和五条赛道",
+  "version": "0.10.0",
+  "description": "逐光环线，支持键盘、触控、公网和局域网好友竞速的 WebGL 游戏，包含十一款赛车和九条赛道",
   "license": "MIT",
   "repository": "github:geekforgeai/lumen-circuit",
   "engines": {
@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "peerjs": "1.5.5",
+    "qrcode-generator": "2.0.4",
     "three": "0.180.0",
     "ws": "8.23.4"
   },
@@ -28,6 +29,7 @@
     "@types/node": "^24.0.0",
     "@types/three": "0.180.0",
     "esbuild": "^0.27.3",
+    "fflate": "0.8.2",
     "playwright-core": "^1.56.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.1"

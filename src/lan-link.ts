@@ -1,0 +1,111 @@
+import type {Events,Link,Packet} from './link.ts'
+import {object,randomKey} from './net-protocol.ts'
+
+// One WebSocket per browser, one virtual Link per opponent on the host.
+// Nothing on this path imports PeerJS at runtime or needs an ICE server.
+export function openLan(code:string,host:boolean,events:Events){
+  const key=host?randomKey():undefined
+  const links=new Map<number,Link>()
+  let session:string|undefined,socket:WebSocket|undefined
+  let stopped=false,retryAt=0,last=0,waiting:number|undefined=performance.now()
+
+  function send(msg:Packet){
+    if(stopped||socket?.readyState!==WebSocket.OPEN)return
+    if(socket.bufferedAmount>512*1024){lost(socket);return}
+    try{socket.send(JSON.stringify(msg))}catch{lost(socket)}
+  }
+  function lost(ws:WebSocket){
+    if(stopped || ws!==socket)return
+    socket=undefined
+    retryAt=performance.now()+850
+    if(session && waiting===undefined)waiting=performance.now()
+    ws.close()
+    const old=[...links.values()]
+    links.clear()
+    for(const link of old)events.closed(link)
+    if(host && session)events.status('局域网连接中断，正在恢复房间…')
+  }
+  function add(id:number){
+    if(links.has(id))return
+    const link:Link={
+      send(packet){if(links.get(id)===link)send({type:'packet',id,packet})},
+      close(){
+        if(links.get(id)!==link)return
+        if(host){
+          links.delete(id)
+          send({type:'drop',id})
+          events.closed(link)
+        }else if(socket)lost(socket)
+      }
+    }
+    links.set(id,link)
+    events.connected(link)
+  }
+  function receive(ws:WebSocket,msg:Packet){
+    switch(msg.type){
+      case 'ready':{
+        if(typeof msg.session!=='string'||!msg.session||waiting===undefined)return
+        const first=!session
+        session=msg.session
+        waiting=undefined
+        if(host){
+          if(first)events.opened()
+          else events.status('')
+        }else add(0)
+        return
+      }
+      case 'taken':return events.fail('该房间号已被使用，请重试',host&&!session)
+      case 'ended':return events.fail('局域网房间已关闭，请重新建房')
+      case 'missing':return events.fail('未找到房间，请核对房间码和电脑分享地址')
+      case 'busy':return events.fail('局域网连接较多，请稍后重试')
+      case 'retry':return lost(ws)
+      case 'pulse':return
+    }
+    const id=host?msg.id:0
+    if(waiting!==undefined || typeof id!=='number'||!Number.isSafeInteger(id))return
+    if(host && msg.type==='enter')return add(id)
+    const link=links.get(id)
+    if(!link)return
+    if(host && msg.type==='leave'){
+      links.delete(id)
+      events.closed(link)
+    }
+    if(msg.type==='packet' && object(msg.packet) && typeof msg.packet.t==='string'){
+      events.packet(link,msg.packet)
+    }
+  }
+  function dial(){
+    last=performance.now()
+    let ws:WebSocket
+    try{ws=new WebSocket('ws://'+location.host+'/lumen/relay')}
+    catch{events.fail('浏览器无法连接局域网，请从电脑分享的网址进入');return}
+    socket=ws
+    ws.onopen=()=>{
+      if(ws===socket)send({type:host?'host':'join',code,key,session})
+    }
+    ws.onmessage=e=>{
+      if(ws!==socket||stopped)return
+      last=performance.now()
+      let msg:unknown
+      try{msg=JSON.parse(e.data)}catch{return lost(ws)}
+      if(object(msg))receive(ws,msg)
+    }
+    ws.onclose=()=>lost(ws)
+  }
+  const pulse=setInterval(()=>{
+    const now=performance.now()
+    if(waiting!==undefined && now-waiting>(session?16500:8500)){
+      events.fail('局域网连接超时，请检查分享窗口和 Wi-Fi')
+    }else if(!socket && now>retryAt)dial()
+    else if(socket && now-last>9000)lost(socket)
+  },400)
+  queueMicrotask(()=>{if(!stopped)dial()})
+  return ()=>{
+    stopped=true
+    clearInterval(pulse)
+    links.clear()
+    if(host && socket?.readyState===WebSocket.OPEN)socket.send('{"type":"close"}')
+    socket?.close()
+    socket=undefined
+  }
+}

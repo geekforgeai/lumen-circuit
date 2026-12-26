@@ -46,11 +46,11 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
         fleet.set(id,vehicle);scene.add(vehicle.root)
       }
       const car=fleet.get(id)!
-      const p=track.sample(q.s)
+      const p=track.sample(q.s,q.offset)
       const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
       car.root.visible=true
-      const y=track.height?.(q.s)??0
-      const pitch=track.height?Math.atan((track.height(q.s+2)-track.height(q.s-2))/4):0
+      const y=p.y??0
+      const pitch=Math.atan(p.grade??0)
       car.root.position.set(x,y,z)
       car.root.rotation.set(pitch,Math.atan2(-p.tx,-p.tz),0,'YXZ')
       car.root.rotateY(-q.heading)

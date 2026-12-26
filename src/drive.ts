@@ -1,12 +1,14 @@
 import { vehicles } from './catalog.ts'
+import {onShortcut,type Shortcut} from './tour.ts'
 
 /** Fixed 60 Hz arcade driving model. Units are metres, seconds and radians. */
 export type Track = {
   length: number
   halfWidth: number
   divider?:{start:number,end:number,left:number,right:number}
+  shortcut?:Shortcut
   height?(s:number):number
-  sample(s: number): { x: number, z: number, tx: number, tz: number }
+  sample(s: number,offset?:number): { x: number, z: number, tx: number, tz: number, y?:number,grade?:number }
   glowSide?(s: number): number
 }
 
@@ -24,7 +26,7 @@ export type DriveInput = {
   driftTap?: boolean
   nitroTap?: boolean
 }
-export type Handling = 'assist'|'sport'
+export type Handling = 'assist'|'sport'|'deep'
 
 const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
@@ -49,9 +51,9 @@ export function wallLimit(halfWidth:number, heading:number) {
 }
 
 // Signed curvature over a short wheelbase. Right is positive in the XZ plane.
-function curvature(track: Track, s: number) {
-  const a = track.sample(s - 2)
-  const b = track.sample(s + 4)
+function curvature(track: Track, s: number, offset:number) {
+  const a = track.sample(s - 2,offset)
+  const b = track.sample(s + 4,offset)
   return Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) / 6
 }
 
@@ -66,6 +68,7 @@ class Drive {
   private sideTicks = 0
   private trimming = false
   private angleLoad = 0
+  private deepLock = 0
   private coast?: {elapsed:number, duration:number, drift:number, load:number}
   private reentryTicks = 0
   private carryTicks = 0
@@ -143,6 +146,7 @@ class Drive {
   sideFlash = 0
 
   profile:Handling
+  get free(){return this.profile!=='assist'}
   readonly carId:number
   private readonly tune:{speed:number,thrust:number,turn:number,grip:number}
   private laneOffset=0
@@ -178,7 +182,7 @@ class Drive {
   }
   get secondQueued() { return (this.shots===1 || this.canLinkSpray) && this.shotIndex===1 && this.bufferedSpray>0 }
   get reversingTo() {
-    return this.profile==='sport' && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
+    return this.free && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
       && (!this.returnTicks || this.returnTicks===RETURN)
       ? -this.slideSide : 0
   }
@@ -199,9 +203,11 @@ class Drive {
 
   /** Place the car on the centre line at the same distance. No free progress or gas. */
   respawn() {
+    const c=this.track.shortcut,short=onShortcut(c,this.s,this.offset)
     this.offset = this.speed = this.travelAngle = this.heading = this.steer = 0
     const fork=this.track.divider
     if(fork && this.s>=fork.start-2.4 && this.s<=fork.end+2.4)this.offset=-3
+    if(c && this.s>=c.start-2.4 && this.s<=c.end+2.4)this.offset=short?c.center:-c.side*4
     this.yawRate = this.slipRate = this.wallNormal = this.hitSide = this.steeringTicks = 0
     this.grazeTicks=0
     this.angleLoad = this.drift = this.nitro = this.mini = this.boost = this.glow = 0
@@ -211,7 +217,8 @@ class Drive {
     this.cancelJets()
   }
 
-  private dropSlide() {
+  private dropSlide(keepAngle=false) {
+    if(!keepAngle)this.deepLock=0
     this.coast=undefined
     this.aligningCut=false
     this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
@@ -240,7 +247,7 @@ class Drive {
     this.linking=false
     // Settle rewards on release. Tire grip recovers separately, according
     // to the angle actually reached, even if the driver trimmed it earlier.
-    const coast=this.profile==='sport' && !this.counterTicks && this.drift*this.slideSide>.18
+    const coast=this.free && !this.counterTicks && this.drift*this.slideSide>.18
     if (this.driftReady) {
       this.linkFirst=this.linkJet=false
       this.bankCount++
@@ -252,14 +259,14 @@ class Drive {
       this.sprayTicks=FIRST
       this.cutSide=this.slideSide
       this.cutTicks=this.technical ? REENTRY : 0
-      this.reentryTicks=this.profile==='sport'?this.cutTicks:0
+      this.reentryTicks=this.free?this.cutTicks:0
       if (this.counterTicks) this.counterTicks=this.cutTicks
       if (this.rewardPending) {
         this.glow=1
         this.gas=Math.min(2,this.gas+.1)
       }
     }
-    this.dropSlide()
+    this.dropSlide(coast)
     if(coast){
       const depth=clamp((Math.abs(this.slipAngle)-.12)/.6,0,1)
       const duration=15+22*depth+10*this.pace
@@ -282,7 +289,7 @@ class Drive {
     // Another short tap must not cancel or extend an existing overlap.
     // A valid spray can overlap the next corner even after the shorter
     // re-entry bonus has expired. Never extend the underlying jet window.
-    if(this.profile==='sport' && this.shots){
+    if(this.free && this.shots){
       // If the driver already fired on the way out, leave room to steer
       // between presses. Count from the first shot, not from the swap.
       this.carryDuration=switching && this.shotIndex===1
@@ -299,12 +306,12 @@ class Drive {
 
   private cutSlide() {
     // Arrest the turn now, then rotate the chassis into the velocity vector.
-    this.yawRate=this.drift=this.steer=this.angleLoad=0
+    this.yawRate=this.drift=this.steer=this.angleLoad=this.deepLock=0
     this.coast=undefined
     this.straightening=false
     this.linkFirst=false
     this.cutFlash=1
-    this.aligningCut=this.profile==='sport'
+    this.aligningCut=this.free
     this.cutExit=true
     this.lockedDrift=true
     this.pullSide=this.reverseHold=this.exitSide=0
@@ -367,7 +374,7 @@ class Drive {
     if (!input.drift || driftPress) this.lockedDrift=false
     const turn = clamp(input.steer, -1, 1)
     const turningIn = this.steer * turn > 0
-    const free=this.profile==='sport'
+    const free=this.free
     const response=input.drift || Math.abs(this.drift)>.01 ? 1 : this.tune.turn
     this.steer = approach(this.steer, turn, DT * (free ? (turningIn?14:21) : (turningIn ? 7 : 11))*response)
     const entry=free ? turn : this.steer
@@ -516,8 +523,9 @@ class Drive {
   // so a fresh drift does not kick the tail past full lock.
   private rotateBody(previous:number, target:number, pulling:boolean, trim:boolean) {
     const closing=pulling || this.drift*this.slideSide<0 || (!this.drift && Math.abs(previous)>.06)
-    const cap=this.aligningCut ? 12 : closing ? 8 : trim ? 3 : 3.7
-    const accel=this.aligningCut ? 360 : closing ? 225 : 125
+    const extra=this.profile==='deep'?clamp((Math.abs(previous)-.82)/.22,0,1):0
+    const cap=this.aligningCut ? 12 : closing ? 8+2*extra : trim ? 3 : 3.7
+    const accel=this.aligningCut ? 360 : closing ? 225+75*extra : 125
     const step=accel*DT
     const delta=target-previous
     const limit=clamp(Math.sqrt(2*accel*Math.abs(delta))-.5*step,step,cap)
@@ -555,7 +563,10 @@ class Drive {
         const t=Math.min(1,c.elapsed/c.duration)
         this.drift=c.drift*(1-t*t*(3-2*t))
         this.angleLoad=c.load*(1-t*t)
-        if(t===1)this.coast=undefined
+          if(t===1){
+            this.coast=undefined
+            this.deepLock=0
+          }
         return
       }
     }
@@ -600,6 +611,10 @@ class Drive {
     // over a longer interval, independently of the velocity direction.
     const load=slide && !swapping ? (resuming?Math.max(this.angleLoad,lock):lock) : 0
     this.angleLoad=approach(this.angleLoad,load,DT*(load>this.angleLoad?2:slide?2.9:4.2))
+    // Build the extra angle only while holding full lock. A lift trims the
+    // tail, while coasting above carries the stored slip into the exit.
+    const deep=this.profile==='deep' && lock>.95 && inward>0 && !pulling && !swapping && this.angleLoad>=.98
+    this.deepLock=approach(this.deepLock,deep?1:0,DT*(deep?2:pulling?9:4))
     if(!this.drift)this.angleLoad=0
   }
 
@@ -624,19 +639,19 @@ class Drive {
       // Carry the tail of a nitro boost through a fresh jet instead of
       // slowing towards the lower, unlinked spray target on the press.
       if(this.technical) thrust=this.speed>target ? (pulse>0?0:5) : (linked?53:second?44:34)+pulse
-      else if(this.profile==='sport') thrust=this.speed>target?5:linked?39:30
+      else if(this.free) thrust=this.speed>target?5:linked?39:30
       this.speed = approach(this.speed,target,thrust*DT)
     } else if (input.throttle) {
       const grip = Math.min(1, Math.abs(curve) * 80)
       const slip = Math.abs(this.drift)
-      const loss = this.profile==='sport'
+      const loss = this.free
         ? 4.5*Math.abs(this.steer)+3.5*slip
         : (2 + 8 * grip ** 2) * Math.abs(this.steer) * (1 - .7 * slip) + 6 * slip
       const target = 56 + this.tune.speed - loss*(1+(this.tune.grip-1)*slip)
       const accel = this.speed > target ? 13 : (16 - Math.max(0, this.speed) * .17)*this.tune.thrust
       this.speed = approach(this.speed, target, accel * DT)
     } else {
-      const coast=this.profile==='sport'?5+10*this.pace**2:(this.speed>56?15:6)
+      const coast=this.free?5+10*this.pace**2:(this.speed>56?15:6)
       this.speed = approach(this.speed, 0, coast * DT)
     }
     this.wrongWay = this.speed < -1
@@ -660,9 +675,14 @@ class Drive {
     // Spread the change of radius over the boost run-out. A few ticks of
     // coasting should not suddenly open the line under a held drift.
     const cornering=clamp((v-53)/8,0,1)*clamp((86-v)/22,0,1)
-    const turnRadius=93-(13+(1.5+16*cornering)*this.angleLoad)*grip+
+    const baseRadius=93-(13+(1.5+16*cornering)*this.angleLoad)*grip+
       Math.max(0,v-53)*(.60-.88*grip)
     const pulling=this.pulling
+    // Keep the entry progressive. Sustained grip can carve a hairpin even as
+    // speed falls below boost pace. A pull immediately gives the driver priority.
+    const full=clamp((this.deepLock-.32)/.68,0,1)
+    const tighten=pulling?0:full*full*(3-2*full)*grip
+    const turnRadius=baseRadius-.5*tighten*Math.max(0,baseRadius-56-6*fast)
     // Give the wheel five ticks to unwind, then progressively restore
     // steering through the direction change as the rear regains grip.
     const t=turn ? clamp((this.reverseHold-5)/9,0,1) : 0
@@ -712,24 +732,36 @@ class Drive {
     // Ease into deep lock. A brief tap still has controllable slip, while a
     // sustained input opens the body across the velocity vector.
     const load=this.angleLoad*this.angleLoad*(3-2*this.angleLoad)
-    const targetSlip=(this.drift+transfer)*(.37-.12*pace)+this.drift*.48*load+this.steer*.03*Math.min(1,v/15)
+    const extension=full*full*(3-2*full)
+    const targetSlip=(this.drift+transfer)*(.37-.12*pace)+this.drift*(.48+.27*extension)*load+
+      this.steer*.03*Math.min(1,v/15)
     const trim=(this.coastingDrift || this.sliding && !turn) && !pulling && previousSlip*this.drift>0
     this.heading=this.travelAngle+this.rotateBody(previousSlip,targetSlip,pulling,trim)
-    const f=this.track.sample(this.s)
     const along=this.speed*DT*Math.cos(a)
     const across=this.offset+this.speed*DT*Math.sin(a)
+    // The short road is the straight chord between two parallel tangents.
+    // No yaw correction from the outside bends can act on a car in this lane.
+    if(onShortcut(this.track.shortcut,this.s,this.laneOffset)){
+      this.offset=across
+      return this.boundOffset(along)
+    }
+    const f=this.track.sample(this.s)
     const x=f.x+f.tx*along-f.tz*across, z=f.z+f.tz*along+f.tx*across
     let ds=along
-    let g=this.track.sample(this.s+ds)
+    let g=this.track.sample(this.s+ds,across)
     // The local normal may turn between the two samples, especially on the
     // inside of a corner. Refine the projection without changing world yaw.
     for(let i=0;i<3;i++){
       const err=(x-g.x)*g.tx+(z-g.z)*g.tz
       if(Math.abs(err)<1e-7)break
       ds+=err
-      g=this.track.sample(this.s+ds)
+      g=this.track.sample(this.s+ds,across)
     }
     this.offset=(z-g.z)*g.tx-(x-g.x)*g.tz
+    return this.boundOffset(ds)
+  }
+
+  private boundOffset(ds:number){
     const edge=wallLimit(this.track.halfWidth,this.heading)
     if(Math.abs(this.offset)>edge){
       this.wallNormal=Math.sign(this.offset)
@@ -739,7 +771,7 @@ class Drive {
   }
 
   private orientAfterMove(ds:number) {
-    const a=this.track.sample(this.s),b=this.track.sample(this.s+ds)
+    const a=this.track.sample(this.s,this.laneOffset),b=this.track.sample(this.s+ds,this.offset)
     const change=Math.atan2(a.tx*b.tz-a.tz*b.tx,a.tx*b.tx+a.tz*b.tz)
     this.travelAngle-=change
     this.heading-=change
@@ -813,17 +845,18 @@ class Drive {
   }
 
   private collect() {
-    const stripe = this.track.glowSide?.(this.s) ?? 0
+    const c=this.track.shortcut
+    const stripe = onShortcut(c,this.s,this.offset)?0:this.track.glowSide?.(this.s) ?? 0
     if (!stripe) this.rewardClaimed = false
     const scraping = Math.abs(this.offset) > this.track.halfWidth - 1.95
     if (!this.slideSide || this.speed < 15 || this.hit || scraping || this.distance <= this.furthest) return
-    if (this.profile==='sport' && this.drift*this.slideSide<.12) return
+    if (this.free && this.drift*this.slideSide<.12) return
     if (stripe * this.offset >= this.track.halfWidth - 3.5 && !this.rewardClaimed && stripe === this.slideSide) {
       this.rewardPending = this.rewardClaimed = true
     }
     const force = Math.abs(this.drift) * Math.max(0, this.steer * this.slideSide)
     this.charge += force * DT
-    const minimum=this.profile==='sport' ? (this.linking?.12:.14) : .18
+    const minimum=this.free ? (this.linking?.12:.14) : .18
     if (!this.driftReady && this.charge >= minimum) {
       this.driftReady=true
       this.driftChain++
@@ -859,12 +892,23 @@ class Drive {
   // In a pack, solve contacts on all proposed moves before awarding any gates.
   prepareStep(input: DriveInput) {
     this.laneOffset=this.offset
-    const free=this.profile==='sport'
-    const curve = free?0:curvature(this.track, this.s)
+    const free=this.free
+    const c=this.track.shortcut
+    const inside=onShortcut(c,this.s,this.offset)
+    const curve = free||inside?0:curvature(this.track, this.s,this.offset)
     this.contact = Math.max(0, this.contact - 4*DT)
     this.controls(input)
     this.accelerate(input, curve)
-    return free?this.freeTurn(input.steer):this.turn(curve)
+    const ds=free?this.freeTurn(input.steer):this.turn(curve)
+    if(!c)return ds
+    if(!inside){
+      if(!onShortcut(c,this.s+ds,this.offset))return ds
+      const over=this.s+ds-(ds>0?c.start:c.end)
+      return ds+over*(1/c.ratio-1)
+    }
+    // Rescale only the travel on the chord, including reverse crossings.
+    const remain=(ds>0?c.end-this.s:this.s-c.start)*c.ratio
+    return ds+Math.sign(ds)*Math.min(Math.abs(ds),remain)*(1/c.ratio-1)
   }
 
   // Enforce the same physical split after pack contacts as in solo runs.
@@ -886,7 +930,7 @@ class Drive {
       this.cancelJets()
       this.nitro=this.mini=0
     }
-    if(this.profile==='sport')this.wallNormal=-side
+    if(this.free)this.wallNormal=-side
     else if(this.hit<=.47){
       this.speed*=.8
       this.bounce=.1*side*Math.sign(this.speed)
@@ -899,7 +943,7 @@ class Drive {
 
   commitStep(ds:number) {
     if(this.track.divider)this.separateLanes(ds)
-    if(this.profile==='sport')this.orientAfterMove(ds)
+    if(this.free)this.orientAfterMove(ds)
     this.advanceCourse(ds)
     this.boost = approach(this.boost, this.nitro > 0 ? 1 : this.mini > 0 ? .72 : 0, DT * 9)
   }

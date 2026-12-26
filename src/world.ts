@@ -13,7 +13,7 @@ function angleGap(from:number,to:number) {
 }
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
-  const sunset=course==='port',night=course==='bridge'
+  const sunset=course==='port'||course==='bazaar',night=course==='bridge'||course==='neon'
   const skyGeo = new T.SphereGeometry(1050,96,48)
   const pos=skyGeo.getAttribute('position'), uv=skyGeo.getAttribute('uv')
   for(let i=0;i<pos.count;i++) {
@@ -123,11 +123,11 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
   function render(dt:number) {
     visualTime+=dt
     const {s,offset,speed,heading,steer,drift,boost,hit,burstKind,burstFlash}=d
-    const p=track.sample(s)
+    const p=track.sample(s,offset)
     const yaw=Math.atan2(-p.tx,-p.tz)
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
-    const ground=track.height(s)
-    const grade=Math.atan((track.height(s+2)-track.height(s-2))/4)
+    const ground=p.y??0
+    const grade=Math.atan(p.grade??0)
     car.root.position.set(x,ground,z)
     car.root.rotation.set(grade,yaw,0,'YXZ')
     car.root.rotateY(-heading)
@@ -141,7 +141,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
     const t=1-Math.exp(-dt*9)
     fov+=(target-fov)*t
     let a:number
-    if(d.profile==='sport'){
+    if(d.free){
       // Smooth in world space. The changing track tangent cancels out of
       // travelYaw when the car follows a straight line through a bend.
       const targetYaw=yaw-d.travelYaw-.19*angleGap(d.travelYaw,heading)
@@ -156,7 +156,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
     camera.updateProjectionMatrix()
     const back=6.58+Math.abs(speed)*.002+boost*.1
     const kick=Math.sin(visualTime*110)*.042*hit
-    camera.position.set(x+Math.sin(a)*back,ground+2.18+kick+boost*.04-grade*back,z+Math.cos(a)*back)
+    const c=track.shortcut
+    const lift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
+    camera.position.set(x+Math.sin(a)*back,ground+2.18+lift+kick+boost*.04-grade*back,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
       const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
@@ -167,7 +169,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    camera.rotation.set(grade-.163+boost*.014,a,-drift*.018+kick*.14,'YXZ')
+    camera.rotation.set(grade-.163-lift*.066+boost*.014,a,-drift*.018+kick*.14,'YXZ')
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
     renderTraffic(others,d,dt)

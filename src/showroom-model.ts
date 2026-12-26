@@ -86,7 +86,7 @@ function createStudio(){
   }
   function display(id:number,color?:number,reset=true,compact=false){
     const old=model
-    model=createRaceCar(id,color,compact).root
+    model=createRaceCar(id,color,compact,false,'showroom').root
     old?.removeFromParent()
     scene.add(model)
     if(reset)angle=previewAngle
@@ -150,11 +150,12 @@ export function drawGarageCar(target:HTMLCanvasElement,id:number,paint?:number){
 }
 
 const thumbnails=new Map<number,HTMLCanvasElement>()
-function prepareThumbnails(){
-  if(thumbnails.size)return
+function prepareThumbnails(requested=vehicles){
+  const missing=requested.filter(v=>!thumbnails.has(v.id))
+  if(!missing.length)return
   const stage=getStudio()
   stage.resize(236,120,true)
-  for(const {id} of vehicles){
+  for(const {id} of missing){
     const thumb=document.createElement('canvas')
     stage.display(id,undefined,true,true)
     stage.snapshot(thumb)
@@ -165,8 +166,10 @@ function prepareThumbnails(){
 
 // Several friends can pick the same car. Never move a live garage tile into the roster.
 export function carThumbnail(id:number){
-  prepareThumbnails()
-  const thumb=thumbnails.get(id)??thumbnails.get(vehicles[0].id)!
+  // Opening a room needs just its members, not a render of the whole grid.
+  const vehicle=vehicles.find(v=>v.id===id)??vehicles[0]
+  prepareThumbnails([vehicle])
+  const thumb=thumbnails.get(vehicle.id)!
   const copy=document.createElement('canvas')
   copy.width=thumb.width
   copy.height=thumb.height

@@ -1,5 +1,6 @@
 import type {createDrive} from './drive'
-import type {createCourse} from './harbor'
+import type {Circuit} from './courses'
+import {onShortcut} from './tour'
 import { cornerGuide } from './cornerGuide'
 import { autoSpray, drivingKey, keyLabel } from './bindings'
 import { teamColors, type Traffic } from './traffic'
@@ -15,7 +16,7 @@ export function clock(seconds:number){
   const pad=(n:number)=>String(n).padStart(2,'0')
   return pad(Math.floor(hundredths/6000))+':'+pad(Math.floor(hundredths/100)%60)+'.'+pad(hundredths%100)
 }
-export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<typeof createDrive>, course=tracks[0]){
+export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, course=tracks[0]){
   const harbor=course.id==='harbor'
   const first=track.segments.find(seg=>seg.k)!
   const firstSide=first.k>0?'右':'左'
@@ -34,6 +35,17 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
   }
   for(const id of ['mapRoute','mapped']) el(id).setAttribute('d','M'+route.map(p=>point(p).join(',')).join('L')+'Z')
   move('flag',point(route[0]))
+  const c=track.shortcut
+  el('map').querySelector('[data-shortcut]')?.remove()
+  if(c){
+    const link=document.createElementNS('http://www.w3.org/2000/svg','path')
+    link.dataset.shortcut=''
+    link.setAttribute('d','M'+[0,c.length].map(t=>point(c.sample(t))).join('L'))
+    link.setAttribute('stroke','#39f4ff')
+    link.setAttribute('stroke-width','5')
+    link.setAttribute('stroke-linecap','round')
+    el('map').insertBefore(link,el('dot'))
+  }
   const tanks=[el('tank1'),el('tank2')]
   const km=el('km'),timer=el('time'),rpm=el('rpm'),race=el('race'),tip=el('tip'),pop=el('pop')
   const sprayButton=el('sprayButton')
@@ -62,7 +74,8 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
     set(el('leftKey'),left);set(el('rightKey'),right)
     el('driftKey').classList.toggle('held',driftHeld)
-    const sport=d.profile==='sport'
+    const sport=d.free
+    const handling=d.profile==='deep'?'大角度':'自由操控'
     const me=pack?.find(r=>!r.id)
     const compare=el('compare')
     const position=el('position')
@@ -80,12 +93,12 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
         position.dataset.rank=String(rank)
         position.innerHTML='<em>'+rank+'</em> / 6'
       }
-      set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport?' · 自由操控':''))
+      set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport?' · '+handling:''))
       set(compare,me.times.length?'上圈　'+clock(d.lastLap):course.name)
     }else{
       position.dataset.rank=''
       set(position,course.name)
-      set(el('lap'),sport?'计时 · 自由操控':'计时挑战')
+      set(el('lap'),sport?'计时 · '+handling:'计时挑战')
       set(compare,ghost?'幽灵　'+clock(ghost):lapLength)
     }
     const split=el('delta')
@@ -93,7 +106,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     split.classList.toggle('behind',!!delta && delta>0)
     for(const m of markers)m.style.display='none'
     for(const o of others){
-      const xy=point(track.sample(o.state.s))
+      const xy=point(track.sample(o.state.s,o.state.offset))
       const mark=markers[o.id]
       mark.setAttribute('cx',String(xy[0]));mark.setAttribute('cy',String(xy[1]))
       mark.style.display=''
@@ -103,7 +116,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     set(timer,clock(live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed)))
     rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
     el('streaks').style.opacity=String(d.boost*.9)
-    move('dot',point(track.sample(d.s)))
+    move('dot',point(track.sample(d.s,d.offset)))
     el('mapped').setAttribute('stroke-dashoffset', String(1-d.progress))
     race.classList.toggle('hit',d.hit>.69)
     tanks.forEach((e,i)=>{
@@ -117,7 +130,8 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(!active){set(tip,live?.notice??'');set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
-    const turnIn=first.s-(sport?11:23)
+    const deepHarbor=harbor && d.profile==='deep'
+    const turnIn=first.s-(deepHarbor?4:sport?11:23)
     const firstRight=harbor && sport && d.lap===1 && d.s>=turnIn && d.s<294
     const cueCounter=firstRight && d.s>=268 && d.driftReady && d.drift>.35 && d.steer>=0
     if(d.wrongWay)hint='正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
@@ -164,11 +178,20 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       if(d.speed<60/3.6)hint='加速到 60 km/h 再漂移'
       else if(!d.steer)hint='保持漂移键，按 '+left+' 或 '+right+' 转向'
     }
+    if(c && !d.wrongWay && !d.hit && d.speed>10){
+      if(d.s>=c.start-90 && d.s<c.start)hint=c.side>0?'主路 ←　　近道 →':'← 近道　　主路 →'
+      if(onShortcut(c,d.s,d.offset)){
+        const remain=(c.end-d.s)*c.ratio
+        const next=track.segments.find(seg=>seg.k && seg.s>=c.end)
+        hint=remain>65?'近道　·　'+Math.ceil(remain)+' m':'即将汇合　·　前方'+((next?.k??0)>0?'右':'左')+'弯'
+      }
+    }
     set(tip,live?.notice||hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
     if(sport){
       if(cueCounter)driftTip='反打收漂'
-      else if(firstRight && d.s<268 && d.drift>.35 && d.steer>=0)driftTip='保持漂移'
+      else if(firstRight && d.s<268 && d.drift>.35 && d.steer>=0)
+        driftTip=deepHarbor && angle>54?'短松方向可放宽弧线':'保持漂移'
     }else if(harbor && d.s>=136 && d.s<264)driftTip='保持漂移'
     else if(harbor && d.s>=264 && d.s<305)driftTip='松开转向和漂移'
     else if(!harbor && d.s>=first.s-23 && d.s<first.s+first.distance-14)driftTip='保持漂移'

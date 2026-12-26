@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { shapeCar, type Model } from './car-designs'
+import { shapeCar, type Model } from './car-designs.ts'
 
 type Point = [number, number, number]
 type Profile = (u: number, v: number) => Point
@@ -14,7 +14,8 @@ const sides = [-1, 1]
 
 /** Build painted panels, trim and hardware into one indexed mesh per finish. */
 export class Parts {
-  constructor(readonly compact=false){}
+  readonly compact:boolean
+  constructor(compact=false){this.compact=compact}
   private positions: number[] = []
   private normals: number[] = []
   private colors: number[] = []
@@ -271,12 +272,12 @@ function details(body:Parts, trim:Parts, light:Parts){
 
 function rims(compact:boolean,id:number) {
   const wheel = new Parts(compact)
-  const dark=id===12||id===56||id===88
-  const finish=dark?0x4a526b:ivory
-  const spokes=id===23?10:id===31?9:id===12?6:id===39?7:5
+  const dark=id===12||id===56||id===88||id===99||id===46
+  const finish=id===46?0xeaa039:id===99?0xc28137:dark?0x4a526b:ivory
+  const spokes=id===46?12:id===16?8:id===62?6:id===23?10:id===31?9:id===12?6:id===39?7:5
   wheel.cyl(0x0e1320,[0,0,0],.366,.244,true)
   wheel.ring(0x1b1f2b,[.102,0,0],.320,.051,true)
-  wheel.cyl(dark||id===39?0x121724:0x4e596c,[.125,0,0],.266,.018,true)
+  wheel.cyl(id===62?0x1745cd:dark||id===39?0x121724:0x4e596c,[.125,0,0],.266,.018,true)
   wheel.ring(0x384054,[.126,0,0],.245,.022,true)
   wheel.ring(id===88?0x12ecff:finish,[.142,0,0],.268,id===88?.02:.013,true)
   wheel.ring(id===88?0xa5ffff:id===39?0xff5787:alloy,[.153,0,0],.281,.005,true)
@@ -284,7 +285,20 @@ function rims(compact:boolean,id:number) {
     const a=i*PI*2/spokes
     const rake=id===31?.47:id===56?.22:0
     const size=id===31?.053:id===23||id===56?.04:.077
-    if(id===39){
+    if(id===46||id===99){
+      const fork=id===99
+      if(fork)wheel.box(finish,[.155,.098*cos(a),.098*sin(a)],[.026,.119,.037],0,[a,0,0])
+      for(const s of sides){
+        const r=fork?.203:.148,d=a+s*(fork?.171:.138)
+        wheel.box(finish,[.153,r*cos(d),r*sin(d)],[.026,fork?.155:.246,fork?.024:.014],0,
+          [a+s*(fork?.523:.378),0,0])
+      }
+    }else if(id===62){
+      wheel.patch(finish,3,10,(u,v)=>{
+        const r=.055+.211*v,t=a+.41*v+(.329+.148*v)*(2*u-1)
+        return [.167-.014*v+.009*sin(PI*u),r*cos(t),r*sin(t)]
+      },true)
+    }else if(id===39){
       for(const s of sides){
         const b=a+.161*s
         wheel.box(finish,[.153,.155*cos(b),.155*sin(b)],[.032,.226,.03],0,[a+.259*s,0,0])
@@ -383,18 +397,19 @@ export function createCar(palette?:readonly [number,number,number], ghost=false,
 }
 
 /** Preview, player and traffic models use the same authored silhouette. */
-export function createRaceCar(id=7,color?:number,compact=false,ghost=false) {
+export function createRaceCar(id=7,color?:number,compact=false,ghost=false,mode:'race'|'showroom'='race') {
   const model=shapeCar(id)
-  return assemble(model,compact||ghost,ghost,color,model.id===7&&color!==undefined?[color,cobalt,amber]:undefined)
+  const palette:readonly[number,number,number]|undefined=model.id===7&&color!==undefined?[color,cobalt,amber]:undefined
+  return assemble(model,compact||ghost,ghost,color,palette,7,mode==='race')
 }
 
 function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
-                  palette?:readonly[number,number,number], number=7) {
+                  palette?:readonly[number,number,number], number=7, driver=true) {
   const root=new THREE.Group(), chassis=new THREE.Group()
   root.name=model.name
   root.add(chassis)
   const paint=new Parts(compact),blackwork=new Parts(compact),windows=new Parts(compact),lighting=new Parts(compact)
-  if(model.build)model.build(paint,blackwork,windows,lighting,color)
+  if(model.build)model.build(paint,blackwork,windows,lighting,color,driver)
   else {
     shell(paint,blackwork,windows,number)
     canopy(paint,blackwork,windows)
@@ -404,10 +419,16 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
     vertexColors:true,roughness,metalness,side:THREE.DoubleSide,
   })
   const bare=finish(.51,.16)
+  const glass=finish(.155,.38)
+  if(model.id===16){
+    glass.transparent=true
+    glass.opacity=.42
+    glass.depthWrite=false
+  }
   chassis.add(
     new THREE.Mesh(paint.bake(palette),model.id===39?finish(.206,.156):finish(.26,.08)),
     new THREE.Mesh(blackwork.bake(),bare),
-    new THREE.Mesh(windows.bake(),finish(.155,.38)),
+    new THREE.Mesh(windows.bake(),glass),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),
   )
   const wheels:THREE.Mesh[]=[]
@@ -423,11 +444,11 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   const flames=ghost?()=>{}:effects(root,chassis,compact,model)
   if(ghost){
     const shell=new THREE.MeshBasicMaterial({color:0x29e2ff,transparent:true,depthWrite:false,opacity:.32})
-    const glass=new THREE.MeshBasicMaterial({color:0xd7ffff,transparent:true,depthWrite:false,opacity:.24})
+    const ghostGlass=new THREE.MeshBasicMaterial({color:0xd7ffff,transparent:true,depthWrite:false,opacity:.24})
     const surfaces=chassis.children.slice()
     root.traverse(obj=>{
       if(obj instanceof THREE.Mesh){
-        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:glass
+        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:ghostGlass
       }
     })
   }

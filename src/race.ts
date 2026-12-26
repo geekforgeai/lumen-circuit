@@ -1,9 +1,10 @@
 import { createDrive, wallLimit, type DriveInput, type Track } from './drive.ts'
 import { gridCar } from './catalog.ts'
+import {onShortcut} from './tour.ts'
 import type { createCourse } from './harbor.ts'
 
 export type Difficulty = 'easy' | 'normal' | 'hard'
-type Course = ReturnType<typeof createCourse> & Pick<Track,'divider'>
+type Course = ReturnType<typeof createCourse> & Pick<Track,'divider'|'shortcut'>
 type Drive = ReturnType<typeof createDrive>
 export type Racer = {
   id:number
@@ -38,7 +39,8 @@ function driver(track:Course, r:Racer, level:Difficulty, seed:number) {
   const clear=track.halfWidth-2.8
   return (pack:Racer[]):DriveInput=>{
     const {s,speed,offset}=d
-    const index=corners.findIndex(c=>s>=c.s-lead && s<c.s+c.distance-7)
+    const short=onShortcut(track.shortcut,s,offset)
+    const index=short?-1:corners.findIndex(c=>s>=c.s-lead && s<c.s+c.distance-7)
     const bend=corners[index]
     const side=Math.sign(bend?.k??0)
     const next=corners.find(c=>c.s>s)??corners[0]
@@ -68,8 +70,11 @@ function driver(track:Course, r:Racer, level:Difficulty, seed:number) {
     const fork=track.divider
     if(fork && s>fork.start-88 && s<fork.end+3){
       // Choose the narrow inside line early, then stay in the chosen lane.
-      const inner=s<fork.start-3 ? lane>3 : offset>(fork.left+fork.right)/2
-      target=inner?6.5:clamp(target,-6.5,-2)
+      const c=track.shortcut
+      const inner=s<fork.start-3 ? (c?c.side*lane>2:lane>3) :
+        c?(offset-c.split)*c.side>0:offset>(fork.left+fork.right)/2
+      const side=c?.side??1
+      target=inner?(c?.center??6.5):side*clamp(side*target,-6.5,-2)
     }
     target=clamp(target,-clear,clear)
     if(fork && s>fork.start-35 && s<fork.end+3){
@@ -107,20 +112,26 @@ function driver(track:Course, r:Racer, level:Difficulty, seed:number) {
 /** Soft contacts between rotated car bodies in the road's local tangent frame. */
 function contacts(pack:Racer[], ds:number[], track:Course) {
   const max=track.halfWidth
+  // Resolve all contact passes on the road selected before the first push.
+  // A metre of lap progress represents fewer metres on the inside road.
+  const c=track.shortcut
+  const short=c?pack.map(({d})=>onShortcut(c,d.s,d.offset)):undefined
   // Two additional passes propagate a squeeze through the pack.
   for(let pass=0;pass<3;pass++){
     let moved=false
     for(let i=0;i<pack.length;i++) for(let j=i+1;j<pack.length;j++) {
       if(pack[i].finish || pack[j].finish)continue
       const a=pack[i].d,b=pack[j].d
+      if(short && short[i]!==short[j])continue
+      const ratio=c && short?.[i]?c.ratio:1
       const dz=gap(a,b,track.length)+ds[j]-ds[i]
-      if(Math.abs(dz)>5.4)continue
+      if(Math.abs(dz)*ratio>5.4)continue
       const dx=b.offset-a.offset
       const tiltA=Math.abs(Math.sin(a.heading)), tiltB=Math.abs(Math.sin(b.heading))
       const width=2.1+1.38*(tiltA+tiltB)
       if(Math.abs(dx)>=width)continue
-      const corner=track.segments.find(seg=>seg.s<=a.s && a.s<seg.s+seg.distance)
-      const length=4.58/(1-(corner?.k??0)*(a.offset+b.offset)/2)
+      const corner=short?.[i]?undefined:track.segments.find(seg=>seg.s<=a.s && a.s<seg.s+seg.distance)
+      const length=4.58/(ratio-(corner?.k??0)*(a.offset+b.offset)/2)
       if(Math.abs(dz)>=length)continue
       moved=true
       const first=dz>0 ? j : i, second=dz>0 ? i : j
@@ -196,7 +207,10 @@ export function createRace(track:Course,player:Drive,level:Difficulty,seed=0) {
     // Use the nearest vacant lane even if another car currently straddles the centre.
     const near=racers.slice(1).filter(r=>!r.finish && Math.abs(gap(player,r.d,track.length))<5.5)
     const fork=track.divider
-    const spots=fork && player.s>=fork.start-2.4 && player.s<=fork.end+2.4
+    const c=track.shortcut
+    const spots=c && player.s>=c.start-2.4 && player.s<=c.end+2.4 ?
+      onShortcut(c,player.s,player.offset)?[c.center,c.center+1.2,c.center-1.2]:[-4*c.side,-7*c.side,-c.side]:
+      fork && player.s>=fork.start-2.4 && player.s<=fork.end+2.4
       ?[-3,-6,6,-8,8,0]:[0,-3,3,-6,6,-8,8]
     const vacancy=(n:number)=>Math.min(...near.map(r=>Math.abs(n-r.d.offset)))
     player.offset=spots.find(n=>vacancy(n)>3)??spots.sort((a,b)=>vacancy(b)-vacancy(a))[0]

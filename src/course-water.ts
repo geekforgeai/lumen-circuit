@@ -6,7 +6,7 @@ import type { CourseId } from './catalog.ts'
 export function sea(scene:T.Scene,id:Exclude<CourseId,'harbor'>){
   const time={value:0}
   const material=new T.ShaderMaterial({
-    defines:{[id.toUpperCase()]:1},uniforms:{time},
+    defines:{[id==='citrus'||id==='frost'?'CAPE':id==='bazaar'?'PORT':id.toUpperCase()]:1},uniforms:{time},
     vertexShader:`
       varying vec3 surface;
       void main(){
@@ -52,7 +52,7 @@ export function sea(scene:T.Scene,id:Exclude<CourseId,'harbor'>){
     `,
   })
   const water=new T.Mesh(new T.PlaneGeometry(4000,4000),material)
-  water.position.y=id==='cape'?-34:id==='port'?-4:-6
+  water.position.y=id==='cape'||id==='neon'||id==='frost'?-34:id==='citrus'?-12:id==='bazaar'?-5:id==='port'?-4:-6
   water.rotation.x=-Math.PI/2
   scene.add(water)
   return (seconds:number)=>{time.value=seconds}

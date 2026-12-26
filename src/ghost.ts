@@ -9,6 +9,7 @@ const MAX_TIME = 10 * 60
 const MAX_FLOATS = (HZ * MAX_TIME + 1) * STRIDE
 // Keep existing assistance recordings in place. Each profile owns its format and best lap.
 const slots = {
+  deep: {version: 'harbor-1/07/deep-1/pose-1', key: 'lumen.harbor.ghost.deep', maxSpeed: 96},
   assist: {version: 'harbor-1/07/drive-1/pose-1', key: 'lumen.harbor.ghost', maxSpeed: 84},
   sport: {version: 'harbor-1/07/sport-1/pose-1', key: 'lumen.harbor.ghost.sport', maxSpeed: 84},
   tech: {version: 'harbor-1/07/tech-1/pose-1', key: 'lumen.harbor.ghost.tech', maxSpeed: 96},

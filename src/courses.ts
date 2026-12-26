@@ -6,6 +6,11 @@ import { capeScene } from './course-cape.ts'
 import { portScene } from './course-port.ts'
 import { bridgeScene } from './course-bridge.ts'
 import { sakuraScene } from './course-sakura.ts'
+import {tour, touring, elevation, makeShortcut, onShortcut} from './tour.ts'
+import {citrusScene} from './course-citrus.ts'
+import {bazaarScene} from './course-bazaar.ts'
+import {frostScene} from './course-frost.ts'
+import {neonScene} from './course-neon.ts'
 
 // Control points are intersections of consecutive tangent lines with their
 // fillet radii in metres. The start and the final approach both face north.
@@ -31,11 +36,11 @@ const routes = {
 
 export type Divider={start:number,end:number,left:number,right:number}
 export function getCourse(id:CourseId) {
-  const path = createCourse(id==='harbor'?undefined:routes[id])
-  const divider:Divider|undefined = id==='port'?{start:130,end:267,left:1.55,right:3.15}:undefined
+  const path = createCourse(id==='harbor'?undefined:touring(id)?tour[id].points:routes[id])
   // Only the displayed road climbs. Distance along its horizontal projection
   // stays the shared coordinate for steering physics, opponents and ghosts.
   function height(s:number){
+    if(touring(id))return elevation(id,s*2*Math.PI/path.length)
     if(id==='sakura'){
       const t=s*2*Math.PI/path.length
       return 18.5*Math.sin(t-1.2)+5.8*Math.sin(2*t+.8)-4*Math.sin(4*t-.4)
@@ -44,10 +49,17 @@ export function getCourse(id:CourseId) {
     const t=(s+180)*2*Math.PI/path.length
     return 16*Math.sin(t-.32)+7.5*Math.sin(2*t-.5)+4.7*Math.sin(4*t-.9)
   }
-  const sample=id==='cape' || id==='sakura'
-    ? (s:number)=>({...path.sample(s),y:height(s),grade:(height(s+1)-height(s-1))/2})
-    : path.sample
-  return {...path,sample,height,divider}
+  const shortcut=touring(id)?makeShortcut(id,path,height):undefined
+  const divider:Divider|undefined = id==='port'?{start:130,end:267,left:1.55,right:3.15}:shortcut
+  function sample(s:number,offset=0){
+    if(shortcut && onShortcut(shortcut,s,offset)){
+      const p=shortcut.sample((s-shortcut.start)*shortcut.ratio)
+      return {...p,x:p.x-shortcut.center}
+    }
+    if(!shortcut && id!=='sakura' && id!=='cape')return path.sample(s)
+    return {...path.sample(s),y:height(s),grade:(height(s+1)-height(s-1))/2}
+  }
+  return {...path,sample,height,divider,shortcut}
 }
 
 export type Circuit=ReturnType<typeof getCourse>
@@ -57,9 +69,11 @@ export function buildCourse(scene:Scene,id:CourseId) {
   if(id==='harbor')return {...route,...createHarbor(scene,route)}
   roadway(scene,route,id)
   const water=sea(scene,id==='sakura'?'cape':id)
+  if(id==='citrus')citrusScene(scene,route)
+  if(id==='bazaar')bazaarScene(scene,route)
   if(id==='port')portScene(scene,route)
   if(id==='bridge')bridgeScene(scene,route)
   if(id==='sakura')sakuraScene(scene,route)
-  const animate=id==='cape'?capeScene(scene,route):undefined
+  const animate=id==='cape'?capeScene(scene,route):id==='frost'?frostScene(scene,route):id==='neon'?neonScene(scene,route):undefined
   return {...route,update:(seconds:number)=>{water(seconds);animate?.(seconds)}}
 }

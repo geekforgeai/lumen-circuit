@@ -7,12 +7,16 @@ import cape from './assets/cape.webp'
 import port from './assets/port.webp'
 import bridge from './assets/bridge.webp'
 import sakura from './assets/sakura.webp'
+import citrus from './assets/citrus.webp'
+import bazaar from './assets/bazaar.webp'
+import frost from './assets/frost.webp'
+import neon from './assets/neon.webp'
 
 export {drawGarageCar} from './showroom-model'
 
-export const scenes:Record<CourseId,string>={harbor,cape,port,bridge,sakura}
+export const scenes:Record<CourseId,string>={harbor,cape,port,bridge,sakura,citrus,bazaar,frost,neon}
 const chevrons='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
-const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫',39:'绯樱粉'}
+const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫',39:'绯樱粉',16:'薄荷绿',46:'沙丘米',62:'冰川白',99:'曜石黑'}
 const plate=(id:number)=>String(id).padStart(2,'0')
 const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0')
 
@@ -47,6 +51,7 @@ function screen(id:string,title:string,body:string,back:()=>void,settings:()=>vo
 
 function mark(buttons:HTMLButtonElement[],index:number){
   buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)))
+  buttons[index].scrollIntoView({block:'nearest',inline:'nearest'})
 }
 
 export function openGarage(id:number,paint:number|undefined,select:(id:number,paint?:number)=>void,settings:()=>void){
@@ -161,8 +166,11 @@ function courseDiagram(id:CourseId){
     (78+(p.z-z0-h/2)*scale).toFixed(1)
   ])
   const [x,y]=path[0]
+  const c=route.shortcut
+  const link=c?[0,c.length].map(t=>c.sample(t)).map(p=>[112+(p.x-x0-w/2)*scale,78+(p.z-z0-h/2)*scale]).join('L'):''
   return `<svg viewBox="0 0 224 156" aria-hidden="true">
     <path d="M${path.join('L')}Z" fill="none" stroke="white" stroke-width="6" stroke-linejoin="round"/>
+    ${link?'<path d="M'+link+'" fill="none" stroke="#21f6ff" stroke-width="4" stroke-linecap="round"/>':''}
     <g transform="translate(${x} ${y})"><path d="M0 0V-26" stroke="white" stroke-width="3"/>
       <path fill="white" d="M0-27h21v14H0Z"/><path fill="#0b2041" d="M0-27h7v7H0ZM14-27h7v7h-7ZM7-20h7v7H7Z"/>
       <circle r="9" fill="#ffdf00" stroke="#775500" stroke-width=".8"/>

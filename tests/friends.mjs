@@ -1,4 +1,4 @@
-// Real WebRTC and wall-clock time. No public signalling, time overrides or game hooks.
+// Real LAN WebSocket and WebRTC races. No public signalling or clock overrides.
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
@@ -8,14 +8,14 @@ import {attachSignal} from '../signal.mjs'
 
 const html=await readFile(new URL('../dist/逐光环线.html',import.meta.url))
 const service=createServer((req,res)=>{
-  if(req.url!=='/?lan=1')return res.writeHead(404).end()
+  if(!['/?lan=1','/?lan=rtc'].includes(req.url))return res.writeHead(404).end()
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
   res.end(html)
 })
 const stop=attachSignal(service)
 service.listen(0,'127.0.0.1')
 await once(service,'listening')
-const url='http://127.0.0.1:'+service.address().port+'/?lan=1'
+let url
 const faults=[]
 let browser
 async function driver(mobile){
@@ -26,7 +26,13 @@ async function driver(mobile){
   page.setDefaultTimeout(18000)
   // Observe the guest's real data channel so we can force one interrupted
   // stream without taking down the signalling server or replacing the clock.
-  if(mobile)await page.addInitScript(()=>{
+  if(url.endsWith('lan=1'))await page.addInitScript(()=>{
+    window.RTCPeerConnection=undefined
+    window.WebSocket=class extends WebSocket{
+      constructor(...args){super(...args);window.friendChannel=this}
+    }
+  })
+  else if(mobile)await page.addInitScript(()=>{
     const original=RTCPeerConnection.prototype.createDataChannel
     RTCPeerConnection.prototype.createDataChannel=function(...args){
       window.friendChannel=original.apply(this,args)
@@ -47,6 +53,9 @@ const option=(p,text)=>p.locator('#choices button').filter({hasText:text})
 async function invitation(page){
   const code=await page.textContent('#roomCopy strong')
   assert.match(code,/^\d{6}$/)
+  await page.click('#roomQR')
+  await page.waitForFunction(()=>document.querySelector('#roomScan[open] img')?.naturalWidth>0)
+  await page.click('#roomScanClose')
   // Exercise the copy fallback without needing access to the system clipboard.
   await page.context().grantPermissions([],{origin:new URL(url).origin})
   await page.click('#roomInvite')
@@ -81,15 +90,16 @@ async function makeRoom(h,g){
   assert.ok(await g.isHidden('#roomStart'))
   assert.ok(await h.isDisabled('#roomStart'),'guest is not ready')
   await g.tap('#roomCar')
-  await g.tap('[data-car="39"]')
+  await g.tap('[data-car="99"]')
   await g.tap('#carConfirm')
-  await match(h,member,'霓羽 39')
+  await match(h,member,'烛龙 99')
   await g.tap('#roomReady')
   await h.waitForSelector('#roomStart:enabled')
   const course=await h.textContent('.room-route h3')
-  await h.click('#roomNext')
+  await h.click('#roomPrev')
   const next=await h.textContent('.room-route h3')
   assert.notEqual(course,next)
+  assert.equal(next,'雾都叠环')
   await match(g,'.room-route h3',next)
   await g.waitForSelector('#roomReady[aria-pressed="false"]')
   assert.ok(await h.isDisabled('#roomStart'),'track change cancels readiness')
@@ -130,7 +140,7 @@ async function drive(h,g){
   assert.ok(await g.isHidden('#overlay'),'the guest must keep driving while the host opens the menu')
   await option(h,'继续比赛').click()
   await g.evaluate(()=>{window.lostChannel=window.friendChannel;window.lostChannel.close()})
-  await g.waitForFunction(()=>window.lostChannel!==window.friendChannel && window.friendChannel.readyState==='open' &&
+  await g.waitForFunction(()=>window.lostChannel!==window.friendChannel && ['open',1].includes(window.friendChannel.readyState) &&
     document.querySelector('#compare').textContent.includes('ms'))
   await h.locator(rival).waitFor()
   await g.waitForFunction(()=>Number(document.querySelector('#km').textContent)>35)
@@ -160,18 +170,22 @@ async function retire(h,g,dropAtFinish=false){
 try{
   browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headless:true,
     args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
-  const h=await driver(false),g=await driver(true)
-  await makeRoom(h,g)
-  await start(h,g)
-  await drive(h,g)
-  await retire(h,g)
-  await start(h,g)
-  await retire(h,g,true)
-  await h.click('#roomLeave')
-  await h.click('#roomDisband')
-  await Promise.all([h,g].map(p=>p.waitForSelector(room,{state:'hidden'})))
-  assert.deepEqual(faults,[])
-  console.log('friends verified: desktop + touch, invite, lobby, live race, reconnection, results, rematch and disband')
+  for(const mode of ['1','rtc']){
+    url='http://127.0.0.1:'+service.address().port+'/?lan='+mode
+    const h=await driver(false),g=await driver(true)
+    await makeRoom(h,g)
+    await start(h,g)
+    await drive(h,g)
+    await retire(h,g)
+    await start(h,g)
+    await retire(h,g,true)
+    await h.click('#roomLeave')
+    await h.click('#roomDisband')
+    await Promise.all([h,g].map(p=>p.waitForSelector(room,{state:'hidden'})))
+    assert.deepEqual(faults,[])
+    await Promise.all([h.close(),g.close()])
+    console.log('friends verified via '+(mode==='1'?'relay':'WebRTC')+': desktop + touch, QR, invite, lobby, live race, reconnection, results, rematch and disband')
+  }
 }finally{
   await browser?.close()
   stop()

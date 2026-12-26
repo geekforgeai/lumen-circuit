@@ -4,6 +4,7 @@ import {createNetRace,type NetPlayer} from '../src/net-race.ts'
 import {createDrive,type DriveInput} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
 import {createLapDriver} from './lapDriver.ts'
+import {onShortcut} from '../src/tour.ts'
 
 const course=getCourse('harbor')
 const lineup:NetPlayer[]=[
@@ -18,6 +19,40 @@ function bind(players=lineup,laps=1,track=course){
   return players.map(p=>{
     const d=createDrive(track,p.profile,p.car)
     return {id:p.id,d,r:createNetRace(track,players,p.id,laps,d)}
+  })
+}
+
+for(const id of ['citrus','bazaar','frost','neon'] as const){
+  test(id+' synchronizes four new cars across branches, lap gates and the finish',()=>{
+    const track=getCourse(id)
+    const players:NetPlayer[]=[16,46,62,99].map((car,i)=>({car,id:i,name:'车手'+i,profile:'assist'}))
+    const pack=bind(players,1,track)
+    const [host,...guests]=pack
+    const branches=new Set<boolean>()
+    function command({d}:typeof host){
+      const c=track.shortcut!
+      const inside=onShortcut(c,d.s,d.offset)
+      if(d.s>c.start+40 && d.s<c.end-40)branches.add(inside)
+      if(inside || (d.s>c.start-15 && d.s<c.start && c.side*d.offset>c.side*c.split))return gas()
+      const turn=track.segments.find(s=>s.k && d.s>=s.s-5 && d.s<s.s+s.distance-10)
+      return {...gas(),steer:Math.sign(turn?.k??0),drift:!!turn,nitro:!!d.mini&&!d.nitro}
+    }
+    for(let i=3;i<190*60 && !host.r.done;i+=3){
+      for(const p of guests){
+        p.r.tick(ms(i),()=>command(p))
+        host.r.receive(p.id,wire(p.r.inputs()))
+      }
+      host.r.tick(ms(i),()=>command(host))
+      if(i%9===0 || host.r.done){
+        const snap=wire(host.r.snapshot())
+        for(const p of guests)assert.ok(p.r.apply(snap))
+      }
+    }
+    const result=({r}:typeof host)=>r.standings().map(p=>[p.car,p.finish])
+    assert.ok(host.r.done)
+    assert.ok(result(host).every(([,time])=>time>0))
+    for(const p of guests)assert.deepEqual(result(p),result(host))
+    if(id==='citrus'||id==='bazaar')assert.equal(branches.size,2)
   })
 }
 
@@ -51,6 +86,23 @@ test('input-only race keeps the same 60Hz steering, drift, double spray and rese
   assert.ok(peer.d.miniCount>0)
   assert.equal(host.r.standings().find(r=>r.id===3)!.distance,direct.raceDistance)
   assert.equal(peer.r.standings().find(r=>r.id===3)!.paint,0x42feff)
+})
+
+test('deep drift can be replayed by a host using a different steering profile',()=>{
+  const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}])
+  let peak=0
+  for(let i=1;i<=410;i++){
+    peer.r.tick(ms(i),()=>({...gas(),steer:i>=315?1:0,drift:i>=315,spray:false}))
+    if(i%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+    host.r.tick(ms(i),idle)
+    if(i%3===0){
+      const snap=wire(host.r.snapshot())
+      assert.ok(peer.r.apply(snap))
+      assert.equal(host.r.standings().find(r=>r.id===3)?.distance,peer.d.raceDistance)
+    }
+    peak=Math.max(peak,peer.d.slipAngle)
+  }
+  assert.ok(peak>Math.PI/3)
 })
 
 test('only the host can advance official distance; late or forged packets cannot rewrite a turn',()=>{

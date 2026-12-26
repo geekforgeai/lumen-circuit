@@ -225,6 +225,27 @@
 .room-prompt div:last-child{display:flex;justify-content:center;gap:1em;margin-top:1.6em}
 .room-prompt button{padding:.8em 1.2em;white-space:nowrap}
 #roomDisband{border-color:#ffb8ac;background:#b13149}
+#roomNetwork{
+  position:absolute;right:5%;bottom:26%;padding:.76em 1.4em;background:#041b40eb;border:var(--line);
+  border-radius:.44rem;transform:skew(-12deg);font-size:max(13px,1.8rem);font-weight:900
+}
+#roomNetwork span{color:var(--c);margin-left:.55em}
+#roomGuide{max-height:93%;overflow-y:auto;touch-action:pan-y}
+#roomGuide h3,#roomScan h3{font-size:1.35em;color:#61f2ff}
+#roomGuide ol{text-align:left;line-height:1.5;padding-left:1.5em;margin:1em 0}
+#roomGuide li+li{margin-top:.4em}
+#roomGuide p{font-size:.86em;color:#ffdf86;text-align:left}
+#roomGuide a{font-weight:bold;color:#031735;text-decoration:none;background:var(--y);border-radius:.38em;padding:.8em 1em}
+#roomScan{width:min(85vw,32rem);padding:.85em 1em}
+#roomScan img{display:block;margin:.65em auto;width:min(51vh,230px,90%);image-rendering:pixelated}
+#roomScanClose{padding:.55em 2em}
+#roomDialog #roomQR{background:#0d395b}
+@media(max-width:750px){
+  #roomDialog .room-share button{padding:0 .65em}
+  #roomDialog .room-share{gap:.5rem}
+  #roomDialog .room-share svg{display:none}
+  #roomGuide{font-size:12px}
+}
 @media(max-height:440px){
   #roomDialog .show-head{top:3%}
   .room-entry{top:19%;height:56%}

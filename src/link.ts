@@ -1,20 +1,33 @@
 import type { DataConnection, Peer } from 'peerjs'
 import {object,randomKey} from './net-protocol.ts'
+import {openLan} from './lan-link.ts'
 
 export type Packet=Record<string,unknown>
 export type Link={send:(p:Packet)=>void,close:()=>void}
-type Events={
+export type Events={
   opened:()=>void, connected:(link:Link)=>void, closed:(link:Link)=>void
   packet:(link:Link,p:Packet)=>void, fail:(message:string,collision?:boolean)=>void
   status:(message:string)=>void
 }
 
-// Only start signalling on an explicit Create/Join. The local helper uses
-// the same RTC data channels but never contacts an Internet signalling server.
+// The local helper can serve the bare root as well as a QR/invitation URL.
+// Ignore LAN hints on HTTPS Pages, which cannot host the relay.
+export function networkMode():'lan'|'rtc'|'online'{
+  if(location.protocol!=='http:')return 'online'
+  const lan=new URLSearchParams(location.search).get('lan')
+  if(lan==='rtc')return 'rtc'
+  const local=/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(location.hostname)
+  return lan==='1'||location.port==='4177'&&(local||location.hostname==='localhost')?'lan':'online'
+}
+
+// Only start a connection on an explicit Create/Join.
 export function openLink(code:string,host:boolean,events:Events){
-  const lan=location.protocol==='http:' && new URLSearchParams(location.search).get('lan')==='1'
+  const mode=networkMode()
+  if(mode==='lan')return openLan(code,host,events)
+  const lan=mode==='rtc'
   const room='lumen09-'+code
   const ends=new Set<DataConnection>()
+  let cancelDial:(()=>void)|undefined
   let peer:Peer|undefined,disposed=false,registered=false,dialing=false
   let reconnectAt=0,disconnectSince=0
   const created=performance.now()
@@ -32,11 +45,12 @@ export function openLink(code:string,host:boolean,events:Events){
       if(closed)return
       closed=true
       ends.delete(c)
-      if(!host)dialing=false
+      if(!host){dialing=false;cancelDial=undefined}
       try{c.close()}catch{}
       if(!disposed && opened)events.closed(link)
       if(!host)reconnectAt=performance.now()+800
     }
+    if(!host)cancelDial=close
     const link:Link={close,send(packet){
       if(!c.open||closed||disposed)return
       if(c.dataChannel?.bufferedAmount>512*1024){close();return}
@@ -51,6 +65,7 @@ export function openLink(code:string,host:boolean,events:Events){
     c.on('error',close)
     c.on('open',()=>{
       if(closed||disposed){c.close();return}
+      if(!host)cancelDial=undefined
       opened=true
       received=performance.now()
       events.connected(link)
@@ -76,7 +91,7 @@ export function openLink(code:string,host:boolean,events:Events){
     if(disposed)return
     const now=performance.now()
     if(!registered && now-created>16000){
-      events.fail(lan?'未连接局域网服务，请从电脑分享的地址进入':'连接信令超时，请检查网络或尝试同一局域网')
+      events.fail(lan?'未连接局域网服务，请从电脑分享的地址进入':'公网信令超时，同一 Wi-Fi 可从电脑分享的局域网网址加入')
       return
     }
     if(!peer || peer.destroyed)return
@@ -116,13 +131,17 @@ export function openLink(code:string,host:boolean,events:Events){
         if(error.type==='unavailable-id'){
           events.fail('该房间号已被使用，请重试',host&&!registered)
         }else if(error.type==='peer-unavailable'){
+          // EXPIRE is a peer-level error in PeerJS. Without explicitly
+          // removing this pending channel, ends.size blocks every retry.
+          if(host)return
+          cancelDial?.()
           dialing=false
-          if(!host && !ends.size)reconnectAt=performance.now()+1500
-          events.status('房间暂时不可达，正在重试')
+          if(!ends.size)reconnectAt=performance.now()+1500
+          events.status('未找到房主，正在重试。请核对房间码和联机方式')
         }else if(error.type==='browser-incompatible'){
-          events.fail('该浏览器不支持 WebRTC，请使用新版浏览器')
+          events.fail('浏览器不支持 WebRTC，请用新版浏览器或局域网转发')
         }else if(peer?.destroyed||!registered){
-          events.fail(lan?'请从同一局域网的分享地址进入':'信令连接失败，请检查网络后重试')
+          events.fail(lan?'请从同一局域网的分享地址进入':'公网信令连接失败，请检查网络或使用局域网转发')
         }
       })
     }catch{if(!disposed)events.fail('浏览器无法建立联机通道，请检查 WebRTC 和网络设置')}
