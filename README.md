@@ -8,7 +8,7 @@
 
 ## 🌐 About (English)
 
-**Lumen Circuit** is an HTML5 arcade racing game with six cars and four coastal circuits. Pick a car and paint in the 3D garage, then race five AI drivers or chase your own ghost. The game supports keyboard and touch controls. Built with TypeScript and Three.js, it runs as a single offline HTML file.
+**Lumen Circuit** is an HTML5 arcade racer with seven cars and five circuits. Play online in a private WebRTC room for 2–4 friends, race five AI drivers or chase your own ghost. The portable build includes all assets for offline solo play. Keyboard and touch controls are supported.
 
 - 🚀 Quick start: Node.js 24 — `npm ci && npm run dev` (see below)
 - 📱 Play on your phone over local Wi-Fi with the built-in phone server
@@ -16,12 +16,24 @@
 
 进入「我的车库」，拖动旋转赛车，挑选车漆后点「选择出战」。在「选择赛道」中切换六车竞速或计时挑战。下次进入大厅，可直接用上次选择的车和赛道开跑。
 
-| 赛道 | 单圈 | 跑法 |
-| --- | ---: | --- |
-| 白帆港 | 2.02 km | 驾驶海风 07 熟悉首个右弯，出弯反打接双喷 |
-| 风机岬 | 2.29 km | 上坡先左漂，提前收角准备连续发夹弯 |
-| 落日货港 | 2.39 km | 过货船后选线，左侧宽路留出漂移空间，右侧穿集装箱走内线 |
-| 星潮大桥 | 2.68 km | 通过高速 S 弯后，在桥上长直道接氮气 |
+| 赛道 | 难度 | 单圈 | 跑法 |
+| --- | --- | ---: | --- |
+| 星潮大桥 | ★ | 2.68 km | 大半径缓弯，长直道接氮气 |
+| 白帆港 | ★★ | 2.02 km | 驾驶海风 07 熟悉首个右弯，出弯反打接双喷 |
+| 落日货港 | ★★★ | 2.39 km | 过货船后选线，左侧宽路留出漂移空间，右侧穿集装箱走内线 |
+| 风机岬 | ★★★★ | 2.29 km | 上坡先左漂，提前收角准备连续发夹弯 |
+| 绯樱山道 | ★★★★★ | 2.96 km | 连续回头弯，提前反打，等走线稳定再接喷 |
+
+## 和好友比赛
+
+1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.9.0)，选择「好友联机」，填写昵称并创建房间。
+2. 私下发送邀请链接或六位房间码。打开链接会填好房间码，好友确认昵称后点「加入房间」。每人可独立换车。
+3. 房主选好赛道和 1–3 圈。所有客人点「准备」后，房主即可开始。换图或改圈数需重新准备。
+4. 大家加载完才同步倒计时。好友赛无车身碰撞，打开联机菜单仍计时。首车到达后还有 30 秒，单场上限 10 分钟。「退出比赛」可留在房间等待结算，结算后点「返回房间」再赛。
+
+房主的浏览器负责判圈和排名，需保持页面开启。房主离开会解散房间。客人短暂掉线时请留在原页面等待自动重连，刷新页面无法恢复本场。好友赛不写入个人计时和单机竞速纪录。
+
+仅在点击创建或加入时启动 [PeerJS](https://peerjs.com/) 信令连接，玩家之间通过 WebRTC 传送昵称、赛车信息、输入和比赛状态。房间码没有密码保护，直连可能暴露网络地址，请仅与信任的好友分享。公共信令不可达或网络限制设备直连时，可试用下方同一局域网入口。
 
 ![白帆港灯塔弯的游戏实机画面](docs/harbor.jpg)
 
@@ -74,7 +86,7 @@ npm run dev
 2. Windows 可双击 [手机试玩.cmd](手机试玩.cmd)，也可在终端执行 `node phone.mjs`。
 3. 手机扫描终端中的二维码或输入显示的地址，横屏游玩。关闭终端即可停止分享。
 
-服务使用 4177 端口，只提供离线 HTML。游戏没有真人联机服务，比赛纪录、键位与幽灵保存在当前浏览器中。换设备、浏览器、网址或文件路径后，原纪录可能不再显示。
+服务使用 4177 端口。安装依赖后，所有玩家均用终端提供的同一 `/?lan=1` 地址进入，可通过电脑本地信令建房，不依赖公网。局域网信令为明文，请勿将端口暴露到公网。局域网房间与在线版互不相通。比赛纪录、键位与幽灵保存在当前浏览器中。换设备、浏览器、网址或文件路径后，原纪录可能不再显示。
 
 ## 开发与验证
 
@@ -82,6 +94,7 @@ npm run dev
 | --- | --- |
 | `npm run verify` | 类型检查、模拟测试、打包、资源检查和本地试玩服务自测 |
 | `npm test` | 驾驶、AI、计时、回放和按键回归测试 |
+| `npm run test:friends` | 构建后用两个独立 Chrome 环境验证本地 WebRTC、换图、开赛、断线恢复、退赛结算与再赛 |
 | `npm run test:browser` | 构建后用本机 Chrome 检查桌面与模拟触屏流程 |
 
 开发预览下打开 `/?roadTest=side`，使用白帆港、海风 07 和「自由操控」进入计时挑战，可观察两次高速侧身和提前双喷。试车不会写入成绩和幽灵。更多测试入口和复现要求见[贡献指南](CONTRIBUTING.md)。
@@ -95,4 +108,4 @@ npm run dev
 
 ## 授权
 
-**代码采用 [MIT](LICENSE)，游戏美术保留所有权利。** 使用图片、截图或分发带有原美术的构建包前，请阅读[美术授权说明](ASSETS.md)。[素材记录](docs/artwork.md)列出车库和天空贴图的制作方式。离线 HTML 内含项目和 Three.js 的许可声明。
+**代码采用 [MIT](LICENSE)，游戏美术保留所有权利。** 使用图片、截图或分发带有原美术的构建包前，请阅读[美术授权说明](ASSETS.md)。[素材记录](docs/artwork.md)列出车库和天空贴图的制作方式。离线 HTML 内含本项目、Three.js、PeerJS 和相关依赖的许可声明。

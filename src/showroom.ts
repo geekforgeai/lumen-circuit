@@ -6,12 +6,13 @@ import harbor from './assets/harbor.webp'
 import cape from './assets/cape.webp'
 import port from './assets/port.webp'
 import bridge from './assets/bridge.webp'
+import sakura from './assets/sakura.webp'
 
 export {drawGarageCar} from './showroom-model'
 
-const scenes:Record<CourseId,string>={harbor,cape,port,bridge}
+export const scenes:Record<CourseId,string>={harbor,cape,port,bridge,sakura}
 const chevrons='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
-const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫'}
+const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫',39:'绯樱粉'}
 const plate=(id:number)=>String(id).padStart(2,'0')
 const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0')
 
@@ -107,7 +108,7 @@ export function openGarage(id:number,paint:number|undefined,select:(id:number,pa
       bar.style.width=v.stats[i]+'%'
       bar.parentElement!.setAttribute('aria-valuenow',String(v.stats[i]))
     })
-    palette=[v,...vehicles.filter(c=>c.id!==v.id && c.id!==(v.id===56?23:56))]
+    palette=[v,...vehicles.filter(c=>c.id!==v.id && c.id!==(v.id===56?23:56))].slice(0,paints.length)
     paints.forEach((b,i)=>{
       const title=(i?'':'原厂 · ')+swatchNames[palette[i].id]
       b.title=title

@@ -7,6 +7,7 @@ import type { Racer } from './race'
 import {tracks} from './catalog'
 
 type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string }
+type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string}
 
 export const el = (id:string)=>document.getElementById(id)!
 export function clock(seconds:number){
@@ -57,7 +58,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     for(const id of ['resetCar','pauseRace'])el(id).setAttribute('aria-label',el(id).title)
   }
   controls()
-  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null){
+  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live){
     const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
     set(el('leftKey'),left);set(el('rightKey'),right)
     el('driftKey').classList.toggle('held',driftHeld)
@@ -65,7 +66,15 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     const me=pack?.find(r=>!r.id)
     const compare=el('compare')
     const position=el('position')
-    if(me && pack){
+    if(live){
+      const key='live-'+live.rank+'-'+live.size
+      if(position.dataset.rank!==key){
+        position.dataset.rank=key
+        position.innerHTML='<em>'+live.rank+'</em> / '+live.size
+      }
+      set(el('lap'),'LAP　'+Math.min(live.laps,d.lap)+' / '+live.laps+' · 好友赛')
+      set(compare,course.name+'　'+live.status)
+    }else if(me && pack){
       const rank=pack.indexOf(me)+1
       if(position.dataset.rank!==String(rank)){
         position.dataset.rank=String(rank)
@@ -91,7 +100,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     }
     const speed=Math.round(Math.abs(d.speed)*3.6)
     set(km,String(speed))
-    set(timer,clock(me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed)))
+    set(timer,clock(live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed)))
     rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
     el('streaks').style.opacity=String(d.boost*.9)
     move('dot',point(track.sample(d.s)))
@@ -105,7 +114,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
     pop.classList.toggle('timed',ready)
     if(ready)pop.style.setProperty('--window',String(d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
-    if(!active){set(tip,'');set(pop,'');return}
+    if(!active){set(tip,live?.notice??'');set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
     const turnIn=first.s-(sport?11:23)
@@ -155,7 +164,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       if(d.speed<60/3.6)hint='加速到 60 km/h 再漂移'
       else if(!d.steer)hint='保持漂移键，按 '+left+' 或 '+right+' 转向'
     }
-    set(tip,hint)
+    set(tip,live?.notice||hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
     if(sport){
       if(cueCounter)driftTip='反打收漂'

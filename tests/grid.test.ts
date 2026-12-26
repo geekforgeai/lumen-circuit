@@ -7,7 +7,7 @@ import { createRace } from '../src/race.ts'
 
 const gas={throttle:true,brake:false,steer:0,drift:false,nitro:false}
 
-test('all 24 combinations have unique records, paint is cosmetic and old options use 07',()=>{
+test('every car and track have unique records, paint is cosmetic and old options use 07',()=>{
   const original=selection({})
   assert.equal(original.scope,'')
   assert.equal(original.label,'海风 07')
@@ -18,7 +18,7 @@ test('all 24 combinations have unique records, paint is cosmetic and old options
     assert.equal(selection({car,course,paint:0}).scope,pick.scope)
     scopes.add(pick.scope)
   }
-  assert.equal(scopes.size,24)
+  assert.equal(scopes.size,vehicles.length*tracks.length)
 })
 
 test('reset keeps car tune and sport controls, including the original 56 m/s cruise',()=>{
@@ -66,7 +66,7 @@ test('AI can pass a parked car on both sides of the port divider',()=>{
   }
 })
 
-for(const id of ['cape','port','bridge'] as const){
+for(const id of ['cape','port','bridge','sakura'] as const){
   test(id+' completes three laps with six distinct cars and no missing opponents',()=>{
     const track=getCourse(id)
     const d=createDrive(track,'assist',12)

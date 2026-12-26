@@ -140,7 +140,7 @@ export function paint(w:number,h:number,fn:(brush:CanvasRenderingContext2D)=>voi
   return texture
 }
 
-function asphalt() {
+function asphalt(spring=false) {
   return paint(1024,1024,c=>{
     const r=seeded()
     const im=c.createImageData(1024,1024)
@@ -154,6 +154,13 @@ function asphalt() {
     for(let i=0;i<650;i++) {
       c.fillStyle=r()<.5?'#0813300a':'#eaf8ff09'
       c.fillRect(r()*1024,r()*1024,1+r()*3,r()*90)
+    }
+    if(spring)for(let i=0;i<620;i++){
+      const x=58+Math.pow(r(),3)*230
+      c.fillStyle=i%2?'#ff78aaa1':'#ffdaeac2'
+      c.beginPath()
+      c.ellipse(r()<.5?x:1024-x,r()*1024,1.4+r(),2+r()*2,r()*Math.PI,0,TAU)
+      c.fill()
     }
     for(const x of [0,1024]) {
       c.fillStyle='#202a42';c.fillRect(x-44,0,88,1024)
@@ -204,9 +211,10 @@ function ocean(scene:THREE.Scene) {
 }
 
 const white=0xf5faff, blue=0x1568ed, navy=0x0a2354, gold=0xffae16
-export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|'port'|'bridge'='harbor') {
-  const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE'}[theme]
-  const night=theme==='bridge', sunset=theme==='port'
+export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|'port'|'bridge'|'sakura'='harbor') {
+  const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE',sakura:'SAKURA PASS'}[theme]
+  const night=theme==='bridge', sunset=theme==='port', spring=theme==='sakura'
+  const kerb=spring?0xf1417f:blue, rail=spring?0xe94070:0x2873ef, cap=spring?0xff759f:0x498afe
   const ground=new Batch(), b=new Batch(), panels=new Batch()
   const {length,sample}=course
   const n=Math.ceil(length/3.3/2)*2
@@ -222,11 +230,11 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
       const ribbon=(d1:number,y1:number,d2:number,y2:number,col:number,light=1)=>
         b.quad(at(prev,d1*side,y1),at(prev,d2*side,y2),
           at(curr,d2*side,y2),at(curr,d1*side,y1),col,light)
-      ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:blue)
+      ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:kerb)
       ribbon(9.89,.075,10.4,.075,0x52667e)
       ribbon(10.4,.075,10.4,-5.5,0x7f97b3)
-      ribbon(10,0,10,.68,night?0x283472:i%2?0xe2eeff:0x2873ef)
-      ribbon(10,.68,10.4,.68,night?0x5484eb:i%2?white:0x498afe)
+      ribbon(10,0,10,.68,night?0x283472:i%2?0xe2eeff:rail)
+      ribbon(10,.68,10.4,.68,night?0x5484eb:i%2?white:cap)
       ribbon(10.4,.68,10.4,.075,0x617794)
       ribbon(10.13,.965,10.13,1.085,night?0x53dbff:0x526585)
       ribbon(10.13,1.085,10.28,1.085,night?0xc6fbff:0xc7e3ff)
@@ -284,17 +292,17 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
     const f=sample(s)
     for(const side of [-1,1]) {
       b.box(f,10.85*side,-2,0,1,8.55,1.25,navy)
-      b.box(f,10.85*side,2.25,-.65,.88,4.2,.065,blue)
+      b.box(f,10.85*side,2.25,-.65,.88,4.2,.065,kerb)
       b.box(f,10.85*side,1.56,-.65,.88,.38,.065,gold)
     }
     b.box(f,0,6.5,0,23,2.42,1.3,navy)
-    b.box(f,0,6.46,0,23.3,.15,1.5,0x16dcff)
+    b.box(f,0,6.46,0,23.3,.15,1.5,spring?0xff82b4:0x16dcff)
     panels.quad(at(f,-11.36,6.65,-.68),at(f,11.36,6.65,-.68),
       at(f,11.36,8.8,-.68),at(f,-11.36,8.8,-.68),white)
     const low=(2-gate)/3, high=(3-gate)/3
     panels.uv.push(0,low,1,low,1,high,0,high)
   }
-  const pavement=ground.draw(scene,asphalt())
+  const pavement=ground.draw(scene,asphalt(spring))
   // Keep the sun glint in world space as the car turns. On the bridge the
   // light comes from the rail and the small amber markers every five metres.
   if(sunset || night)pavement.material.onBeforeCompile=shader=>{
@@ -321,8 +329,9 @@ export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|
     for(const text of [title,'SECTOR  01','SECTOR  02']) {
       c.save()
       const fade=c.createLinearGradient(0,0,2048,0)
-      fade.addColorStop(0,'#194ced');fade.addColorStop(.45,'#10234b')
-      fade.addColorStop(.55,'#10234b');fade.addColorStop(1,'#194ced')
+      const accent=spring?'#d52467':'#194ced'
+      fade.addColorStop(0,accent);fade.addColorStop(.45,'#10234b')
+      fade.addColorStop(.55,'#10234b');fade.addColorStop(1,accent)
       c.fillStyle=fade;c.fillRect(0,0,2048,192)
       c.transform(1,0,-.21,1,20,0)
       for(const x of [0,2048-48*7]) for(let i=0;i<7;i++)for(let j=0;j<4;j++)if((i+j)%2===0) {

@@ -490,7 +490,7 @@ async function showroom(){
   const p=await open(true)
   const tap=s=>p.locator(s).tap()
   await tap('#chooseCar')
-  for(const car of [23,31,56,88,7,12]){
+  for(const car of [23,31,56,88,39,7,12]){
     const item='[data-car="'+car+'"]'
     await tap(item)
     assert.equal(await p.getAttribute(item,'aria-pressed'),'true')
@@ -505,7 +505,7 @@ async function showroom(){
   await tap('#carBadge')
   assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true')
   await tap('#showroom .show-back')
-  for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['bridge','星潮大桥']]){
+  for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['sakura','绯樱山道'],['bridge','星潮大桥']]){
     const pack=id==='bridge'
     await tap('#chooseTrack')
     await tap('[data-course="'+id+'"]')
@@ -537,7 +537,7 @@ async function showroom(){
   await p.reload()
   assert.ok((await p.textContent('#trackBadge')).includes('星潮大桥'))
   await p.close()
-  console.log('six-car selection, paint, course switching, trials, bridge grid and persistence verified')
+  console.log('seven-car selection, paint, course switching, trials, bridge grid and persistence verified')
 }
 try{
   if(process.argv.includes('--showroom'))await showroom()

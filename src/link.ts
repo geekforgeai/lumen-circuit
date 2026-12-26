@@ -1,0 +1,138 @@
+import type { DataConnection, Peer } from 'peerjs'
+import {object,randomKey} from './net-protocol.ts'
+
+export type Packet=Record<string,unknown>
+export type Link={send:(p:Packet)=>void,close:()=>void}
+type Events={
+  opened:()=>void, connected:(link:Link)=>void, closed:(link:Link)=>void
+  packet:(link:Link,p:Packet)=>void, fail:(message:string,collision?:boolean)=>void
+  status:(message:string)=>void
+}
+
+// Only start signalling on an explicit Create/Join. The local helper uses
+// the same RTC data channels but never contacts an Internet signalling server.
+export function openLink(code:string,host:boolean,events:Events){
+  const lan=location.protocol==='http:' && new URLSearchParams(location.search).get('lan')==='1'
+  const room='lumen09-'+code
+  const ends=new Set<DataConnection>()
+  let peer:Peer|undefined,disposed=false,registered=false,dialing=false
+  let reconnectAt=0,disconnectSince=0
+  const created=performance.now()
+  const timers=new Set<number>()
+  function later(fn:()=>void,ms:number){
+    const t=window.setTimeout(()=>{timers.delete(t);if(!disposed)fn()},ms)
+    timers.add(t)
+    return t
+  }
+  function attach(c:DataConnection){
+    if(disposed || ends.size>=8 || c.serialization!=='json'){c.close();return}
+    ends.add(c)
+    let opened=false,closed=false,received=performance.now(),period=received,packets=0
+    const close=()=>{
+      if(closed)return
+      closed=true
+      ends.delete(c)
+      if(!host)dialing=false
+      try{c.close()}catch{}
+      if(!disposed && opened)events.closed(link)
+      if(!host)reconnectAt=performance.now()+800
+    }
+    const link:Link={close,send(packet){
+      if(!c.open||closed||disposed)return
+      if(c.dataChannel?.bufferedAmount>512*1024){close();return}
+      try{c.send(packet)}catch{close()}
+    }}
+    const timeout=()=>{
+      if(closed||disposed)return
+      if(performance.now()-received>(opened?10500:15000))close()
+      else later(timeout,1000)
+    }
+    c.on('close',close)
+    c.on('error',close)
+    c.on('open',()=>{
+      if(closed||disposed){c.close();return}
+      opened=true
+      received=performance.now()
+      events.connected(link)
+    })
+    c.on('data',raw=>{
+      if(!opened||closed||disposed)return
+      const now=performance.now()
+      if(now-period>1000){period=now;packets=0}
+      if(++packets>140 || !object(raw) || typeof raw.t!=='string'){close();return}
+      try{if(JSON.stringify(raw).length>16384){close();return}}catch{close();return}
+      received=now
+      events.packet(link,raw)
+    })
+    later(timeout,1000)
+  }
+  function dial(){
+    if(!peer || disposed || host || dialing || !peer.open || ends.size)return
+    dialing=true
+    try{attach(peer.connect(room,{serialization:'json',reliable:true}))}
+    catch{dialing=false;reconnectAt=performance.now()+1200}
+  }
+  const pulse=window.setInterval(()=>{
+    if(disposed)return
+    const now=performance.now()
+    if(!registered && now-created>16000){
+      events.fail(lan?'未连接局域网服务，请从电脑分享的地址进入':'连接信令超时，请检查网络或尝试同一局域网')
+      return
+    }
+    if(!peer || peer.destroyed)return
+    if(peer.disconnected){
+      if(!disconnectSince)disconnectSince=now
+      if(now>reconnectAt){
+        reconnectAt=now+3000
+        try{peer.reconnect()}catch{}
+      }
+    }else if(!host && now>reconnectAt)dial()
+  },700)
+  async function start(){
+    try{
+      const {Peer}=await import('peerjs')
+      if(disposed)return
+      peer=new Peer(host?room:'lumen09-p-'+randomKey(),lan?{
+        host:location.hostname,port:Number(location.port)||80,secure:false,path:'/lumen/',config:{iceServers:[]}
+      }:{secure:true})
+      peer.on('open',()=>{
+        if(disposed)return
+        if(!registered)events.opened()
+        else if(disconnectSince)events.status('')
+        registered=true
+        disconnectSince=0
+        dial()
+      })
+      peer.on('connection',c=>{
+        if(!host || disposed)c.close()
+        else attach(c)
+      })
+      peer.on('call',c=>c.close())
+      peer.on('disconnected',()=>{
+        if(!disposed&&host&&registered)events.status('信令暂时中断，正在恢复新成员加入功能')
+      })
+      peer.on('error',error=>{
+        if(disposed)return
+        if(error.type==='unavailable-id'){
+          events.fail('该房间号已被使用，请重试',host&&!registered)
+        }else if(error.type==='peer-unavailable'){
+          dialing=false
+          if(!host && !ends.size)reconnectAt=performance.now()+1500
+          events.status('房间暂时不可达，正在重试')
+        }else if(error.type==='browser-incompatible'){
+          events.fail('该浏览器不支持 WebRTC，请使用新版浏览器')
+        }else if(peer?.destroyed||!registered){
+          events.fail(lan?'请从同一局域网的分享地址进入':'信令连接失败，请检查网络后重试')
+        }
+      })
+    }catch{if(!disposed)events.fail('浏览器无法建立联机通道，请检查 WebRTC 和网络设置')}
+  }
+  void start()
+  return ()=>{
+    disposed=true
+    clearInterval(pulse)
+    for(const t of timers)clearTimeout(t)
+    for(const c of ends)try{c.close()}catch{}
+    peer?.destroy()
+  }
+}

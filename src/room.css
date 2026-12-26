@@ -1,0 +1,257 @@
+/* The room uses the same artwork and perspective as the course selector. */
+#roomDialog{
+  --line:max(1px,.12rem) solid #5fdcf7bf;
+  --text:max(11px,1.38rem);
+  --small:max(10px,1.13rem);
+  --button:max(32px,4.6rem)
+}
+#roomDialog .show-art{object-fit:cover;object-position:60% 50%}
+#roomDialog::before{
+  content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(109deg,#011537 5%,#02183beb 21%,#06173940 50%,transparent 66%),
+    linear-gradient(0deg,#02132f 0%,#03183bd6 12%,transparent 31%,transparent 81%,#07163788)
+}
+#roomDialog[data-screen=room]::before{
+  background:linear-gradient(108deg,#021333e8 0%,#071a408c 35%,transparent 62%),
+    linear-gradient(0deg,#02132ffc 0%,#071941ed 15%,#081c4494 36%,transparent 54%,transparent 79%,#041434b5)
+}
+#roomDialog .show-safe{z-index:2}
+#roomDialog .show-head{left:3%;right:3%}
+#roomDialog .show-head h2{white-space:nowrap}
+.room-mode{
+  margin-left:auto;font-size:max(12px,1.5rem);font-weight:900;
+  background:var(--g);padding:.58em 1.3em;border-left:.42rem solid var(--y);
+  transform:skew(-14deg);border-radius:.25rem;box-shadow:0 .25rem .3rem #03173775
+}
+.room-entry{
+  position:absolute;left:6%;width:max(235px,32.5rem);top:21%;height:53%;
+  display:grid;grid-template-rows:.52fr 1fr .35fr 1.12fr 1fr 1fr;
+  font-size:var(--text);text-shadow:0 .1em .2em #071836
+}
+.room-entry label{
+  color:#fff;letter-spacing:.065em;align-self:start;line-height:1;
+  transform:skew(-12deg);font-size:max(12px,1.6rem)
+}
+#roomDialog input{
+  display:block;color:white;background:#031731e8;border:var(--line);
+  border-radius:.42rem;min-width:0;width:100%;height:100%;padding:0 .82em;
+  font:800 max(16px,1.95rem)/1 "Microsoft YaHei UI","PingFang SC",sans-serif;
+  touch-action:manipulation;user-select:text;-webkit-user-select:text;outline:none;
+  box-shadow:inset 0 .2rem .38rem #020e2673
+}
+#roomDialog input::placeholder{color:#9dbfda;font-weight:600;font-size:max(13px,1.52rem)}
+#roomDialog input:focus{border-color:var(--y);box-shadow:0 0 0 .13rem var(--y)}
+#roomDialog #roomHost{
+  grid-row:4;position:static;width:97%;height:100%;justify-self:center;
+  font-size:max(17px,2.6rem);transform:skew(-14deg)
+}
+.room-or{
+  grid-row:5;display:flex;align-items:center;gap:.85em;
+  color:#c7eaff;font-size:max(11px,1.34rem)
+}
+.room-or::before,.room-or::after{content:'';flex:1;height:1px;background:#98d7ff80}
+.room-join{grid-row:6;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.4rem}
+#roomDialog #roomCode{
+  text-align:center;padding:0;font:900 max(17px,2.34rem)/1 Arial,sans-serif;
+  letter-spacing:.12em;font-variant-numeric:tabular-nums
+}
+#roomCode::placeholder{letter-spacing:.035em}
+#roomJoin,#roomCar,#roomCancel,.room-prompt button{
+  transform:skew(-14deg);border:var(--rim);border-radius:.47rem;
+  background:linear-gradient(160deg,#174c81,#092950);box-shadow:0 .25rem .22rem #03122c6b;
+  font-size:max(13px,1.85rem);font-weight:950
+}
+#roomJoin{background:linear-gradient(150deg,#5afcff,#0bd7f6);color:#031d43;border-color:#8bfaff}
+.room-privacy{
+  position:absolute;left:6%;bottom:4%;width:88%;line-height:1.45;
+  color:#b8daf4;font-size:var(--small);font-weight:600;
+  text-shadow:0 1px 2px #031634
+}
+#roomMessage{
+  position:absolute;left:6%;top:78%;width:81%;line-height:1.36;font-size:var(--text);
+  color:#fff5af;text-shadow:0 1px .23rem #031536;pointer-events:none
+}
+#roomMessage:empty{display:none}
+#roomDialog[data-screen=busy]::before{background:#001638bc}
+.room-busy{
+  position:absolute;left:10%;width:80%;top:29%;height:43%;display:flex;
+  flex-direction:column;align-items:center;justify-content:space-between
+}
+.room-spinner{
+  width:5.2rem;aspect-ratio:1;border-radius:50%;border:.64rem solid #74ecff5c;
+  border-top-color:var(--c);border-right-color:#fff;animation:roomSpin .8s linear infinite
+}
+@keyframes roomSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.room-spinner{animation:none}}
+#roomDialog[data-screen=busy] #roomMessage{
+  text-align:center;top:50%;left:10%;width:80%;color:white;
+  font-size:max(14px,1.95rem);transform:translateY(-50%)
+}
+#roomCancel{height:var(--button);padding:0 1.8em}
+
+/* A six digit room code can be copied separately from the invite URL. */
+.room-share{margin-left:auto;display:flex;gap:1.2rem}
+.room-lan{
+  position:absolute;right:3%;top:15%;font-size:var(--small);color:#fff5af;
+  background:#031731d9;padding:.25em .75em;border-radius:.3rem
+}
+#roomDialog .room-share button{
+  display:flex;gap:.54em;justify-content:center;align-items:center;
+  width:auto;height:max(32px,4.15rem);font-size:var(--text);padding:0 1.1em;
+  transform:skew(-13deg);border:var(--line);white-space:nowrap
+}
+#roomDialog .room-share svg{
+  fill:none;stroke:currentColor;width:1.34em;transform:skew(13deg)
+}
+#roomCopy strong{
+  color:var(--y);letter-spacing:.065em;
+  font:1000 max(17px,2.36rem)/1 Arial,sans-serif
+}
+#roomDialog #roomInvite{
+  background:linear-gradient(140deg,#74faff,#14d7fb);color:#071933;border-color:#d6fffc
+}
+.room-roster{
+  list-style:none;position:absolute;left:4%;top:20%;height:60%;width:49%;
+  margin:0;padding:0;display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:1.08rem
+}
+.room-slot{
+  position:relative;isolation:isolate;display:flex;align-items:center;
+  padding:0 2rem 0 1.7rem;gap:1rem;font-size:var(--text)
+}
+.room-slot::before{
+  content:'';position:absolute;inset:0;transform:skew(-11deg);z-index:-1;
+  background:linear-gradient(107deg,#0e3b72 2%,#061d48f5 45%,#031535fa);
+  border:var(--line);border-radius:.6rem;box-shadow:0 .26rem .34rem #0314305c
+}
+.room-slot.mine::before{
+  border-color:var(--c);border-left:.48rem solid var(--y);
+  background:linear-gradient(105deg,#15cced75,#045793fa 33%,#0c224efc 95%)
+}
+.room-number{
+  width:6%;text-align:center;color:#88cefa;font:1000 2.34rem/1 Arial,sans-serif;
+  transform:skew(-13deg)
+}
+.room-slot.mine .room-number{color:var(--y)}
+.room-thumb{width:26%;height:94%;display:grid;place-items:center}
+.room-thumb canvas{position:absolute;width:24%;height:96%;object-fit:contain;pointer-events:none}
+.room-driver{flex:1;min-width:0}
+.room-driver div,.room-driver small{display:flex;gap:.48em;align-items:center}
+.room-driver bdi{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:max(13px,1.76rem);font-weight:950
+}
+.room-driver div span{
+  padding:.12em .4em;border-radius:.21em;color:#041b3d;
+  font-size:var(--small);background:var(--c);transform:skew(-10deg)
+}
+.room-driver small,.room-state small{
+  font-size:var(--small);color:#cae9ff;margin-top:.32em;line-height:1.1
+}
+.room-driver i{width:.82em;height:.82em;border-radius:50%;box-shadow:inset 0 .13em .14em #fff9}
+.room-state{display:grid;justify-items:end;color:#d3e5fa}
+.room-state b{transform:skew(-9deg)}
+.room-state .owner{color:var(--y)}
+.room-state .ready{color:#45ffca}
+.room-state .away,.room-state .slow{color:#ffac89}
+.room-empty,.room-slot.empty>:not(.room-number,.room-empty){display:none}
+.room-slot.empty::before{background:#021635a8;border:var(--line);border-style:dashed}
+.room-slot.empty .room-number{color:#6594bc}
+.room-slot.empty .room-empty{
+  display:flex;align-items:center;gap:.9em;color:#bddaf4;
+  margin-left:5%;font-weight:700;letter-spacing:.06em
+}
+.room-empty::before{
+  content:'';display:block;width:1.23em;height:1.23em;transform:skew(-8deg);
+  background:linear-gradient(#9acef4,#9acef4) center/100% 18% no-repeat,
+    linear-gradient(#9acef4,#9acef4) center/18% 100% no-repeat
+}
+
+/* Keep the middle and upper right open to the chosen circuit. */
+.room-course{
+  position:absolute;left:57%;width:40%;bottom:20%;display:grid;
+  gap:1.6rem;justify-items:center
+}
+.room-route{display:flex;align-items:center;justify-content:center;gap:2.7rem}
+.room-route h3{
+  margin:0;font-size:3.38rem;letter-spacing:.04em;line-height:1.25;
+  transform:skew(-14deg);font-weight:1000;-webkit-text-stroke:.02em;
+  text-align:center;text-shadow:0 .13em .18em #041933,.03em .04em #071b3f
+}
+.room-route .course-stars{
+  justify-content:center;gap:.44rem;transform:none;filter:drop-shadow(0 .13rem .2rem #021938)
+}
+.room-route .course-stars i{width:2.05rem;height:2.05rem}
+.room-route .course-stars .empty{background:#7691b6}
+.room-route button{
+  width:max(35px,4.5rem);height:max(34px,4.1rem);transform:skew(-14deg);
+  display:grid;place-items:center;background:var(--g);border:var(--rim);border-radius:.48rem
+}
+.room-route svg{width:auto;height:62%;transform:skew(14deg)}
+#roomNext svg{transform:skew(14deg) rotate(180deg)}
+.room-laps,.room-guest-laps{
+  display:flex;background:var(--g);border:var(--line);transform:skew(-14deg);
+  padding:.25rem;box-shadow:0 .2rem .4rem #0011276e;border-radius:.48rem
+}
+.room-laps button{
+  height:max(29px,3.1rem);width:max(42px,6.2rem);font-size:var(--text);
+  font-weight:900;border-radius:.22rem
+}
+.room-laps button[aria-pressed=true]{background:#65f4ff;color:#031837}
+.room-guest-laps{font-size:var(--text);padding:.45em 1.7em;letter-spacing:.07em}
+.room-actions{
+  position:absolute;bottom:4%;height:11%;left:4%;right:3.5%;
+  display:flex;justify-content:space-between;align-items:center
+}
+#roomCar{display:flex;align-items:center;justify-content:center;gap:.65em;height:81%;width:19%}
+#roomCar svg{transform:skew(14deg);width:1.34em}
+#roomDialog .room-actions .show-race{
+  position:static;height:100%;width:29%;font-size:max(16px,2.76rem)
+}
+#roomDialog #roomReady[aria-pressed=true]{
+  background:var(--g);border:var(--rim);color:white
+}
+#roomDialog :disabled{cursor:default;filter:grayscale(.65);opacity:.7}
+#roomDialog[data-screen=room] #roomMessage{
+  left:23%;width:43%;top:90.5%;transform:translateY(-50%);
+  color:#d9f7ff;text-align:center;text-wrap:pretty
+}
+.room-prompt{
+  position:absolute;inset:0;margin:auto;max-width:86%;width:max(300px,38rem);
+  color:white;background:linear-gradient(135deg,#0e3766,#051433);border:var(--rim);
+  border-radius:.85rem;padding:1.35em 1.6em;font-size:max(14px,1.8rem);text-align:center
+}
+.room-prompt::backdrop{background:#021331ba;backdrop-filter:blur(5px)}
+#roomDialog .room-prompt input{margin-top:1em;height:2.5em;font-size:max(16px,1.5rem)}
+.room-prompt div:last-child{display:flex;justify-content:center;gap:1em;margin-top:1.6em}
+.room-prompt button{padding:.8em 1.2em;white-space:nowrap}
+#roomDisband{border-color:#ffb8ac;background:#b13149}
+@media(max-height:440px){
+  #roomDialog .show-head{top:3%}
+  .room-entry{top:19%;height:56%}
+  #roomMessage{top:77%}
+  .room-privacy{bottom:3%}
+  .room-slot{padding:.2rem 1.6rem .2rem 1.2rem}
+  .room-driver small,.room-state small{margin-top:.2em}
+  .room-course{gap:1.1rem}
+  #roomCar{height:100%}
+}
+@media(max-width:630px){
+  #roomDialog .room-share button{padding:0 .7em}
+  .room-roster{width:51%;left:3%}
+  .room-slot{gap:.75rem}
+  .room-driver bdi{font-size:12px}
+  .room-driver div span{font-size:9px}
+  .room-thumb{width:22%}
+  .room-thumb canvas{width:22%}
+  .room-route{gap:2rem}
+  #roomCar{gap:.3em;font-size:12px}
+  #roomDialog[data-screen=room] #roomMessage{font-size:10px}
+}
+@media(max-width:500px){
+  #roomDialog #roomCopy svg,#roomDialog #roomInvite svg,#roomCar svg{display:none}
+  #roomDialog .room-share button{padding:0 .35em}
+  .room-route{gap:1.5rem}
+  .room-thumb,.room-number{display:none}
+  .room-entry{width:60%}
+  #roomDialog #roomCode{letter-spacing:.04em}
+}

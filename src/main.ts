@@ -1,6 +1,9 @@
 import garageURL from './assets/garage.png'
 import stageURL from './assets/showroom.webp'
-import { selection, type CourseId } from './catalog'
+import { selection, tracks, vehicles, type CourseId } from './catalog'
+import { createRooms } from './rooms'
+import { invite } from './net-protocol'
+import type { NetStanding } from './net-race'
 import { getCourse } from './courses'
 import { drawGarageCar, openGarage, openTracks } from './showroom'
 import { createWorld } from './world'
@@ -142,12 +145,14 @@ function settings(){
   clear()
   editBindings(()=>{clear();pads.resize();hud?.controls();if(mode==='pause')drawPaused()},touch)
 }
-function chooseCar(){
+function chooseCar(){openCar()}
+function openCar(picked?:()=>void){
   openGarage(chosen.car.id,chosen.paint,(car,paint)=>{
     chosen=selection({course:chosen.course.id,car,paint})
     selectHandling(profile)
     updateLobby()
     save()
+    picked?.()
   },settings)
 }
 function chooseTrack(){
@@ -242,10 +247,38 @@ function selectRace(){
   for(const b of options)b.onclick=()=>select(b.dataset.level as Difficulty)
   select(selected)
 }
+const rooms=createRooms({
+  home:garage,
+  selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,profile}),
+  garage:openCar,
+  async load(course){
+    mode='loading';clear();hide();audio.unlock();audio.silence()
+    el('loadingCourse').textContent=tracks.find(t=>t.id===course)!.name
+    el('wait').hidden=false
+    race=recording=roadTest=undefined
+    await new Promise(r=>requestAnimationFrame(r))
+    const result=await prepareWorld(course,true)
+    for(const p of rooms.roster){
+      const color=p.paint??vehicles.find(v=>v.id===p.car)!.color
+      teamColors[p.id+1]='#'+color.toString(16).padStart(6,'0')
+    }
+    hud=createHud(result.track,result.drive,tracks.find(t=>t.id===course))
+    return result
+  },
+  begin(){
+    lowTime=frames=0
+    el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
+    beginCountdown(3)
+    el('pauseRace').title='联机菜单 Esc'
+    el('pauseRace').setAttribute('aria-label','联机菜单 Esc')
+  },
+  finish:friendsResult
+})
 function garage(){
   if(import.meta.env.DEV){roadTest?.close();roadTest=undefined}
   mode='garage';clear();hide()
   canvas.hidden=true;el('race').hidden=true;el('garage').hidden=false;el('wait').hidden=true
+  el('loadingCourse').textContent=chosen.course.name
   countText.textContent='';audio.silence()
 }
 function beginCountdown(seconds:number){
@@ -257,6 +290,21 @@ function beginCountdown(seconds:number){
 function syncRace(active:boolean){
   const d=world!.drive, pack=race?.standings()
   const contenders:Traffic[]=[]
+  const live=rooms.race
+  if(live){
+    const order=live.standings(),me=order.find(p=>p.id===rooms.id)!
+    order.forEach((p,i)=>{
+      if(p!==me && !p.finish && !p.dnf && rooms.roster.find(m=>m.id===p.id)?.online){
+        contenders.push({id:p.id+1,name:p.name,car:p.car,paint:p.paint,state:p.state,place:i+1})
+      }
+    })
+    const wait=Number.isFinite(live.left)?'　剩余 '+Math.ceil(live.left)+' 秒':''
+    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 等待好友'+wait:wait?'首车已冲线'+wait:''
+    world!.traffic(contenders)
+    hud!.display(active&&!me.finish&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey},contenders,undefined,undefined,null,
+      {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
+    return
+  }
   let delta:number|null=null
   if(pack){
     pack.forEach((r,i)=>{if(r.id && !r.finish)contenders.push({id:r.id,name:r.name,state:r.d,place:i+1})})
@@ -268,24 +316,29 @@ function syncRace(active:boolean){
   world!.traffic(contenders)
   hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey},contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
 }
+let onlineWorld=false
+async function prepareWorld(course:CourseId,online=false){
+  canvas.hidden=false
+  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint){
+    world?.dispose()
+    world=undefined
+    world=await createWorld(canvas,course,chosen.car.id,chosen.paint)
+    world.setScale(scale)
+    onlineWorld=online
+    if(!online)hud=createHud(world.track,world.drive,chosen.course)
+  }else world.resize()
+  world.traffic([])
+  world.drive.profile=profile
+  world.reset()
+  return world
+}
 async function start(){
   if(mode==='loading')return
   mode='loading';clear();hide();audio.unlock();audio.silence()
   el('wait').hidden=false
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
-    canvas.hidden=false
-    if(!world || world.course!==chosen.course.id || world.model!==chosen.car.id || world.paint!==chosen.paint){
-      world?.dispose()
-      world=undefined
-      world=await createWorld(canvas,chosen.course.id,chosen.car.id,chosen.paint)
-      world.setScale(scale)
-      hud=createHud(world.track,world.drive,chosen.course)
-    }else world.resize()
-    world.traffic([])
-    world.drive.profile=profile
-    world.reset()
-    const {track,drive}=world
+    const {track,drive}=await prepareWorld(chosen.course.id)
     race=sprint?createRace(track,drive,selected,Math.floor(Math.random()*1000)):undefined
     roadTest=undefined
     if(import.meta.env.DEV && !sprint && !chosen.scope && profile==='sport'){
@@ -314,8 +367,21 @@ function resume(){
   audio.unlock()
   beginCountdown(prePause==='count'?3:2)
 }
-function pause(){
+function pause(manual=false){
   if(mode!=='count'&&mode!=='drive')return
+  if(rooms.race){
+    clear()
+    if(!manual || !overlay.hidden)return
+    audio.silence()
+    const me=rooms.race.standings().find(p=>p.id===rooms.id)!
+    const choices:Choice[]=[['继续比赛',hide]]
+    if(!me.dnf&&!me.finish)choices.push(['退出比赛',()=>{rooms.retire();hide()}])
+    choices.push([rooms.id?'离开房间':'解散房间',()=>panel('确认离开？',
+      rooms.id?'离开后本场将记为退赛。':'解散后所有好友都会退出本场比赛。',
+      [['继续比赛',hide],['确认离开',rooms.leave]],hide)])
+    panel('联机菜单','好友赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
+    return
+  }
   prePause=mode; mode='pause';clear();audio.silence()
   countText.textContent=''
   drawPaused()
@@ -334,6 +400,23 @@ function drawPaused(){
     '<p>'+(race?'复位保留计时和已通过的检查点。':ghost?'最佳幽灵　'+clock(ghost.time)+'　·　幽灵不会碰撞':'跑完首个计时圈后，即可挑战自己的幽灵车。')+'</p>',
     choices,resume)
   el('panel').className='pausing'
+}
+function friendsResult(result:NetStanding[]){
+  mode='finish';clear();audio.silence();audio.cue('finish')
+  countText.textContent=''
+  const me=result.find(p=>p.id===rooms.id)!
+  const lines=result.map((r,i)=>{
+    const best=r.times.length?clock(Math.min(...r.times)):'—'
+    const car=vehicles.find(v=>v.id===r.car)!
+    return '<div class="scoreLine'+(r===me?' player':'')+'"><b>'+(r.finish?i+1:'—')+
+      '</b><span class="driverName"></span><span>'+car.name+'</span><span>'+(r.finish?clock(r.finish):'未完赛')+'</span><span>'+best+'</span></div>'
+  }).join('')
+  panel(me.finish?'好友赛 · 第 '+(result.indexOf(me)+1)+' 名':'好友赛结算',
+    '<div class="podium"><b>'+tracks.find(t=>t.id===world!.course)!.name+'　/　'+rooms.laps+' 圈</b><i>'+result.length+' 人竞速</i></div>'+
+    '<div class="scoreLine titles"><span>#</span><span>车手</span><span>赛车</span><span>总用时</span><span>最佳圈</span></div>'+lines,
+    [['返回房间',rooms.back]],rooms.back)
+  el('panel').className='results friend-results'
+  el('content').querySelectorAll('.driverName').forEach((s,i)=>{s.textContent=result[i].name})
 }
 function raceResult(){
   const ranks=race!.settle()
@@ -396,7 +479,8 @@ function finish(){
 function respawn(){
   if(mode==='drive'){
     taps.clear();queuedSprays=0
-    world!.reset(race?.respawn??(()=>world!.drive.respawn()))
+    if(rooms.race)rooms.race.respawn()
+    else world!.reset(race?.respawn??(()=>world!.drive.respawn()))
     audio.cue('click')
   }
 }
@@ -434,7 +518,7 @@ window.addEventListener('keydown',e=>{
       keys.add('Shift')
     }
     if(e.repeat||keys.has(code))return
-    if(action==='pause'){pause();return}
+  if(action==='pause'){pause(true);return}
     if(action==='reset'){respawn();return}
     if(action==='throttle'){
       // Count physical presses, not a change in the combined throttle state.
@@ -463,8 +547,9 @@ el('start').onclick=trial
 el('chooseCar').onclick=el('carBadge').onclick=chooseCar
 el('chooseTrack').onclick=el('trackBadge').onclick=chooseTrack
 el('sprint').onclick=selectRace
+el('friends').onclick=rooms.open
 el('bindings').onclick=settings
-el('pauseRace').onclick=pause
+el('pauseRace').onclick=()=>pause(true)
 el('resetCar').onclick=respawn
 el('audio').onclick=()=>{audio.unlock();setAudio(!muted);save()}
 el('fullscreen').hidden=!document.fullscreenEnabled
@@ -491,8 +576,10 @@ function frame(now:number){
   const dt=Math.max(0,(now-last)/1000)
   last=now
   const {drive:d}=world
+  const live=rooms.race
   if(mode==='count'){
-    count-=Math.min(dt,.2)
+    if(live)count=Math.min(3,-rooms.elapsed/1000)
+    else count-=Math.min(dt,.2)
     if(Math.ceil(count)!==seenCount){
       seenCount=Math.ceil(count)
       countText.textContent=count<=0?'GO!':String(seenCount)
@@ -514,9 +601,10 @@ function frame(now:number){
       autoSpray:autoSpray()
     }
     const {nitro,miniCount,glow,hit,contact,cutFlash}=d
-    remaining+=Math.min(.25,dt)
-    while(remaining>=1/60){
-      remaining-=1/60
+    const readInput=()=>{
+      if(live && (!overlay.hidden || document.hidden || portrait.matches)){
+        return {throttle:false,steer:0,brake:false,drift:false,nitro:false}
+      }
       const current={
         ...input,
         steer:profile==='sport'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
@@ -526,6 +614,13 @@ function frame(now:number){
       }
       taps.clear()
       if(queuedSprays)queuedSprays--
+      return current
+    }
+    if(live)live.tick(rooms.elapsed,readInput)
+    else remaining+=Math.min(.25,dt)
+    while(!live && remaining>=1/60){
+      remaining-=1/60
+      const current=readInput()
       if(race)race.step(current)
       else {
         d.step(roadTest?.input(d,current)??current)
@@ -539,7 +634,7 @@ function frame(now:number){
     if(d.cutFlash>cutFlash)audio.cue('cut')
     if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
     else if(d.nitro>nitro)audio.cue('boost')
-    audio.update(d.speed,d.drift,d.boost)
+    if(overlay.hidden)audio.update(d.speed,d.drift,d.boost)
   }
   lowTime+=dt;frames++
   if(lowTime>1.8){
@@ -550,6 +645,7 @@ function frame(now:number){
   }
   syncRace(mode==='drive')
   world.render(Math.min(dt,.12))
-  if(d.lap>(race?3:1))finish()
+  if(!live && d.lap>(race?3:1))finish()
 }
 requestAnimationFrame(frame)
+if(invite(location.hash))rooms.open()

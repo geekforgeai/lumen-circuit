@@ -1,30 +1,35 @@
 {
   "name": "lumen-circuit",
   "private": true,
-  "version": "0.8.0",
-  "description": "逐光环线，支持键盘和触控、六款赛车与四条赛道的 WebGL 竞速游戏",
+  "version": "0.9.0",
+  "description": "逐光环线，支持键盘、触控和好友联机的 WebGL 竞速游戏，包含七款赛车和五条赛道",
   "license": "MIT",
   "repository": "github:geekforgeai/lumen-circuit",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit",
     "build": "node build.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts tests/signal.test.mjs",
+    "test:friends": "node tests/friends.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:bundle": "node tests/bundle.mjs && node phone.mjs --check",
     "verify": "npm run check && npm test && npm run build && npm run test:bundle"
   },
   "dependencies": {
-    "three": "0.180.0"
+    "peerjs": "1.5.5",
+    "three": "0.180.0",
+    "ws": "8.23.4"
   },
   "devDependencies": {
-    "@types/three": "0.180.0",
     "@types/node": "^24.0.0",
-    "vite": "^7.3.1",
+    "@types/three": "0.180.0",
     "esbuild": "^0.27.3",
     "playwright-core": "^1.56.1",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1"
   }
 }

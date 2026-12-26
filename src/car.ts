@@ -14,7 +14,7 @@ const sides = [-1, 1]
 
 /** Build painted panels, trim and hardware into one indexed mesh per finish. */
 export class Parts {
-  constructor(private compact=false){}
+  constructor(readonly compact=false){}
   private positions: number[] = []
   private normals: number[] = []
   private colors: number[] = []
@@ -273,24 +273,31 @@ function rims(compact:boolean,id:number) {
   const wheel = new Parts(compact)
   const dark=id===12||id===56||id===88
   const finish=dark?0x4a526b:ivory
-  const spokes=id===23?10:id===31?9:id===12?6:5
+  const spokes=id===23?10:id===31?9:id===12?6:id===39?7:5
   wheel.cyl(0x0e1320,[0,0,0],.366,.244,true)
   wheel.ring(0x1b1f2b,[.102,0,0],.320,.051,true)
-  wheel.cyl(dark?0x121724:0x4e596c,[.125,0,0],.266,.018,true)
+  wheel.cyl(dark||id===39?0x121724:0x4e596c,[.125,0,0],.266,.018,true)
   wheel.ring(0x384054,[.126,0,0],.245,.022,true)
   wheel.ring(id===88?0x12ecff:finish,[.142,0,0],.268,id===88?.02:.013,true)
-  wheel.ring(id===88?0xa5ffff:alloy,[.153,0,0],.281,.005,true)
+  wheel.ring(id===88?0xa5ffff:id===39?0xff5787:alloy,[.153,0,0],.281,.005,true)
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
     const rake=id===31?.47:id===56?.22:0
     const size=id===31?.053:id===23||id===56?.04:.077
-    wheel.box(finish,[.153,.151*cos(a),.151*sin(a)],[.032,id===7?.219:.226,size],.013,[a+rake,0,0])
+    if(id===39){
+      for(const s of sides){
+        const b=a+.161*s
+        wheel.box(finish,[.153,.155*cos(b),.155*sin(b)],[.032,.226,.03],0,[a+.259*s,0,0])
+      }
+    }else{
+      wheel.box(finish,[.153,.151*cos(a),.151*sin(a)],[.032,id===7?.219:.226,size],.013,[a+rake,0,0])
+    }
     if(id===56)wheel.box(alloy,[.15,.15*cos(a+.29),.15*sin(a+.29)],[.025,.22,.019],.007,[a+.11,0,0])
-    if(i<5) wheel.cyl(ink,[.18,.054*cos(i*PI*.4),.054*sin(i*PI*.4)],.008,.008,true)
+    if(i<5&&(!compact||id!==39))wheel.cyl(ink,[.18,.054*cos(i*PI*.4),.054*sin(i*PI*.4)],.008,.008,true)
   }
   wheel.cyl(finish,[.156,0,0],.078,.042,true)
   wheel.cyl(ink,[.177,0,0],.036,.022,true)
-  wheel.cyl(amber,[.189,0,0],.022,.004,true)
+  wheel.cyl(id===39?0xff5b91:amber,[.189,0,0],.022,.004,true)
   return wheel.bake()
 }
 
@@ -398,7 +405,7 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   })
   const bare=finish(.51,.16)
   chassis.add(
-    new THREE.Mesh(paint.bake(palette),finish(.26,.08)),
+    new THREE.Mesh(paint.bake(palette),model.id===39?finish(.206,.156):finish(.26,.08)),
     new THREE.Mesh(blackwork.bake(),bare),
     new THREE.Mesh(windows.bake(),finish(.155,.38)),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),

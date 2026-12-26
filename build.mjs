@@ -8,11 +8,12 @@ const result = await build({
 })
 const html = await readFile('index.html','utf8')
 let inline = html
-for(const name of ['style','bindings','touch-editor','showroom']){
+for(const name of ['style','bindings','touch-editor','showroom','room']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }
-const license = (await Promise.all(['LICENSE','ASSETS.md','node_modules/three/LICENSE']
+const vendors=['three','peerjs','peerjs-js-binarypack','eventemitter3','@msgpack/msgpack','sdp','webrtc-adapter']
+const license = (await Promise.all(['LICENSE','ASSETS.md',...vendors.map(n=>'node_modules/'+n+'/LICENSE'+(n==='webrtc-adapter'?'.md':''))]
   .map(path=>readFile(path,'utf8')))).join('\n').replaceAll('\r\n','\n')
 const built = inline
   .replace('<script type="module" src="./src/main.ts"></script>',()=>'<!-- '+license+' -->\n<script>'+result.outputFiles[0].text.replaceAll(/<\/script/gi,'<\\/script')+'</script>')

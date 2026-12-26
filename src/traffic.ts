@@ -13,7 +13,7 @@ const paint=[
 ] as const
 export const teamColors=paint.map(c=>'#'+c[0].toString(16).padStart(6,'0'))
 export type Pose={s:number,offset:number,heading:number,speed:number,steer:number,drift:number,boost:number}
-export type Traffic={id:number,name:string,state:Pose,place?:number}
+export type Traffic={id:number,name:string,state:Pose,place?:number,car?:number,paint?:number}
 
 // id 0 is used for the translucent non-contact rival in time trial mode only.
 export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:number,paintColor?:number) {
@@ -34,14 +34,15 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
     for(const model of fleet.values())model.root.visible=false
     for(const label of labels)label.hidden=true
     boxes.length=0
-    for(const {id,name,state:q,place} of others) {
+    for(const {id,name,state:q,place,car:remote,paint:colour} of others) {
       const dist=T.MathUtils.euclideanModulo(q.s-player.s+track.length/2,track.length)-track.length/2
       if(dist < -6 || dist > 250) continue
-      // Keep a car behind us out of the chase camera. Hide a ghost on overlap.
+      // Hide overlapping cars in non-contact events, including friend races.
       const reach=Math.hypot(dist,q.offset-player.offset)
-      if((dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && (dist< -1||reach<1.8)))continue
+      if((dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && dist< -1) ||
+         ((!id||remote!==undefined)&&reach<1.8))continue
       if(!fleet.has(id)){
-        const vehicle=createRaceCar(gridCar(model,id).id,id?undefined:paintColor,true,!id)
+        const vehicle=createRaceCar(remote??gridCar(model,id).id,remote?colour:id?undefined:paintColor,true,!id)
         fleet.set(id,vehicle);scene.add(vehicle.root)
       }
       const car=fleet.get(id)!
@@ -61,6 +62,7 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
       if(boxes.some(b=>Math.abs(b.x-u)<6.5&&Math.abs(b.z-v)<4.5))continue
       boxes.push({x:u,z:v})
       const label=labels[id]
+      if(label.style.getPropertyValue('--car')!==teamColors[id])label.style.setProperty('--car',teamColors[id])
       const caption=place?place+'  '+name:name
       if(label.textContent!==caption)label.textContent=caption
       label.style.left=u+'%';label.style.top=v+'%'

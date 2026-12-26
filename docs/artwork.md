@@ -4,6 +4,8 @@
 
 ## 海岸巡回赛
 
+新增的[绯樱山道选图背景](../src/assets/sakura.webp)以本项目风机岬实机截图为参考，重绘为春日山岭、粉白路肩和朱红鸟居。比赛中使用独立的山路几何与实时渲染。
+
 根据第三阶段审核的概念图制作了去除界面与车辆的[海港展台](../src/assets/showroom.webp)及四张选图背景，分别为[白帆港](../src/assets/harbor.webp)、[风机岬](../src/assets/cape.webp)、[落日货港](../src/assets/port.webp)、[星潮大桥](../src/assets/bridge.webp)。WebP 图片随离线文件分发。车库的旋转车模和车型缩略图由 Three.js 渲染。赛道轮廓取自实际路线数据，比赛中的道路、建筑及赛车均为实时 3D 场景。
 
 ## [车库背景](../src/assets/garage.png)

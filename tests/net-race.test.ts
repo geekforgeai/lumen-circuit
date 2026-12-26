@@ -1,0 +1,244 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createNetRace,type NetPlayer} from '../src/net-race.ts'
+import {createDrive,type DriveInput} from '../src/drive.ts'
+import {getCourse} from '../src/courses.ts'
+import {createLapDriver} from './lapDriver.ts'
+
+const course=getCourse('harbor')
+const lineup:NetPlayer[]=[
+  {id:0,name:'房主',profile:'sport',car:7},
+  {id:3,name:'朋友',profile:'sport',car:23,paint:0x42feff},
+]
+const idle=()=>({throttle:false,steer:0,drift:false,brake:false,nitro:false})
+const gas=()=>({...idle(),throttle:true})
+const ms=(frame:number)=>frame*1000/60
+const wire=(value:unknown):unknown=>JSON.parse(JSON.stringify(value))
+function bind(players=lineup,laps=1,track=course){
+  return players.map(p=>{
+    const d=createDrive(track,p.profile,p.car)
+    return {id:p.id,d,r:createNetRace(track,players,p.id,laps,d)}
+  })
+}
+
+test('input-only race keeps the same 60Hz steering, drift, double spray and reset timing',()=>{
+  const [host,peer]=bind()
+  const direct=createDrive(course,'sport',23)
+  direct.grid(0,peer.d.offset)
+  const driver=createLapDriver(course)
+  let previous:unknown
+  for(let i=1;i<=1800;i++){
+    const input=driver(direct)
+    if(i===1524){peer.r.respawn();direct.respawn()}
+    direct.step(input)
+    peer.r.tick(ms(i),()=>input)
+    if(i%3===0){
+      const packet=wire(peer.r.inputs())
+      // Deliver a duplicate and one late update, occasionally miss a packet.
+      if(i%21!==0){
+        assert.ok(host.r.receive(3,packet))
+        host.r.receive(3,packet)
+      }
+      if(previous)host.r.receive(3,previous)
+      previous=packet
+    }
+    host.r.tick(ms(i),idle)
+    if(i%3===0)assert.ok(peer.r.apply(wire(host.r.snapshot())))
+    assert.equal(peer.d.s,direct.s,'diverged at tick '+i)
+    assert.equal(peer.d.heading,direct.heading)
+    assert.equal(peer.d.miniCount,direct.miniCount)
+  }
+  assert.ok(peer.d.miniCount>0)
+  assert.equal(host.r.standings().find(r=>r.id===3)!.distance,direct.raceDistance)
+  assert.equal(peer.r.standings().find(r=>r.id===3)!.paint,0x42feff)
+})
+
+test('only the host can advance official distance; late or forged packets cannot rewrite a turn',()=>{
+  const [host,peer]=bind()
+  let reads=0
+  host.r.tick(-3000,()=>{reads++;return gas()})
+  peer.r.tick(100,gas)
+  const commands=peer.r.inputs()
+  assert.equal(reads,0)
+  for(const bad of [null,{},[],'',host.r.snapshot(),{s:8000,finish:1},{frame:1,words:[-1]},
+    {frame:1,words:[4096]},{frame:1,words:[3]},{frame:2,words:[1.2]},
+    {frame:99,words:[4]}, {frame:0,words:[4]}, {frame:1,words:Array(70).fill(4)}]){
+    assert.equal(host.r.receive(3,bad),false)
+  }
+  assert.equal(host.r.receive(0,commands),false)
+  assert.equal(host.r.receive(1,commands),false)
+  assert.equal(peer.r.receive(0,commands),false)
+  assert.equal(host.r.apply(host.r.snapshot()),false)
+  assert.ok(host.r.receive(3,commands))
+  host.r.receive(3,{frame:6,words:Array(6).fill(0)})
+  host.r.tick(0,idle)
+  assert.equal(host.r.standings()[1].distance,0)
+  host.r.tick(100,idle)
+  assert.equal(host.r.standings()[0].distance,peer.d.raceDistance)
+  assert.equal(host.r.receive(3,commands),false)
+  assert.equal(host.r.standings()[0].finish,0)
+  const packet=host.r.snapshot()
+  assert.ok(peer.r.apply(wire(packet)))
+  assert.equal(peer.r.apply(packet),false)
+  const bad=host.r.snapshot()
+  bad.rows[1].saved!.values[1]=Infinity
+  assert.equal(peer.r.apply(bad),false)
+  assert.equal(peer.r.apply(wire(bad)),false)
+  assert.equal(peer.r.apply({}),false)
+  assert.equal(peer.r.apply({serial:20,frame:10,rows:[null,{}]}),false)
+})
+
+test('lifting every key together leaves both manual sprays for the next throttle presses',()=>{
+  const [host,peer]=bind()
+  const release={...idle(),spray:false,autoSpray:false}
+  const step=(i:number,input:DriveInput)=>{
+    peer.r.tick(ms(i),()=>input)
+    host.r.receive(3,wire(peer.r.inputs()))
+    host.r.tick(ms(i),idle)
+  }
+  for(let i=1;i<=180;i++)step(i,{...release,throttle:true})
+  for(let i=181;i<=215;i++)step(i,{...release,steer:-1,drift:true})
+  step(216,release)
+  assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  assert.equal(peer.d.miniCount,0)
+  assert.equal(peer.d.shots,2)
+  for(let i=217;i<=229;i++)step(i,{...release,throttle:true,sprayTap:i===217||i===229})
+  assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  assert.equal(peer.d.miniCount,2)
+  assert.equal(peer.d.shots,0)
+})
+
+test('suspended clients cannot fast-forward with one input and can rejoin from a fresh checkpoint',()=>{
+  const [host,peer]=bind()
+  let reads=0
+  peer.r.tick(6500,()=>{reads++;return gas()})
+  assert.equal(reads,15)
+  assert.ok(peer.d.raceDistance<1)
+  host.r.tick(6500,gas)
+  assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+  host.r.tick(6500,idle)
+  assert.equal(host.r.standings().find(r=>r.id===3)!.distance,peer.d.raceDistance)
+  // With no fresh controls, the referee advances neutral ticks, not gas.
+  host.r.tick(9000,idle)
+  const fresh=bind()[1]
+  const auth=host.r.standings().find(r=>r.id===3)!
+  assert.ok(fresh.r.apply(wire(host.r.snapshot())))
+  assert.equal(fresh.d.raceDistance,auth.distance)
+  assert.ok(fresh.d.raceDistance<8)
+  const before=fresh.d.raceDistance
+  fresh.r.tick(9050,gas)
+  host.r.receive(3,wire(fresh.r.inputs()))
+  host.r.tick(9050,idle)
+  assert.ok(host.r.standings().find(r=>r.id===3)!.distance>before)
+})
+
+test('interpolated opponents continue moving between 20Hz snapshots without steering the local car',()=>{
+  const [host,peer]=bind()
+  for(let i=3;i<=90;i+=3){
+    host.r.tick(ms(i),gas)
+    peer.r.tick(ms(i),idle)
+    assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  }
+  const x=()=>peer.r.standings().find(r=>r.id===0)!.state.s
+  const before=x()
+  peer.r.tick(ms(91),idle)
+  const after=x()
+  assert.ok(after>before && after<host.d.s)
+  peer.r.tick(ms(104),idle)
+  const extrapolated=x()
+  assert.ok(extrapolated>host.d.s && extrapolated-host.d.s<=host.d.speed*.125+.01)
+  peer.r.tick(ms(150),idle)
+  assert.equal(x(),extrapolated)
+  assert.equal(peer.d.s,0)
+})
+
+test('predicts through 200ms round trip, reconciles expired inputs, and resumes after lost packets',()=>{
+  const [host,peer]=bind()
+  const toHost=new Map<number,unknown>(),toPeer=new Map<number,unknown>()
+  const direct=createDrive(course,'sport',23)
+  direct.grid(0,peer.d.offset)
+  const driver=createLapDriver(course)
+  for(let i=1;i<=660;i++){
+    const input=driver(direct)
+    direct.step(input)
+    if(toPeer.has(i))assert.ok(peer.r.apply(toPeer.get(i)))
+    if(toHost.has(i))host.r.receive(3,toHost.get(i))
+    peer.r.tick(ms(i),()=>input)
+    host.r.tick(ms(i),idle)
+    if(i%3===0){
+      if(i<380 || i>430)toHost.set(i+6,wire(peer.r.inputs()))
+      toPeer.set(i+6,wire(host.r.snapshot()))
+    }
+    if(i<380){
+      assert.equal(peer.d.s,direct.s)
+      assert.equal(peer.d.heading,direct.heading)
+    }
+  }
+  assert.notEqual(peer.d.raceDistance,direct.raceDistance)
+  assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+  host.r.tick(ms(660),idle)
+  const remote=host.r.standings().find(row=>row.id===3)!
+  assert.equal(peer.d.raceDistance,remote.distance)
+  assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  assert.equal(peer.d.raceDistance,remote.distance)
+})
+
+test('four actual input streams can finish two laps and agree on times and places',()=>{
+  const track=getCourse('bridge')
+  const people:NetPlayer[]=[0,3,1,2].map((id,i)=>({
+    id,name:'driver'+i,profile:'assist',car:[7,12,23,56][i]
+  }))
+  const cars=bind(people,2,track)
+  const [host,...guests]=cars
+  const run=(d:typeof host.d):DriveInput=>{
+    const corner=track.segments.find(seg=>seg.k && d.s>=seg.s-5 && d.s<seg.s+seg.distance-10)
+    return {...gas(),steer:Math.sign(corner?.k??0),drift:!!corner,nitro:!!d.mini&&!d.nitro}
+  }
+  const offsets=cars.map(c=>c.d.offset)
+  assert.equal(new Set(offsets).size,4)
+  for(let i=3;i<=220*60 && !host.r.done;i+=3){
+    for(const {r,d,id} of guests){
+      r.tick(ms(i),()=>run(d))
+      host.r.receive(id,wire(r.inputs()))
+    }
+    host.r.tick(ms(i),()=>run(host.d))
+    const packet=wire(host.r.snapshot())
+    for(const {r} of guests)assert.ok(r.apply(packet),'failed to apply frame '+i)
+  }
+  const result=(r:typeof host.r)=>r.standings().map(({id,times,finish,dnf})=>({id,times,finish,dnf}))
+  const order=result(host.r)
+  assert.ok(host.r.done)
+  assert.ok(order.every(r=>!r.dnf && r.finish>0 && r.times.length===2))
+  for(const {r} of guests){
+    assert.ok(r.done)
+    assert.deepEqual(result(r),order)
+  }
+})
+
+test('the referee can retire, keep serving, and finalize first-finisher or hard timeouts',()=>{
+  const [host,peer]=bind()
+  host.r.retire(0)
+  peer.r.retire(3)
+  host.r.tick(ms(3),()=>assert.fail('retired host received input'))
+  assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  assert.ok(peer.r.standings().find(r=>r.id===0)!.dnf)
+  assert.ok(!host.r.done)
+  host.r.tick(610000,idle)
+  assert.ok(host.r.done)
+  assert.ok(peer.r.apply(wire(host.r.snapshot())))
+  assert.ok(peer.r.done)
+  assert.ok(peer.r.standings().every(r=>r.dnf&&!r.finish))
+  peer.r.tick(620000,()=>assert.fail('retired guest received input'))
+
+  const [leader]=bind()
+  const driver=createLapDriver(course)
+  for(let i=1;i<=7000 && !Number.isFinite(leader.r.left);i++){
+    leader.r.tick(ms(i),()=>driver(leader.d))
+  }
+  assert.ok(leader.r.left>29 && leader.r.left<=30)
+  const {finish}=leader.r.standings()[0]
+  leader.r.tick((finish+31)*1000,idle)
+  assert.ok(leader.r.done)
+  assert.equal(leader.r.standings()[0].finish,finish)
+  assert.ok(leader.r.standings()[1].dnf)
+})

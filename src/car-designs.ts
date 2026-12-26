@@ -1,5 +1,6 @@
 import type {Parts} from './car'
 import {vehicles} from './catalog'
+import {sakuraCabin,sakuraLights,sakuraLivery,sakuraWing} from './car-sakura'
 
 type XYZ=[number,number,number]
 type Profile=[number,number,number,number,number]
@@ -37,6 +38,9 @@ const designs:Form[]=[
   {id:31,nose:-1.884,frontAxle:-1.089,tailHeight:.699,
     width:[.819,.982,.902,.99,.831],crown:[.663,.817,.89,.911,.826],
     shoulder:[.782,.941,.904,.988,.827],canopy:[-1.069,-.227,.477,1.31],roof:1.395,radius:.763},
+  {id:39,nose:-2.235,frontAxle:-1.295,tailHeight:.785,
+    width:[.927,1.006,.93,1.027,.944],crown:[.772,.903,.959,1.008,.968],
+    shoulder:[.798,.963,.944,1.018,.961],canopy:[-.834,-.173,.749,1.432],roof:1.447,radius:.838},
   {id:56,nose:-2.24,frontAxle:-1.41,tailHeight:.65,
     width:[.944,1.022,.895,1.034,.958],crown:[.46,.601,.827,.822,.762],
     shoulder:[.673,.898,.838,.982,.856],canopy:[-1.39,-.309,.302,1.443],roof:1.239,radius:.746},
@@ -66,7 +70,7 @@ export function shapeCar(id:number):Model {
 
 function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number,factory:boolean){
   const {nose,frontAxle,id}=d
-  const proto=id===88,wedge=id===56,hatch=id===23,targa=id===31,gt=id===12
+  const proto=id===88,wedge=id===56,hatch=id===23,targa=id===31,gt=id===12,sakura=id===39
   const stations=[nose,frontAxle,0,axle,rear]
   const section=(z:number,v:Profile)=>{
     const i=z<frontAxle?0:z<0?1:z<axle?2:3
@@ -123,11 +127,21 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
     for(const center of [frontAxle,axle]){
       const edge=(u:number,v:number):XYZ=>{
         const a=mix(-.435,PI+.435,v)
-        const r=.401+u*(hatch?.103:.065)
+        const r=.401+u*(sakura?.124:hatch?.103:.065)
         const y=hub+r*sin(a),z=center+r*cos(a)
-        return [s*mix(hatch?1.057:1.036,sideX(z,y)-.009,u*u),y,z]
+        return [s*mix(sakura?1.082:hatch?1.057:1.036,sideX(z,y)-.009,u*u),y,z]
       }
       body.patch(hatch?graphite:panel,4,36,edge,s>0)
+      if(sakura&&!trim.compact){
+        trim.patch(carbon,1,36,(u,v)=>{
+          const [x,y,z]=edge(.864+.057*u,v)
+          return [x+s*.004,y,z]
+        },s>0)
+        for(let i=0;i<7;i++){
+          const [x,y,z]=edge(.74,.074+.142*i)
+          trim.cyl(graphite,[x,y,z],.013,.017,true)
+        }
+      }
       trim.patch(black,2,36,(u,v)=>{
         const [x,y,z]=edge(0,v)
         const k=1-.105*u
@@ -158,15 +172,15 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
     if(wedge||proto){
       sidePanel(trim,black,wedge?.15:.44,.927,v=>.33+.225*(1-v)**2,v=>.61+.16*v,.011)
       sidePanel(trim,graphite,wedge?.15:.44,.927,v=>.592+.16*v,v=>.617+.16*v,.018)
-    }else if(!hatch){
+    }else if(!hatch&&!sakura){
       sidePanel(trim,carbon,.576,.818,v=>.533-.095*v,v=>.675+.085*v,.018)
       sidePanel(body,paint,.57,.742,v=>.492-.095*v,v=>.695+.085*v,.027)
     }
-    const mainColor=factory ? (hatch||wedge?black:white) : contrast(paint)
-    const mid=(start+stop)/2-(hatch?.026:.11)
+    const mainColor=factory ? (sakura?0x661736:hatch||wedge?black:white) : contrast(paint)
+    const mid=sakura?-.456:(start+stop)/2-(hatch?.026:.11)
     stamp(body,mainColor,id,(x,y)=>{
-      const z=mid-s*x
-      const h=(proto?.4:hatch?.504:.445)+y
+      const z=mid-s*x*(sakura?.91:1)
+      const h=(proto?.4:hatch?.504:sakura?.488:.445)+y*(sakura?.91:1)
       return [s*(sideX(z,h)+.016),h,z]
     })
     if(!proto){
@@ -185,9 +199,19 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
     body.box(proto?silver:paint,[s*1.054,my+.043,mz+.025],[.214,.121,.161],.055)
     glass.box(0x405878,[s*1.054,my+.043,mz+.102],[.16,.084,.012],.006)
   }
-  cabin(d,body,trim,glass,paint,hood)
+  if(sakura){
+    sakuraLivery(body,trim,sideX,surface)
+    sakuraCabin(body,trim,glass,paint,d.canopy,d.roof,d.radius,hood)
+    sakuraLights(body,trim,light,paint,nose,rear,taper)
+    sakuraWing(body,trim,light,paint)
+    trim.box(carbon,[0,.556,rear+.017],[.343,.114,.042],.018)
+    stamp(body,0xffe3d7,39,(x,y)=>[x*.24,y*.24+.522,rear+.043])
+    for(const s of sides)trim.cyl(silver,[s*.132,.558,rear+.041],.009,.006)
+  }else{
+    cabin(d,body,trim,glass,paint,hood)
+  }
   faces(d,body,trim,light,paint,hood,taper)
-  wings(d,body,trim,light,paint)
+  if(!sakura)wings(d,body,trim,light,paint)
 }
 
 function contrast(color:number){
@@ -199,7 +223,7 @@ function contrast(color:number){
 // The livery number follows the door skin; each stroke is part of the baked
 // coloured mesh, without a separate texture or render pass.
 function stamp(parts:Parts,ink:number,id:number,at:(x:number,y:number)=>XYZ){
-  const glyphs:Record<string,string>={'1':'bc','2':'abdeg','3':'abcdg','5':'acdfg','6':'acdefg','8':'abcdefg'}
+  const glyphs:Record<string,string>={'1':'bc','2':'abdeg','3':'abcdg','5':'acdfg','6':'acdefg','8':'abcdefg','9':'abcdfg'}
   const strokes=[[0,.28,.136,.28],[.136,.28,.136,.14],[.136,.14,.136,0],
     [.136,0,0,0],[0,0,0,.14],[0,.14,0,.28],[0,.14,.136,.14]]
   for(const [i,digit] of [...String(id)].entries()){
@@ -350,7 +374,12 @@ function faces(d:Form,body:Parts,trim:Parts,light:Parts,paint:number,
           if(!gt)plate(body,proto?silver:paint,.088,s,[[.421,.16],[.469,.15]],[[.769,.473],[.819,.467]])
         }
       }
-      if(hatch||targa&&!aft){
+      if(id===39){
+        // Marker lamps below the separate pop-up and full-width tail assemblies.
+        const y=aft?.374:.521
+        plate(trim,carbon,.037,s,[[.589,y],[.844,y]],[[.614,y+.061],[.857,y+.061]])
+        plate(light,aft?red:0xff9c44,.044,s,[[.62,y+.011],[.828,y+.011]],[[.638,y+.048],[.835,y+.048]])
+      }else if(hatch||targa&&!aft){
         const x=hatch?(aft?.586:.571):.584, y=aft?tailHeight:hatch?.786:.643
         const zz=taper(x,z)
         if(targa){

@@ -5,6 +5,7 @@ import { sea } from './course-water.ts'
 import { capeScene } from './course-cape.ts'
 import { portScene } from './course-port.ts'
 import { bridgeScene } from './course-bridge.ts'
+import { sakuraScene } from './course-sakura.ts'
 
 // Control points are intersections of consecutive tangent lines with their
 // fillet radii in metres. The start and the final approach both face north.
@@ -21,6 +22,11 @@ const routes = {
     [0,-210,134],[145,-365,132],[145,-852,118],[467,-852,124],[467,-607,149],
     [343,-344,176],[462,-124,160],[433,102,96],[0,228,118],
   ],
+  sakura: [
+    [0,-229,69],[195,-229,68],[74,-624,70],[439,-271,69],[393,-799,71],
+    [607,-482,69],[813,-596,69],[828,-160,69],[603,-285,69],[450,137,70],
+    [294,-155,68],[177,74,64],[0,132,69],
+  ],
 }
 
 export type Divider={start:number,end:number,left:number,right:number}
@@ -30,11 +36,17 @@ export function getCourse(id:CourseId) {
   // Only the displayed road climbs. Distance along its horizontal projection
   // stays the shared coordinate for steering physics, opponents and ghosts.
   function height(s:number){
+    if(id==='sakura'){
+      const t=s*2*Math.PI/path.length
+      return 18.5*Math.sin(t-1.2)+5.8*Math.sin(2*t+.8)-4*Math.sin(4*t-.4)
+    }
     if(id!=='cape')return 0
     const t=(s+180)*2*Math.PI/path.length
     return 16*Math.sin(t-.32)+7.5*Math.sin(2*t-.5)+4.7*Math.sin(4*t-.9)
   }
-  const sample=id==='cape' ? (s:number)=>({...path.sample(s),y:height(s),grade:(height(s+1)-height(s-1))/2}) : path.sample
+  const sample=id==='cape' || id==='sakura'
+    ? (s:number)=>({...path.sample(s),y:height(s),grade:(height(s+1)-height(s-1))/2})
+    : path.sample
   return {...path,sample,height,divider}
 }
 
@@ -44,9 +56,10 @@ export function buildCourse(scene:Scene,id:CourseId) {
   const route=getCourse(id)
   if(id==='harbor')return {...route,...createHarbor(scene,route)}
   roadway(scene,route,id)
-  const water=sea(scene,id)
+  const water=sea(scene,id==='sakura'?'cape':id)
   if(id==='port')portScene(scene,route)
   if(id==='bridge')bridgeScene(scene,route)
+  if(id==='sakura')sakuraScene(scene,route)
   const animate=id==='cape'?capeScene(scene,route):undefined
   return {...route,update:(seconds:number)=>{water(seconds);animate?.(seconds)}}
 }

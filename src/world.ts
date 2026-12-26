@@ -61,7 +61,12 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   const sun=new T.DirectionalLight(0xfff2d6,2.1)
   const fill=new T.HemisphereLight(0xe0f4ff,0xb8a0a0,1.95)
   sun.position.set(-100,150,70)
-  if(sunset){
+  if(course==='sakura'){
+    scene.fog=new T.Fog(0xffe6ed,140,775)
+    sun.color.setHex(0xffe6c6)
+    fill.color.setHex(0xf1eaff)
+    fill.groundColor.setHex(0xd69aa8)
+  }else if(sunset){
     scene.fog=new T.Fog(0xffb486,135,740)
     sun.color.setHex(0xffb170);sun.intensity=3.4
     sun.position.set(-36,24,-100)

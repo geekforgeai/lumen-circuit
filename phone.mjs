@@ -1,4 +1,4 @@
-// Windows helper for a trusted private network. Only serves the bundled HTML.
+// Serve the bundled HTML and optional WebRTC signaling on a trusted LAN.
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {networkInterfaces} from 'node:os'
@@ -9,6 +9,11 @@ const require=createRequire(import.meta.url)
 const html=readFileSync(new URL('./dist/逐光环线.html',import.meta.url))
 const privateIP=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/
 const test=process.argv.includes('--check')
+let attachSignal
+try{({attachSignal}=await import('./signal.mjs'))}catch(error){
+  if(test||error.code!=='ERR_MODULE_NOT_FOUND')throw error
+  console.log('暂未安装局域网联机依赖，仍可单机试玩。')
+}
 const routes=test?[{address:'127.0.0.1',netmask:'255.0.0.0'}]:
   Object.entries(networkInterfaces()).filter(([key])=>!/vEthernet|virtual|vmware|vpn|loopback|docker|wsl/i.test(key))
   .flatMap(([,ips])=>ips||[]).filter(n=>n.family==='IPv4'&&!n.internal&&privateIP.test(n.address))
@@ -23,27 +28,31 @@ for(const {address,netmask} of routes){
     if(!test&&(!privateIP.test(ip)||((ipNumber(ip)^ipNumber(address))&ipNumber(netmask))!==0)){
       res.writeHead(403);res.end();return
     }
-    if(!['GET','HEAD'].includes(req.method)||req.url!=='/'){
+    if(!['GET','HEAD'].includes(req.method)||!(req.url==='/' || (attachSignal && req.url==='/?lan=1'))){
       res.writeHead(404);res.end();return
     }
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Length':html.length,'X-Content-Type-Options':'nosniff'})
     res.end(req.method==='HEAD'?undefined:html)
   })
+  attachSignal?.(service)
   service.on('error',e=>{
     console.error(address, e.code==='EADDRINUSE'?'端口 4177 已在使用，请检查已有的试玩窗口。':e.message)
     process.exitCode=1
   })
   service.listen(test?0:4177,address,async()=>{
-    const url='http://'+address+':'+service.address().port+'/'
+    const base='http://'+address+':'+service.address().port+'/'
+    const url=base+(attachSignal?'?lan=1':'')
     if(test){
       try{
         const r=await fetch(url)
-        if(!Buffer.from(await r.arrayBuffer()).equals(html)||(await fetch(url+'src/main.ts')).status!==404)throw new Error('Unexpected response')
+        if(!Buffer.from(await r.arrayBuffer()).equals(html)||(await fetch(base,{method:'HEAD'})).status!==200||
+            (await fetch(base+'src/main.ts')).status!==404)throw new Error('Unexpected response')
         console.log('Local game served; source paths blocked.')
       }finally{service.close()}
       return
     }
-    console.log('白帆港 · 手机横屏试玩\n用同一局域网内的手机扫码或输入以下地址\n'+url)
+    console.log('逐光环线 · 手机横屏试玩\n请在同一局域网内扫码或输入以下地址\n'+url)
+    if(attachSignal)console.log('好友联机时，所有设备请使用同一地址并保持此窗口开启。')
     try{require(join(dirname(process.execPath),'node_modules','npm','node_modules','qrcode-terminal')).generate(url,{small:true})}catch{}
     console.log('同一子网内的设备可以打开此游戏。请仅在可信网络中使用。关闭本窗口即可停止分享。')
   })

@@ -1,9 +1,10 @@
-export type CourseId='harbor'|'cape'|'port'|'bridge'
+export type CourseId='harbor'|'cape'|'port'|'bridge'|'sakura'
 export const tracks:{id:CourseId,name:string,stars:number,tag:string}[]=[
-  {id:'harbor',name:'白帆港',stars:2,tag:'海岸高速弯'},
-  {id:'cape',name:'风机岬',stars:3,tag:'连续发夹弯'},
-  {id:'port',name:'落日货港',stars:4,tag:'集装箱近道'},
-  {id:'bridge',name:'星潮大桥',stars:5,tag:'高速 S 弯'},
+  {id:'harbor',name:'白帆港',stars:2,tag:'海岸组合弯'},
+  {id:'cape',name:'风机岬',stars:4,tag:'连续发夹弯'},
+  {id:'port',name:'落日货港',stars:3,tag:'集装箱近道'},
+  {id:'bridge',name:'星潮大桥',stars:1,tag:'高速缓弯'},
+  {id:'sakura',name:'绯樱山道',stars:5,tag:'山路连续回头弯'},
 ]
 
 // Display ratings in the order top speed, acceleration, steering and drift stability.
@@ -14,6 +15,7 @@ export const vehicles:{id:number,name:string,style:string,stats:number[],color:n
   {id:31,name:'潮汐',style:'灵活型',stats:[76,84,92,95],color:0x0adddb},
   {id:56,name:'辉刃',style:'高速型',stats:[94,77,70,74],color:0xff7111},
   {id:88,name:'夜航',style:'高速型',stats:[98,73,68,80],color:0x5140d7},
+  {id:39,name:'霓羽',style:'漂移型',stats:[76,87,94,98],color:0xff72ac},
 ]
 
 export function selection(raw:{course?:unknown,car?:unknown,paint?:unknown}){

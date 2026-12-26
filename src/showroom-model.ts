@@ -150,18 +150,33 @@ export function drawGarageCar(target:HTMLCanvasElement,id:number,paint?:number){
 }
 
 const thumbnails=new Map<number,HTMLCanvasElement>()
+function prepareThumbnails(){
+  if(thumbnails.size)return
+  const stage=getStudio()
+  stage.resize(236,120,true)
+  for(const {id} of vehicles){
+    const thumb=document.createElement('canvas')
+    stage.display(id,undefined,true,true)
+    stage.snapshot(thumb)
+    thumbnails.set(id,thumb)
+  }
+  stage.clear()
+}
+
+// Several friends can pick the same car. Never move a live garage tile into the roster.
+export function carThumbnail(id:number){
+  prepareThumbnails()
+  const thumb=thumbnails.get(id)??thumbnails.get(vehicles[0].id)!
+  const copy=document.createElement('canvas')
+  copy.width=thumb.width
+  copy.height=thumb.height
+  copy.getContext('2d')!.drawImage(thumb,0,0)
+  return copy
+}
+
 export function mountCar(host:HTMLElement,tiles:HTMLButtonElement[]){
   const stage=getStudio()
-  if(!thumbnails.size){
-    stage.resize(236,120,true)
-    for(const {id} of vehicles){
-      const thumb=document.createElement('canvas')
-      stage.display(id,undefined,true,true)
-      stage.snapshot(thumb)
-      thumbnails.set(id,thumb)
-    }
-    stage.clear()
-  }
+  prepareThumbnails()
   vehicles.forEach(({id},i)=>tiles[i].replaceChildren(thumbnails.get(id)!))
   const canvas=stage.canvas
   canvas.id='showCar'

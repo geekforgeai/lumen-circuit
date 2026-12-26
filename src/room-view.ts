@@ -1,0 +1,353 @@
+import {tracks,vehicles,type CourseId} from './catalog'
+import {canLaunch,capacity,cleanName,type Lobby,type Member} from './net-protocol'
+import {carThumbnail} from './showroom-model'
+import {scenes} from './showroom'
+
+const arrows='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
+const copyIcon='<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="11" y="10" width="15" height="18" rx="2"/><path d="M6 21V5q0-2 2-2h11"/></svg>'
+const turn='<svg aria-hidden="true" viewBox="0 0 32 32"><use href="#arrow"/></svg>'
+
+export type RoomViewState=Lobby & {
+  screen:'home'|'busy'|'room'
+  code:string
+  name:string
+  self:number
+  message:string
+}
+type RoomActions={
+  host:(name:string)=>void
+  join:(code:string,name:string)=>void
+  leave:()=>void
+  car:()=>void
+  config:(course:CourseId,laps:number)=>void
+  ready:(ready:boolean)=>void
+  start:()=>void
+}
+
+const digits=(s:string)=>(s.normalize('NFKC').split('#room=').at(-1)??'').replace(/\D/g,'').slice(0,6)
+const nickname=(s:string)=>Array.from(s).slice(0,8).join('')
+
+function rosterSlot(){
+  const slot=document.createElement('li')
+  slot.className='room-slot'
+  slot.innerHTML=`
+    <b class="room-number"></b>
+    <div class="room-thumb"></div>
+    <div class="room-driver">
+      <div><bdi></bdi><span>我</span></div>
+      <small><i></i><span></span></small>
+    </div>
+    <div class="room-state">
+      <b></b><small></small>
+    </div>
+    <div class="room-empty">等待好友加入</div>`
+  const item=(selector:string)=>slot.querySelector<HTMLElement>(selector)!
+  const thumb=item('.room-thumb'),name=item('bdi'),me=item('.room-driver div span')
+  const model=item('.room-driver small span'),swatch=item('.room-driver i')
+  const status=item('.room-state b'),signal=item('.room-state small')
+  const number=item('.room-number')
+  let car:number|undefined
+  function update(p:Member|undefined,self:number,i:number){
+    const mine=p?.id===self
+    slot.classList.toggle('empty',!p)
+    slot.classList.toggle('mine',mine)
+    number.textContent='0'+(i+1)
+    if(!p)return
+    const v=vehicles.find(v=>v.id===p.car)??vehicles[0]
+    if(car!==v.id){
+      car=v.id
+      model.textContent=v.name+' '+String(v.id).padStart(2,'0')
+      try{thumb.replaceChildren(carThumbnail(v.id))}
+      catch{thumb.textContent=v.name}
+    }
+    swatch.style.background='#'+(p.paint??v.color).toString(16).padStart(6,'0')
+    name.textContent=p.name
+    me.hidden=!mine
+    status.textContent=!p.online?'已掉线':p.id===0?'房主':p.ready?'已准备':'未准备'
+    status.className=!p.online?'away':p.id===0?'owner':p.ready?'ready':''
+    const ping=Math.round(p.ping)
+    signal.hidden=mine || !p.online || !Number.isFinite(ping) || ping<=0
+    if(!signal.hidden){
+      signal.textContent=ping+' ms'
+      signal.classList.toggle('slow',ping>160)
+    }
+  }
+  return {slot,update}
+}
+
+export function createRoomView(actions:RoomActions){
+  const lan=location.protocol==='http:' && new URLSearchParams(location.search).get('lan')==='1'
+  const dialog=document.createElement('dialog')
+  dialog.id='roomDialog'
+  dialog.className='show-screen'
+  dialog.setAttribute('aria-labelledby','roomTitle')
+  dialog.innerHTML=`
+    <img alt="" class="show-art" draggable="false">
+    <div class="show-safe">
+      <header class="show-head">
+        <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/></svg></button>
+        <h2 id="roomTitle">好友联机</h2>
+        <div class="room-mode">2–4 人实时竞速</div>
+        <div class="room-share" hidden>
+          <button id="roomCopy" aria-label="复制房间码" title="复制房间码">房间码 <strong></strong>${copyIcon}</button>
+          <button id="roomInvite" title="复制房间邀请链接">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M14 11l5-5a6 6 0 1 1 8 8l-5 5M19 21l-5 5a6 6 0 1 1-8-8l5-5M11 21l10-10"/></svg>
+            复制邀请链接
+          </button>
+        </div>
+      </header>
+      <div class="room-entry">
+        <label for="roomName">车手昵称</label>
+        <input id="roomName" type="text" placeholder="最多 8 个字" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done">
+        <button id="roomHost" class="show-race">${arrows}创建房间</button>
+        <div class="room-or">或输入好友的房间码</div>
+        <div class="room-join">
+          <input id="roomCode" type="text" aria-label="房间码" placeholder="6 位房间码" inputmode="numeric" autocomplete="off" enterkeyhint="go">
+          <button id="roomJoin">加入房间</button>
+        </div>
+      </div>
+      <div class="room-privacy">${lan?'房间仅限同一局域网，信令经本地服务器明文传输。请只在可信网络内与信任的好友联机。':'好友联机使用 PeerJS 公共信令，设备直连时对方可能看到你的网络地址。请只与信任的好友分享房间。'}</div>
+      <section class="room-grid" hidden>
+        ${lan?'<div class="room-lan">仅限同一可信局域网 · 信令明文传输</div>':''}
+        <ol class="room-roster" aria-label="房间车手"></ol>
+        <div class="room-course">
+          <div class="room-route">
+            <button id="roomPrev" aria-label="上一条赛道">${turn}</button>
+            <div aria-live="polite"><h3></h3><div class="course-stars" role="img"></div></div>
+            <button id="roomNext" aria-label="下一条赛道">${turn}</button>
+          </div>
+          <div class="room-laps" role="group" aria-label="比赛圈数">
+            ${[1,2,3].map(n=>`<button data-room-laps="${n}">${n} 圈</button>`).join('')}
+          </div>
+          <div class="room-guest-laps"></div>
+        </div>
+      </section>
+      <div class="room-actions" hidden>
+        <button id="roomCar"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#carIcon"/></svg>更换赛车</button>
+        <button id="roomReady" class="show-race">${arrows}<span></span></button>
+        <button id="roomStart" class="show-race">${arrows}开始比赛</button>
+      </div>
+      <div class="room-busy" hidden>
+        <div class="room-spinner"></div>
+        <button id="roomCancel">取消连接</button>
+      </div>
+      <div id="roomMessage" role="status"></div>
+    </div>
+    <div class="show-portrait">请横屏进入好友联机</div>
+    <dialog class="room-prompt" aria-labelledby="roomPromptText">
+      <div id="roomPromptText"></div>
+      <input type="text" aria-label="邀请内容" readonly hidden>
+      <div>
+        <button id="roomKeep">继续等待</button>
+        <button id="roomDisband">解散房间</button>
+      </div>
+    </dialog>`
+  const get=<T extends HTMLElement=HTMLElement>(selector:string)=>dialog.querySelector<T>(selector)!
+  const button=(id:string)=>get<HTMLButtonElement>('#room'+id)
+  const name=get<HTMLInputElement>('#roomName'),code=get<HTMLInputElement>('#roomCode')
+  const artwork=get<HTMLImageElement>('.show-art')
+  const message=get('#roomMessage')
+  const slots=Array.from({length:capacity},rosterSlot)
+  get('.room-roster').append(...slots.map(s=>s.slot))
+  const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
+  const prompt=get<HTMLDialogElement>('.room-prompt')
+  const fallback=get<HTMLInputElement>('.room-prompt input')
+  let state:RoomViewState|undefined
+  let scene:CourseId|undefined
+  let timer:number|undefined
+
+  function status(){
+    const s=state
+    if(!s)return
+    const host=s.self===0
+    let hint=''
+    if(s.screen==='busy')hint='正在连接…'
+    if(s.screen==='room'){
+      if(s.players.some(p=>!p.online))hint='等待车手重新连接'
+      else if(host)hint=s.players.length<2?'复制链接，邀请好友加入':
+        s.players.some(p=>p.id!==0 && !p.ready)?'等待其他车手准备':'全员已准备，可以出发！'
+      else hint=s.players.find(p=>p.id===s.self)?.ready?'等待房主开始比赛':'准备后由房主发车'
+    }
+    const text=s.message||hint
+    if(message.textContent!==text)message.textContent=text
+  }
+  function clearNotice(){
+    window.clearTimeout(timer)
+    timer=undefined
+  }
+  function notice(text:string){
+    clearNotice()
+    message.textContent=text
+    timer=window.setTimeout(()=>{timer=undefined;status()},2400)
+  }
+  function ask(text:string,copy?:string){
+    if(prompt.open || !dialog.open)return
+    get('#roomPromptText').textContent=text
+    button('Keep').textContent=copy?'关闭':'留在房间'
+    button('Disband').hidden=!!copy
+    fallback.hidden=!copy
+    prompt.showModal()
+    if(copy){
+      fallback.value=copy
+      fallback.focus()
+      fallback.select()
+    }else button('Keep').focus()
+  }
+  button('Keep').onclick=()=>prompt.close()
+  button('Disband').onclick=()=>{prompt.close();actions.leave()}
+  async function copy(link:boolean){
+    if(state?.screen!=='room')return
+    const id=state.code
+    if(link && location.origin==='null'){
+      notice('离线文件无法分享链接，请复制房间码')
+      return
+    }
+    const version=new URLSearchParams(location.search).get('v')
+    const query=lan?'?lan=1':version && /^\d+\.\d+\.\d+$/.test(version)?'?v='+version:''
+    const text=link?location.origin+location.pathname+query+'#room='+id:id
+    try{
+      await navigator.clipboard.writeText(text)
+      if(state?.screen==='room' && state.code===id)notice(link?'邀请链接已复制':'房间码已复制')
+    }catch{
+      if(state?.screen==='room' && state.code===id)ask(link?'请手动复制邀请链接':'请手动复制房间码',text)
+    }
+  }
+  function leave(){
+    if(state?.screen==='room' && state.self===0 && state.players.length>1){
+      ask('离开会解散房间，其他车手也会退出。')
+    }else actions.leave()
+  }
+  button('Leave').onclick=leave
+  button('Cancel').onclick=actions.leave
+  button('Copy').onclick=()=>copy(false)
+  button('Invite').onclick=()=>copy(true)
+  dialog.oncancel=e=>{e.preventDefault();leave()}
+  dialog.onkeydown=e=>e.stopPropagation()
+
+  name.oninput=e=>{
+    if(!(e as InputEvent).isComposing)name.value=nickname(name.value)
+  }
+  name.addEventListener('compositionend',()=>{name.value=nickname(name.value)})
+  code.oninput=()=>{code.value=digits(code.value)}
+  function enter(join:boolean){
+    if(state?.screen!=='home')return
+    name.value=cleanName(name.value)
+    if(!name.value){
+      notice('请填写车手昵称')
+      name.focus()
+      return
+    }
+    code.value=digits(code.value)
+    if(join && code.value.length!==6){
+      notice('请输入 6 位数字房间码')
+      code.focus()
+      return
+    }
+    if(join)actions.join(code.value,name.value)
+    else actions.host(name.value)
+  }
+  button('Host').onclick=()=>enter(false)
+  button('Join').onclick=()=>enter(true)
+  name.onkeydown=code.onkeydown=e=>{
+    if(e.key==='Enter' && !e.isComposing){
+      e.preventDefault()
+      enter(e.target===code || code.value!=='')
+    }
+  }
+
+  function cycle(direction:number){
+    if(state?.screen!=='room'||state.self!==0)return
+    const {course,laps}=state
+    const i=tracks.findIndex(t=>t.id===course)
+    actions.config(tracks[(i+direction+tracks.length)%tracks.length].id,laps)
+  }
+  button('Prev').onclick=()=>cycle(-1)
+  button('Next').onclick=()=>cycle(1)
+  laps.forEach((b,i)=>b.onclick=()=>{
+    if(state?.screen==='room' && state.self===0 && state.laps!==i+1)actions.config(state.course,i+1)
+  })
+  button('Ready').onclick=()=>{
+    if(state?.screen!=='room' || state.self===0)return
+    const {self,players}=state
+    actions.ready(!players.find(p=>p.id===self)?.ready)
+  }
+  button('Start').onclick=actions.start
+  button('Car').onclick=actions.car
+
+  function renderRoom(s:RoomViewState){
+    const host=s.self===0
+    const isReady=!host && !!s.players.find(p=>p.id===s.self)?.ready
+    const current=tracks.find(t=>t.id===s.course)??tracks[0]
+    get('#roomCopy strong').textContent=s.code
+    button('Copy').setAttribute('aria-description','房间码 '+s.code)
+    slots.forEach((slot,i)=>slot.update(s.players[i],s.self,i))
+    button('Prev').hidden=button('Next').hidden=!host
+    get('.room-laps').hidden=!host
+    get('.room-guest-laps').hidden=host
+    get('.room-guest-laps').textContent='竞速  /  '+s.laps+' 圈'
+    laps.forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===s.laps)))
+    if(get('.room-route h3').textContent!==current.name){
+      get('.room-route h3').textContent=current.name
+      const stars=get('.course-stars')
+      stars.setAttribute('aria-label','赛道难度 '+current.stars+' / 5')
+      stars.innerHTML=Array.from({length:5},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
+    }
+    button('Start').hidden=!host
+    button('Start').disabled=!canLaunch(s)
+    button('Ready').hidden=host
+    button('Ready').setAttribute('aria-pressed',String(isReady))
+    const label=isReady?'取消准备':'准备'
+    const title=get('#roomReady span')
+    if(title.textContent!==label)title.textContent=label
+    const online=!!s.players.find(p=>p.id===s.self)?.online
+    button('Ready').disabled=!online
+    button('Car').disabled=isReady||!online
+  }
+
+  function show(s:RoomViewState){
+    const room=s.screen==='room',busy=s.screen==='busy'
+    // Keep the same DOM between ping updates so input selection and focus
+    // (including any garage dialog above this one) survive roster changes.
+    const changed=s.screen!==state?.screen
+    if(changed || state?.message!==s.message)clearNotice()
+    if(changed){
+      if(prompt.open)prompt.close()
+      dialog.dataset.screen=s.screen
+      get('#roomTitle').textContent=room?'好友房间':'好友联机'
+      const back=button('Leave')
+      back.title=room?'退出房间':'返回'
+      back.setAttribute('aria-label',back.title)
+      back.hidden=busy
+      get('.room-mode').hidden=room
+      get('.room-entry').hidden=room||busy
+      get('.room-privacy').hidden=room
+      get('.room-share').hidden=get('.room-grid').hidden=get('.room-actions').hidden=!room
+      get('.room-busy').hidden=!busy
+      if(s.screen==='home' && (state?.screen!=='busy' || !name.value)){
+        name.value=nickname(s.name||'车手'+(1000+Math.floor(Math.random()*9000)))
+        code.value=digits(s.code)
+      }
+    }
+    state={...s}
+    const course=room?s.course:'bridge'
+    if(scene!==course){
+      scene=course
+      artwork.src=scenes[course]
+    }
+    if(room)renderRoom(s)
+    if(timer===undefined)status()
+    if(!dialog.open){
+      document.body.append(dialog)
+      dialog.showModal()
+    }
+    if(changed && busy)button('Cancel').focus({preventScroll:true})
+  }
+  function hide(){
+    clearNotice()
+    if(prompt.open)prompt.close()
+    dialog.close()
+    dialog.remove()
+    state=undefined
+  }
+  return {show,hide}
+}

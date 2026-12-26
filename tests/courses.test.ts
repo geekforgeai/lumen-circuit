@@ -13,7 +13,7 @@ test('original harbor keeps the same centreline and ghost coordinates',()=>{
   }
 })
 
-for(const id of ['cape','port','bridge'] as const){
+for(const id of ['cape','port','bridge','sakura'] as const){
   const track=getCourse(id)
   test(id+' joins every straight and arc tangentially, including the finish',()=>{
     const turns=new Set<number>()
@@ -47,10 +47,24 @@ for(const id of ['cape','port','bridge'] as const){
       }
       path.push({...p,s})
     }
-    if(id==='cape')assert.ok(high-low>30)
+    if(id==='cape'||id==='sakura')assert.ok(high-low>30)
     else assert.equal(high-low,0)
   })
 }
+
+test('Sakura Pass has a right-hand entry, linked switchbacks and two long hairpins',()=>{
+  const {length,segments}=getCourse('sakura')
+  const bends=segments.filter(seg=>seg.k)
+  assert.ok(length>2500 && length<3000)
+  assert.ok(bends[0].k>0 && bends[0].s>=155)
+  assert.ok(bends.filter(seg=>Math.abs(seg.distance*seg.k)>2.6).length>=2)
+  assert.ok(bends.every(seg=>1/Math.abs(seg.k)>=60))
+  for(let i=1;i<7;i++){
+    const previous=bends[i-1]
+    assert.ok(previous.k*bends[i].k<0)
+    assert.ok(bends[i].s-previous.s-previous.distance<80)
+  }
+})
 
 test('port has a narrow, shorter right lane with a straight approach',()=>{
   const {segments,divider,halfWidth}=getCourse('port')

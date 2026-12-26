@@ -28,6 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify
+      - name: Race two friends over WebRTC using local signalling
+        run: npm run test:friends
       - name: Exercise desktop and touch controls in Chrome
         run: npm run test:browser
       - name: Save the portable game

@@ -10,10 +10,12 @@
 <link rel="stylesheet" href="./src/bindings.css">
 <link rel="stylesheet" href="./src/touch-editor.css">
 <link rel="stylesheet" href="./src/showroom.css">
+<link rel="stylesheet" href="./src/room.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
 <defs>
+  <symbol id="people" viewBox="0 0 32 32"><circle cx="12" cy="10" r="5"/><path d="M2 27c0-12 20-12 20 0Zm19-21a5 5 0 0 1 0 9m3 4q6 1 6 8h-4"/></symbol>
   <symbol id="trophy" viewBox="0 0 32 32"><path d="M8 4h16v5q0 10-8 12Q8 19 8 9zm0 2H3q0 9 7 9m14-9h5q0 9-7 9m-6 6v7m-6 0h12"/></symbol>
   <symbol id="pad" viewBox="0 0 32 32"><path d="M4 11q1-5 7-4l5 1 5-1q6-1 7 4l2 11q0 6-5 3l-5-5h-8l-5 5q-5 3-5-3zm3 3h6m-3-3v6m10-2h.1m3-3h.1"/></symbol>
   <symbol id="chevrons" viewBox="0 0 36 28"><path fill="currentColor" stroke="none" d="M0 2h9l10 12L9 26H0l10-12zm16 0h9l10 12-10 12h-9l10-12z"/></symbol>
@@ -38,16 +40,17 @@
     <h1>逐光环线</h1>
   </div>
   <nav id="actions">
-    <button id="sprint" class="big yellow"><svg><use href="#chevrons"/></svg>六车竞速</button>
+    <button id="friends" class="big yellow"><svg><use href="#people"/></svg>好友联机</button>
+    <button id="sprint" class="big"><svg><use href="#chevrons"/></svg>六车竞速</button>
     <button id="start" class="big"><svg><use href="#timer"/></svg>计时挑战</button>
     <button id="chooseTrack" class="big"><svg><use href="#trackIcon"/></svg>选择赛道</button>
     <button id="chooseCar" class="big"><svg><use href="#carIcon"/></svg>我的车库</button>
-    <button id="stats" class="big"><svg><use href="#trophy"/></svg>个人纪录</button>
   </nav>
   <div class="identity"><button id="carBadge" aria-label="切换赛车"></button><button id="trackBadge" aria-label="切换赛道"></button></div>
   <div class="garage-tools">
     <button id="bindings" class="big"><svg><use href="#pad"/></svg>按键设置</button>
     <button id="guide" class="big"><svg><use href="#book"/></svg>驾驶指南</button>
+    <button id="stats" class="big" title="个人纪录" aria-label="个人纪录"><svg><use href="#trophy"/></svg></button>
   </div>
   <div id="startTip"><kbd>Enter</kbd> 竞速　<kbd>T</kbd> 计时</div>
 </section>
