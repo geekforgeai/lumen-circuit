@@ -1,0 +1,11 @@
+# 美术素材
+
+图片通过内置 image_gen 工具生成。车库沿用了审核通过的第三张概念图，天空用于环绕赛道的背景。Three.js 的 MIT 许可证随构建文件附带。
+
+## [车库背景](../src/assets/garage.png)
+
+Asset for the playable web game. Edit this original 16:9 widescreen garage menu image into a clean, cinematic in-game background plate. Keep the original beautiful sunny harbor garage, islands, sailboats, white-and-red lighthouse and same white-blue #07 racing car in front three-quarter view. Remove ALL UI everywhere, including every letter, wordmark, title, button, icon, pagination dot, top right symbols, bottom selector and all menu text. Leave the 07 painted on the car door. Reconstruct natural garage details where UI used to be. The left 32 percent of the scene behind the former menu needs to be dark navy shadowy open workshop equipment and metal wall for UI readability, naturally transitioning into the light on the right two thirds of the scene. Keep car entirely visible to the right of x=34%, its rightmost wheel at x=89%. Keep original framing and floor reflections, bright pop colors, high quality stylized clean 3D. No people, no other cars, no captions or watermark.
+
+## [天空贴图](../src/assets/sky.png)
+
+A game texture. Create a single ultra-wide 3:1 seamless horizontal panorama of pure blue sky ONLY, a stylized summer morning skybox for a high-quality 3D Japanese animated arcade racing game set on a Mediterranean coast. This is a flat painted sky texture, NOT a framed scene. No ground, horizon objects, mountains, water, birds, sun or text. RICH saturated deep azure sky at the top fading to light sky blue near the very bottom. The top 45 percent is almost pure clean blue. Along the bottom 45 percent, at varied intervals, are different masses of brilliant cottony, beautifully sculpted fluffy white towering cumulus clouds with soft pale periwinkle blue undersides and golden white lit edges. One huge puffy pile centered at 25 percent from left, one tall but narrower at 68 percent, several smaller low puffs, with substantial gaps of blue sky in between. A few very wispy diagonal brushstrokes of high altitude cirrus above. Hand-painted cel-shaded crisp anime look with exquisite soft light within cloud volumes, uplifting and saturated. The bottom 6 percent fades into clean bright powder blue atmospheric haze. No clouds at extreme left and right edges. No objects, letters, or border.

@@ -1,13 +1,20 @@
 {
   "name": "lumen-circuit",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "description": "逐光环线 · 白帆港，支持键盘和触控的 WebGL 竞速游戏",
+  "license": "MIT",
+  "repository": "github:zhouyiyi0220/lumen-circuit",
+  "engines": { "node": ">=24" },
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit",
     "build": "node build.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:browser": "node tests/browser.mjs",
+    "test:bundle": "node tests/bundle.mjs && node phone.mjs --check",
+    "verify": "npm run check && npm test && npm run build && npm run test:bundle"
   },
   "dependencies": {
     "three": "0.180.0"

@@ -1,0 +1,40 @@
+name: 缺陷报告
+description: 反馈手感、画面、竞速、存档或构建异常
+title: "[缺陷] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        涉及安全漏洞请先阅读仓库根目录的 SECURITY.md，勿在此填写漏洞细节。
+        请移除截图、录像或日志中的个人信息、局域网地址和二维码。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本和运行环境
+      description: 请填写能确认的游戏版本或提交号、设备、系统、浏览器及打开方式。构建问题请附 Node.js 版本。
+      placeholder: Windows 11，Chrome，离线 HTML
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开游戏写起。手感问题请说明操控模式、弯道位置、入弯速度、按键或触屏动作的顺序和时长。
+      placeholder: |
+        1. 选择自由操控、手动小喷，进入计时挑战。
+        2. 灯塔右弯约 240 km/h，按住油门、右转和 Shift。
+        3. 短松右转后补按，出弯松 Shift，点两次 F。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+      description: 你期待发生什么？实际看到了什么？大约尝试几次能遇到一次？
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充材料
+      description: 可附脱敏后的短录像、试车结算截图、报错摘要，或最后一次正常使用的版本。

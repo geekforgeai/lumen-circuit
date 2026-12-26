@@ -9,7 +9,8 @@ const result = await build({
 const html = await readFile('index.html','utf8')
 const css = await readFile('src/style.css','utf8')
 const bindings = await readFile('src/bindings.css','utf8')
-const license = await readFile('node_modules/three/LICENSE','utf8')
+const license = (await Promise.all(['LICENSE','ASSETS.md','node_modules/three/LICENSE']
+  .map(path=>readFile(path,'utf8')))).join('\n').replaceAll('\r\n','\n')
 const built = html.replace('<link rel="stylesheet" href="./src/style.css">',()=>'<style>'+css+'</style>')
   .replace('<link rel="stylesheet" href="./src/bindings.css">',()=>'<style>'+bindings+'</style>')
   .replace('<script type="module" src="./src/main.ts"></script>',()=>'<!-- '+license+' -->\n<script>'+result.outputFiles[0].text.replaceAll(/<\/script/gi,'<\\/script')+'</script>')
