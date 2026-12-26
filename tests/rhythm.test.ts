@@ -24,7 +24,9 @@ test('each speed builds an adjustable slip angle, with more carry after a fast r
     const small=deg(car.slipAngle)
     run(car,30,right)
     const peak=deg(car.slipAngle)
-    assert.ok(peak-small>6 && peak<34)
+    // Deep lock crosses the original 34° cap. A short turn must still stay
+    // well below the sustained angle at all three speeds.
+    assert.ok(small<32 && peak-small>14 && peak>=42 && peak<52)
     const yaw=car.travelYaw
     const coast={...gas,throttle:false}
     let frames=0

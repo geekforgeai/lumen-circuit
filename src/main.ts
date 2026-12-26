@@ -161,13 +161,16 @@ function guide(){
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
   if(profile==='sport')data.push(
+    ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
     ['弯中控角','按住 '+slide+'，松方向收角，补方向贴弯'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
     [autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':touch?'松漂后点小喷，蓄好双喷可连点两次':'出弯松开再按加速键，双喷再松按一次'],
     ['断位漂移','反打松漂后，0.35 秒内再点 '+slide],
     ['氮气双喷',autoSpray()?'松漂前开 '+nitro+'，接自动双喷':nitro+' → '+jet+' → '+jet+'　或　'+jet+' → '+nitro+' → '+jet])
+  if(!autoSpray())data.push(['Link 喷','双喷就绪后稍等，看到 Link 就连点两次'+jet])
   panel('驾驶指南 · '+handlingLabel(),data.map(([a,b])=>row(a,b)).join('')+'<p>'+guideText+'</p>',[['计时练习',trial],['返回',hide]])
+  el('panel').classList.add('guide')
 }
 function stats(){
   mergeRecords()

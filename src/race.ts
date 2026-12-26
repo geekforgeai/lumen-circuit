@@ -1,4 +1,4 @@
-import { createDrive, type DriveInput } from './drive.ts'
+import { createDrive, wallLimit, type DriveInput } from './drive.ts'
 import type { createCourse } from './harbor.ts'
 
 export type Difficulty = 'easy' | 'normal' | 'hard'
@@ -105,7 +105,7 @@ function contacts(pack:Racer[], ds:number[], track:Course) {
       if(Math.abs(dx)>width*.61 || Math.abs(dz)<length*.6) {
         const dir=dx>=0?1:-1
         const push=width-Math.abs(dx)
-        const ma=max-1.1-tiltA*1.7,mb=max-1.1-tiltB*1.7
+        const ma=wallLimit(max,a.heading),mb=wallLimit(max,b.heading)
         const share=clamp(push*.5, push-(mb-b.offset*dir), ma+a.offset*dir)
         a.offset-=dir*share
         b.offset+=dir*(push-share)
@@ -123,7 +123,7 @@ function contacts(pack:Racer[], ds:number[], track:Course) {
           // At a standstill, steering into the open lane needs a small lateral
           // response. Otherwise a blocked driven wheel can never pull away.
           if(Math.abs(front.speed)<3 && Math.abs(back.speed)<4 && Math.abs(back.steer)>.12){
-            const margin=max-1.1-1.7*Math.abs(Math.sin(back.heading))
+            const margin=wallLimit(max,back.heading)
             back.offset=clamp(back.offset+.1*back.steer,-margin,margin)
           }
           back.speed=Math.max(0,front.speed-.15*closing)

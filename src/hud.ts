@@ -97,7 +97,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     const ready=active && (d.shots>0 || d.canLinkSpray)
     sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
     pop.classList.toggle('timed',ready)
-    if(ready)pop.style.setProperty('--window',String(d.sprayWindow))
+    if(ready)pop.style.setProperty('--window',String(d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
     if(!active){set(tip,'');set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
@@ -153,19 +153,23 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(d.driftReady){
       message=sport && d.driftChain>1?'连漂 ×'+d.driftChain+' · '+(d.doubleReady?'双喷':'小喷'):driftTip
       if(sport && angle>4)message+='　'+angle+'°'
+    }else if(sport && d.coastingDrift && angle>3){
+      message='点漂　'+angle+'°'
     }else if(sport && d.sliding && angle>4){
       message='起漂　'+angle+'°'
     }
     if(d.shots && !d.shotIndex){
-      message=(d.cutExit?'断位 · ':'')+(d.shots===2?'双喷':'小喷')+'就绪　'+(auto?'自动':touch?key:'回按 '+key)
+      const exit=d.shots===2?'双喷':'小喷'
+      const timing=d.linkReady&&!auto?' · Link':'就绪'
+      message=(d.cutExit?'断位 · ':'')+exit+timing+'　'+(auto?'自动':touch?key:'回按 '+key)
     }else if(d.canLinkSpray && !auto){
       message='接喷　'+key
     }else if(d.mini>0 && (d.burstFlash || !d.driftReady) && !(d.driftReady && d.driftChain>1)
       && !(sport && d.sliding && !d.burstFlash)){
       const linked=d.burstKind==='combo'
       const prefix=linked?(d.cutExit && d.shotIndex===2?'断位 · 氮气':'氮气'):d.cutExit?'断位':''
-      const next=d.secondQueued?'　已接二喷':auto?'':'　再按 '+(touch?key:drivingKey('throttle',sprayKey))
-      message=prefix+(d.shotIndex===2?'双喷':d.shots?'一喷'+next:'小喷')
+      const next=d.secondQueued?'　已接二喷':auto?'':(d.linkReady?'　快按 ':'　再按 ')+(touch?key:drivingKey('throttle',sprayKey))
+      message=prefix+(d.shotIndex===2?(d.linkJet?'双喷 · Link 喷':'双喷'):d.shots?'一喷'+next:'小喷')
     }
     if(d.sideFlash && d.sliding && !d.canLinkSpray && !d.driftReady)
       message='侧身漂移　'+angle+'°'
@@ -176,6 +180,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       message=(d.drift<0?'← ':'')+action+(d.drift>0?' →':'')
     }
     pop.dataset.kind=d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''
+    pop.classList.toggle('link',!auto && (d.linkReady || (d.linkJet && !!pop.dataset.kind)))
     set(pop,message)
   }
   return {display,controls}

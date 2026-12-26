@@ -24,6 +24,7 @@ export type Handling = 'assist'|'sport'
 
 const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
+const LINK_OPEN = 9, LINK_CLOSE = 30, LINK_GAP = 12
 const REENTRY = 22, OVERLAP = 7 // inclusive 350 ms and 100 ms at 60 Hz
 const SWAP = 12 // keep the original Shift held and countersteer for 200 ms
 const PULL = 3 // 50 ms of deliberate countersteer with Shift still down
@@ -34,7 +35,10 @@ const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step,
 
 /** Maximum offset of the car centre from the course line before contact. */
 export function wallLimit(halfWidth:number, heading:number) {
-  return halfWidth - 1.1 - 1.7 * Math.abs(Math.sin(heading))
+  // Rounded shoulders: at large angles the flanks no longer contribute
+  // their full width. Keep the same clearance head-on and 2.4 m broadside.
+  const tilt=Math.abs(Math.sin(heading))
+  return halfWidth - 1.1 - (1.7-.4*tilt)*tilt
 }
 
 // Signed curvature over a short wheelbase. Right is positive in the XZ plane.
@@ -54,6 +58,7 @@ class Drive {
   private sideTicks = 0
   private trimming = false
   private angleLoad = 0
+  private tailTicks = 0
   private reentryTicks = 0
   private carryTicks = 0
   private linking = false
@@ -78,6 +83,7 @@ class Drive {
   private sprayTicks = 0
   private sinceShot = 0
   private doubleThrust = false
+  private linkFirst = false
   private technical = false
   private reverseDelay = 0
   private bounce = 0
@@ -111,6 +117,7 @@ class Drive {
   shotIndex = 0
   burstKind: ''|'single'|'double'|'combo' = ''
   burstFlash = 0
+  linkJet = false
   cutFlash = 0
   cutExit = false
   driftChain = 0
@@ -127,7 +134,20 @@ class Drive {
   get sliding() { return this.slideSide*this.drift>0 }
   get doubleReady() { return this.charge >= .38 || this.pullReady }
   get slipAngle() { return this.heading-this.travelAngle }
+  get coastingDrift() { return this.tailTicks>0 }
   get canLinkSpray() { return this.carryTicks>0 }
+  // Link is a delayed first press followed by a tight second press. It is
+  // independent of carrying an unused jet into the next drift.
+  get linkReady() {
+    if(this.shots===1)return this.linkFirst && this.sinceShot<=LINK_GAP
+    const age=FIRST-this.sprayTicks
+    return this.shots===2 && age>=LINK_OPEN && age<=LINK_CLOSE
+  }
+  get linkWindow() {
+    if(!this.linkReady)return 0
+    if(this.shotIndex)return (LINK_GAP-this.sinceShot+1)/(LINK_GAP+1)
+    return (LINK_CLOSE-(FIRST-this.sprayTicks)+1)/(LINK_CLOSE-LINK_OPEN+1)
+  }
   get secondQueued() { return this.shots===1 && this.shotIndex===1 && this.bufferedSpray>0 }
   get reversingTo() {
     return this.profile==='sport' && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
@@ -161,6 +181,7 @@ class Drive {
   }
 
   private dropSlide() {
+    this.tailTicks=0
     this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
     this.returnTicks=0
     this.trimming=false
@@ -169,6 +190,7 @@ class Drive {
   }
 
   private cancelJets() {
+    this.linkFirst=this.linkJet=false
     this.reverseHold=this.exitSide=this.switchFlash=0
     this.angleLoad=this.reentryTicks=this.carryTicks=this.driftChain=0
     this.linking=false
@@ -182,7 +204,12 @@ class Drive {
 
   private bankSlide() {
     this.linking=false
+    // Release the jet immediately but keep the tires sliding. A short tap
+    // needs a longer tail than a full drift to feel distinct from steering.
+    const coast=this.profile==='sport' && !this.counterTicks && this.drift*this.slideSide>.18
+    const tail=coast ? Math.round(14+6*this.pace+(this.driftReady?0:1)) : 0
     if (this.driftReady) {
+      this.linkFirst=this.linkJet=false
       this.bankCount++
       this.switchFlash=0
       this.cutExit=false
@@ -200,9 +227,14 @@ class Drive {
       }
     }
     this.dropSlide()
+    // Under active nitro, settle within a quarter-second so the next
+    // high-speed direction correction has full grip.
+    this.tailTicks=this.nitro>0?Math.min(15,tail):tail
   }
 
   private startSlide(side:number) {
+    this.tailTicks=0
+    this.linkFirst=false
     // Only a charged exit can link. A second tap without driving another
     // slide cannot extend the chain, bank extra gas or copy an unused shot.
     this.linking=this.reentryTicks>0
@@ -222,6 +254,8 @@ class Drive {
   private cutSlide() {
     // Match the chassis to the actual velocity, never to the course tangent.
     this.yawRate=this.drift=this.steer=this.angleLoad=0
+    this.tailTicks=0
+    this.linkFirst=false
     this.heading=this.travelAngle
     this.cutFlash=1
     this.cutExit=true
@@ -233,7 +267,9 @@ class Drive {
     else if (this.shots) this.sprayTicks=SECOND-this.sinceShot
   }
 
-  private fireSpray(carried=false) {
+  private fireSpray(carried:boolean, manual:boolean) {
+    this.linkJet=manual && !carried && this.shotIndex===1 && this.linkReady
+    this.linkFirst=manual && !carried && !this.shotIndex && this.linkReady
     this.carryTicks=0
     this.shots=carried?0:this.shots-1
     this.shotIndex++
@@ -245,7 +281,7 @@ class Drive {
     this.bufferedSecond=0
     this.sprayTicks=this.shots ? SECOND : 0
     this.doubleThrust=this.shotIndex===2
-    this.mini=this.doubleThrust ? .93 : .78
+    this.mini=this.linkJet ? 1.13 : this.doubleThrust ? .93 : .78
     this.burstKind=this.nitro>0 ? 'combo' : this.shotIndex===2 ? 'double' : 'single'
     this.burstFlash=1
     if (this.shotIndex===2) this.cutTicks=0
@@ -256,6 +292,7 @@ class Drive {
     this.glow = Math.max(0, this.glow - DT * 1.25)
     this.nitro = Math.max(0, this.nitro - DT)
     this.mini = Math.max(0, this.mini - DT)
+    if(!this.mini)this.linkJet=false
     this.burstFlash=Math.max(0,this.burstFlash-DT/.37)
     this.cutFlash=Math.max(0,this.cutFlash-DT/.44)
     this.switchFlash=Math.max(0,this.switchFlash-DT/.38)
@@ -365,8 +402,8 @@ class Drive {
       }
       const auto=!this.technical || input.autoSpray
       if(!this.shotIndex || this.sinceShot>=GAP){
-        if(this.carryTicks && (this.bufferedSpray || (auto && !this.shotIndex)))this.fireSpray(true)
-        else if(this.shots && (this.bufferedSpray || (auto && (!this.shotIndex || this.sinceShot>=14)))) this.fireSpray()
+        if(this.carryTicks && (this.bufferedSpray || (auto && !this.shotIndex)))this.fireSpray(true,!auto)
+        else if(this.shots && (this.bufferedSpray || (auto && (!this.shotIndex || this.sinceShot>=14)))) this.fireSpray(false,!auto)
       }
     }
     if(free){
@@ -399,11 +436,14 @@ class Drive {
     // Resuming the original direction still needs a held drift key.
     if(inward>.15 && (this.drift*side>0 || this.entryTicks>0))this.straightening=false
     if(this.entryTicks)this.entryTicks--
-    const pulling=this.straightening || this.canCut
+    const pulling=this.straightening || this.canCut || (!side && turn*this.drift<0)
     const lock=Math.max(0,this.steer*side)
     const slide=pulling?0:side*(.62+.38*lock)
     const swapping=side*this.drift<0
-    const attack=(7.15-1.75*pace)*(this.linking?1.24:1)
+    // Let a deliberate tap break traction quickly, without amplifying a
+    // one-frame steering correction or a high-speed feint.
+    const bite=this.entryTicks>=3 && this.entryTicks<=6 && inward>.15 ? 2.25 : 0
+    const attack=(7.15-1.75*pace+bite)*(this.linking?1.24:1)
     // A direction lift trims an ongoing drift. Releasing Shift actually
     // recovers grip; countersteering is the quickest exit.
     const trim=3.25-.5*pace
@@ -413,7 +453,12 @@ class Drive {
     const rate=swapping?16-3*pace:pulling?10.2-2.9*pace:
       !slide?6.2-1.6*pace:Math.abs(slide)<Math.abs(this.drift)?trim:restoring
     const holdTail=this.sideTicks && this.drift*side>.2
-    this.drift=approach(this.drift,swapping?0:holdTail?side*.21:slide,DT*rate)
+    if(pulling)this.tailTicks=0
+    if(this.tailTicks){
+      const reduce=Math.abs(this.drift)/this.tailTicks
+      this.drift=this.tailTicks===1 ? 0 : approach(this.drift,0,reduce)
+      this.tailTicks--
+    }else this.drift=approach(this.drift,swapping?0:holdTail?side*.21:slide,DT*rate)
     if(lock===1 && this.drift===side)this.trimming=false
     // Grip breaks quickly. Continued steering then opens the chassis angle
     // over a longer interval, independently of the velocity direction.
@@ -436,8 +481,9 @@ class Drive {
       const linked=this.nitro>0 && this.mini>0
       const second=this.mini>0 && this.doubleThrust
       const target=this.technical && linked ? (second?92:88) : this.nitro>0 ? 83 : second ? 76 : 69
-      // Strong initial bite for each press. Fade the extra thrust over 150 ms.
-      const pulse=this.mini>0 ? Math.max(0,1-this.sinceShot/9)*34 : 0
+      // A timed Link blends the second pulse into the first with a longer
+      // push. The maximum speed and cost are the same as an ordinary double.
+      const pulse=this.mini>0 ? Math.max(0,1-this.sinceShot/(this.linkJet?13:9))*(this.linkJet?46:34) : 0
       let thrust=30
       // Carry the tail of a nitro boost through a fresh jet instead of
       // slowing towards the lower, unlinked spray target on the press.
@@ -498,12 +544,22 @@ class Drive {
       lock*=1-.30*speedMix*tap
       response+=speedMix*((turn ? .50 : .54)-response)
     }
-    const goal=lock*this.speed/turnRadius
+    // The rear breaks loose before the front tires are fully loaded. Let the
+    // body open faster than the path tightens, especially on short taps.
+    const loadLoss=this.slideSide && !pulling ? .03*slip*(1-this.angleLoad) : 0
+    const goal=lock*(1-loadLoss)*this.speed/turnRadius
+    if(!turn && this.tailTicks>14)response*=.7
     this.yawRate+=(goal-this.yawRate)*response
     const yaw=this.yawRate*DT
     const a=this.travelAngle+yaw*.5
+    const previousSlip=this.slipAngle
     this.travelAngle+=yaw
-    this.heading=this.travelAngle+this.drift*(.31+.21*this.angleLoad-.13*pace)+this.steer*.03*Math.min(1,v/15)
+    // Ease into deep lock. A brief tap still has controllable slip, while a
+    // sustained input opens the body across the velocity vector.
+    const load=this.angleLoad*this.angleLoad*(3-2*this.angleLoad)
+    const targetSlip=this.drift*(.37+.48*load-.12*pace)+this.steer*.03*Math.min(1,v/15)
+    const trim=this.slideSide && !turn && !pulling && previousSlip*this.drift>0
+    this.heading=this.travelAngle+(trim ? approach(previousSlip,targetSlip,3*DT) : targetSlip)
     const f=this.track.sample(this.s)
     const along=this.speed*DT*Math.cos(a)
     const across=this.offset+this.speed*DT*Math.sin(a)
@@ -611,7 +667,8 @@ class Drive {
     }
     const force = Math.abs(this.drift) * Math.max(0, this.steer * this.slideSide)
     this.charge += force * DT
-    if (!this.driftReady && this.charge >= (this.linking?.14:.18)) {
+    const minimum=this.profile==='sport' ? (this.linking?.12:.14) : .18
+    if (!this.driftReady && this.charge >= minimum) {
       this.driftReady=true
       this.driftChain++
     }

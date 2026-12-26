@@ -236,7 +236,14 @@ async function freeCorner(){
   await p.keyboard.down('ShiftRight');await step(p,55);await p.keyboard.up('ShiftRight')
   assert.match(await p.textContent('#pop'),/断位/)
   await shot(p,'freeCut')
-  await manualDouble(p,()=>p.keyboard.press('w')) // hold ↑, tap W twice
+  await step(p,140)
+  assert.match(await p.textContent('#pop'),/Link/)
+  await p.keyboard.press('w') // Keep ↑ down through a cut and a Link double.
+  await step(p,150)
+  assert.match(await p.textContent('#pop'),/一喷.*快按 W/)
+  await p.keyboard.press('w')
+  await step(p,65)
+  assert.match(await p.textContent('#pop'),/断位.*双喷.*Link 喷/)
   assert.equal(await p.textContent('#rightKey'),'→','spray taps must not switch steering layouts')
   await shot(p,'freeExit')
   for(let i=0;i<40&&!await p.isVisible('#overlay');i++)await cruise(p,2200)
