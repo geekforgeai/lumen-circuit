@@ -122,12 +122,17 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
       hint=touch?'轻点'+direction+'转回正':'轻点 '+drivingKey(side,throttleKey)+' 向'+direction+'回正'
     }else if(!sport && d.hit>.55)hint='擦碰护栏　·　向路中转向'
     const auto=autoSpray(),key=touch?'小喷':drivingKey('throttle',throttleKey)
+    const angle=Math.round(Math.abs(d.slipAngle)*180/Math.PI)
     if(d.canCut && !d.shotIndex)hint='再点 '+(touch?'漂移':keyLabel('drift'))+'　·　断位收车'
     else if(d.shots && d.gas>=1 && !d.nitro)hint='可接 '+(touch?'N₂O':keyLabel('nitro'))+' 氮气加速'
     else if(d.glow>.1 && !d.hit)hint='追光弯　·　集气 +10%'
     if(sport && !d.hit && !d.wrongWay){
       const cue=cornerGuide(track,d)
-      if(cue){
+      // Keep the lower prompt and its timing bar available for exit sprays.
+      if(d.coastingDrift && angle>7 && cue?.action!=='correct'){
+        const pull=d.drift>0 ? (touch?'左转':left) : (touch?'右转':right)
+        hint='余滑 '+angle+'°　·　轻点 '+pull+' 拉正'
+      }else if(cue){
         const direction=cue.side==='left'?'左':'右'
         const button=touch?direction+'转':drivingKey(cue.side,throttleKey)
         if(cue.action==='correct')hint='轻点 '+button+'　·　向'+direction+'微调'
@@ -149,12 +154,11 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     }else if(d.s>=136 && d.s<264)driftTip='保持漂移'
     else if(d.s>=264 && d.s<305)driftTip='松开转向和漂移'
     let message=d.nitro>.1?'N₂O  加速':''
-    const angle=Math.round(Math.abs(d.slipAngle)*180/Math.PI)
     if(d.driftReady){
       message=sport && d.driftChain>1?'连漂 ×'+d.driftChain+' · '+(d.doubleReady?'双喷':'小喷'):driftTip
       if(sport && angle>4)message+='　'+angle+'°'
     }else if(sport && d.coastingDrift && angle>3){
-      message='点漂　'+angle+'°'
+      message='点漂'
     }else if(sport && d.sliding && angle>4){
       message='起漂　'+angle+'°'
     }

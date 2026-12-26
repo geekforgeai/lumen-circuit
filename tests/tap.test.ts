@@ -28,8 +28,10 @@ test('deep drift opens the body progressively and leaves clearance for both shou
     assert.ok(margin<wallLimit(10,0) && margin>wallLimit(10,Math.PI/2))
     assert.equal(margin,wallLimit(10,-d.slipAngle))
     run(d,6)
-    assert.ok(deg(d.slipAngle)*side>19)
+    assert.ok(deg(d.slipAngle)*side>peak*.85)
     run(d,18)
+    assert.ok(deg(d.slipAngle)*side>10 && d.coastingDrift)
+    run(d,24)
     assert.equal(d.slipAngle,0)
   }
 })
@@ -49,7 +51,8 @@ test('a 100 ms tap leaves a visible, finite tail with or without the steering ke
     assert.ok((car.travelYaw-yaw)*side>0,reason)
     run(car,6,lift)
     assert.ok(car.drift*side>0 && deg(car.slipAngle)*side<residual,reason)
-    run(car,12,lift)
+    // A tap settles before a deep slide, even with the wheel held in.
+    run(car,24,lift)
     assert.equal(car.drift,0,reason)
     assert.equal(car.gas,stock,reason)
     assert.deepEqual([car.bankCount,car.shots,car.miniCount],[0,0,0],reason)

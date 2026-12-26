@@ -50,6 +50,10 @@ test('lifting both keys leaves a small predictable yaw carry without cancelling 
     step(car, 22)
     const carry = side * deg(car.travelYaw - before)
     assert.ok(carry > 1 && carry < 2)
+    assert.ok(car.coastingDrift && side * deg(car.slipAngle) > 15)
+    assert.equal(car.shots, 2)
+    step(car, 26)
+    assert.ok(Math.abs(side * deg(car.travelYaw - before) - carry) < .01)
     assert.equal(car.drift, 0)
     assert.equal(car.shots, 2)
   }
@@ -88,12 +92,16 @@ test('a short neutral gap can restore a slide but cannot extend the continuous s
 
 test('the straightaway cue warns only for an impending crossing and reads both upcoming turns', () => {
   const track = createCourse()
-  const car = {s: 330, speed: 75, offset: 0, travelYaw: 0, heading: 0, drift: 0, steer: 0, canCut: false}
+  const car = {s: 330, speed: 75, offset: 0, travelYaw: 0, heading: 0, drift: 0, steer: 0, canCut: false, coastingDrift: false}
   for (const side of [-1, 1]) {
     const close = {...car, offset: side * 6}
     assert.equal(cornerGuide(track, close), undefined)
     assert.equal(cornerGuide(track, {...close, travelYaw: -side * .08}), undefined)
     assert.deepEqual(cornerGuide(track, {...close, travelYaw: side * .08}),
+      {action: 'correct', side: side === 1 ? 'left' : 'right'})
+    const sliding = {...close, drift: -side * .8, heading: -side * .5, travelYaw: side * .08}
+    assert.equal(cornerGuide(track, sliding), undefined)
+    assert.deepEqual(cornerGuide(track, {...sliding, coastingDrift: true}),
       {action: 'correct', side: side === 1 ? 'left' : 'right'})
     const bend = track.segments.find(seg => Math.sign(seg.k) === side)!
     const dir = side === 1 ? 'right' : 'left'

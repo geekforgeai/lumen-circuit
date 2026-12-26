@@ -36,7 +36,7 @@ test('a short correction during initial breakaway can resume the original slide 
   }
 })
 
-test('a direction lift trims the drift more gently than releasing Shift, then same-side input restores lock',()=>{
+test('a direction lift trims a held drift while a full release carries its angle',()=>{
   for(const speed of [48,68,83])for(const side of [-1,1]){
     const d=slide(side,40,speed),exit=slide(side,40,speed)
     const peak=deg(d.slipAngle)
@@ -48,7 +48,8 @@ test('a direction lift trims the drift more gently than releasing Shift, then sa
       assert.ok(current<angle && angle-current<3.1)
       angle=current
     }
-    assert.ok(angle>deg(exit.slipAngle)+2 && angle<peak*.75)
+    assert.ok(angle<peak*.75 && deg(exit.slipAngle)>peak*.85)
+    assert.ok(exit.coastingDrift && exit.bankCount===1)
     assert.ok(d.driftReady && d.bankCount===0)
     advance(d,12,turn(side))
     assert.ok(deg(d.slipAngle)>peak*.94)
@@ -63,7 +64,9 @@ test('under sustained nitro the nose settles with limited yaw carry and no count
       const d=slide(side),start=d.travelYaw
       advance(d,n,turn(-side))
       advance(d,15)
-      assert.ok(d.nitro>0 && deg(d.slipAngle)<.01)
+      assert.ok(d.nitro>0)
+      if(n===0)assert.ok(d.coastingDrift && deg(d.slipAngle)>25)
+      else assert.ok(!d.coastingDrift && deg(d.slipAngle)<.01)
       assert.equal(d.switchCount,0)
       return (d.travelYaw-start)*side*180/Math.PI
     })

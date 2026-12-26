@@ -30,7 +30,8 @@ test('each speed builds an adjustable slip angle, with more carry after a fast r
     const yaw=car.travelYaw
     const coast={...gas,throttle:false}
     let frames=0
-    while(car.drift && frames<35){car.step(coast);frames++}
+    while(car.drift && frames<60){car.step(coast);frames++}
+    assert.ok(!car.drift && frames>=30 && frames<60)
     const carry=deg(car.travelYaw-yaw)
     run(car,30,coast)
     const settled=car.travelYaw

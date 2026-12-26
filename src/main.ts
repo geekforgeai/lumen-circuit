@@ -157,7 +157,7 @@ function guide(){
     ['复位　·　暂停',keyLabel('reset',true)+'　·　'+keyLabel('pause',true)]
   ]
   const guideText='车速达到 60 km/h 后，右转时按住 '+slide+' 入漂。'+
-    (profile==='sport'?'高速入漂时轻点左转，再按回右转可侧身。出弯轻点左转拉正。蓄好小喷后，按住 '+slide+' 持续左转 0.2 秒可换左漂。'+
+    (profile==='sport'?'高速入漂时轻点左转，再按回右转可侧身。松开 '+slide+' 后车尾会继续滑，轻点左转可快速拉正。蓄好小喷后，按住 '+slide+' 持续左转 0.2 秒可换左漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
   if(profile==='sport')data.push(

@@ -3,7 +3,7 @@ import { wallLimit, type createDrive } from './drive.ts'
 
 type Course = ReturnType<typeof createCourse>
 type Motion = Pick<ReturnType<typeof createDrive>,
-  's' | 'offset' | 'travelYaw' | 'speed' | 'steer' | 'heading' | 'drift' | 'canCut'>
+  's' | 'offset' | 'travelYaw' | 'speed' | 'steer' | 'heading' | 'drift' | 'canCut' | 'coastingDrift'>
 
 // Advice only. The steering model never receives a suggested direction.
 export function cornerGuide(track: Course, car: Motion) {
@@ -19,7 +19,7 @@ export function cornerGuide(track: Course, car: Motion) {
   const lateral = car.speed * Math.sin(car.travelYaw)
   const sign = Math.sign(lateral)
   const space = wallLimit(track.halfWidth, car.heading) - sign * car.offset
-  if (car.speed > 40 && Math.abs(car.steer) < .15 && Math.abs(car.drift) < .2 &&
+  if (car.speed > 40 && Math.abs(car.steer) < .15 && (car.coastingDrift || Math.abs(car.drift) < .2) &&
       Math.abs(lateral) > 2 && space < Math.abs(lateral) * Math.min(.65, untilBend)) {
     return {action: 'correct', side: sign > 0 ? 'left' : 'right'} as const
   }

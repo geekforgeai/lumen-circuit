@@ -58,7 +58,7 @@ class Drive {
   private sideTicks = 0
   private trimming = false
   private angleLoad = 0
-  private tailTicks = 0
+  private coast?: {elapsed:number, duration:number, drift:number, load:number}
   private reentryTicks = 0
   private carryTicks = 0
   private linking = false
@@ -134,7 +134,7 @@ class Drive {
   get sliding() { return this.slideSide*this.drift>0 }
   get doubleReady() { return this.charge >= .38 || this.pullReady }
   get slipAngle() { return this.heading-this.travelAngle }
-  get coastingDrift() { return this.tailTicks>0 }
+  get coastingDrift() { return !!this.coast }
   get canLinkSpray() { return this.carryTicks>0 }
   // Link is a delayed first press followed by a tight second press. It is
   // independent of carrying an unused jet into the next drift.
@@ -173,7 +173,7 @@ class Drive {
     this.offset = this.speed = this.travelAngle = this.heading = this.steer = 0
     this.yawRate = this.wallNormal = this.steeringTicks = 0
     this.grazeTicks=0
-    this.drift = this.nitro = this.mini = this.boost = this.glow = 0
+    this.angleLoad = this.drift = this.nitro = this.mini = this.boost = this.glow = 0
     this.reverseDelay = this.hit = this.bounce = this.contact = 0
     this.wrongWay = false
     this.dropSlide()
@@ -181,7 +181,7 @@ class Drive {
   }
 
   private dropSlide() {
-    this.tailTicks=0
+    this.coast=undefined
     this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
     this.returnTicks=0
     this.trimming=false
@@ -192,7 +192,8 @@ class Drive {
   private cancelJets() {
     this.linkFirst=this.linkJet=false
     this.reverseHold=this.exitSide=this.switchFlash=0
-    this.angleLoad=this.reentryTicks=this.carryTicks=this.driftChain=0
+    // Braking cancels jets immediately. Leave tire recovery to updateSlip.
+    this.reentryTicks=this.carryTicks=this.driftChain=0
     this.linking=false
     this.shots=this.sprayTicks=this.shotIndex=this.sinceShot=this.bufferedSpray=0
     this.bufferedSecond=0
@@ -204,10 +205,9 @@ class Drive {
 
   private bankSlide() {
     this.linking=false
-    // Release the jet immediately but keep the tires sliding. A short tap
-    // needs a longer tail than a full drift to feel distinct from steering.
+    // Settle rewards on release. Tire grip recovers separately, according
+    // to the angle actually reached, even if the driver trimmed it earlier.
     const coast=this.profile==='sport' && !this.counterTicks && this.drift*this.slideSide>.18
-    const tail=coast ? Math.round(14+6*this.pace+(this.driftReady?0:1)) : 0
     if (this.driftReady) {
       this.linkFirst=this.linkJet=false
       this.bankCount++
@@ -227,13 +227,16 @@ class Drive {
       }
     }
     this.dropSlide()
-    // Under active nitro, settle within a quarter-second so the next
-    // high-speed direction correction has full grip.
-    this.tailTicks=this.nitro>0?Math.min(15,tail):tail
+    if(coast){
+      const depth=clamp((Math.abs(this.slipAngle)-.12)/.6,0,1)
+      const duration=15+22*depth+10*this.pace
+      this.coast={elapsed:0,duration,drift:this.drift,load:this.angleLoad}
+    }
   }
 
   private startSlide(side:number) {
-    this.tailTicks=0
+    this.coast=undefined
+    this.straightening=false
     this.linkFirst=false
     // Only a charged exit can link. A second tap without driving another
     // slide cannot extend the chain, bank extra gas or copy an unused shot.
@@ -254,7 +257,8 @@ class Drive {
   private cutSlide() {
     // Match the chassis to the actual velocity, never to the course tangent.
     this.yawRate=this.drift=this.steer=this.angleLoad=0
-    this.tailTicks=0
+    this.coast=undefined
+    this.straightening=false
     this.linkFirst=false
     this.heading=this.travelAngle
     this.cutFlash=1
@@ -420,6 +424,26 @@ class Drive {
   private updateSlip(turn:number) {
     const side=this.slideSide, pace=this.pace
     const inward=side*turn
+    // A late countersteer still pulls the nose back after the cut window
+    // closes. Keep the wheel damped through recovery without granting a cut.
+    if(!side && !this.drift)this.straightening=false
+    if(this.coast){
+      const c=this.coast
+      if(turn*c.drift<0){
+        this.coast=undefined
+        this.straightening=true
+      }else{
+        // Preserve the initial angle, then recover traction progressively.
+        // Holding the original direction stretches the arc but cannot
+        // replenish slip, earn charge or keep the tires loose indefinitely.
+        c.elapsed+=turn*c.drift>0 ? .85 : 1
+        const t=Math.min(1,c.elapsed/c.duration)
+        this.drift=c.drift*(1-t*t*(3-2*t))
+        this.angleLoad=c.load*(1-t*t)
+        if(t===1)this.coast=undefined
+        return
+      }
+    }
     // Time the tap from the initial countersteer, not the first Shift tick.
     // Keep the rear loose through the tap, but require a deliberate return.
     if(inward<-.15 && !this.straightening && this.entryTicks && this.speed>=54 && this.drift*side>0)
@@ -444,8 +468,7 @@ class Drive {
     // one-frame steering correction or a high-speed feint.
     const bite=this.entryTicks>=3 && this.entryTicks<=6 && inward>.15 ? 2.25 : 0
     const attack=(7.15-1.75*pace+bite)*(this.linking?1.24:1)
-    // A direction lift trims an ongoing drift. Releasing Shift actually
-    // recovers grip; countersteering is the quickest exit.
+    // A direction lift with Shift held trims an ongoing drift.
     const trim=3.25-.5*pace
     if(!slide || swapping)this.trimming=false
     else if(!turn && this.speed>=54 && this.drift*side>.62)this.trimming=true
@@ -453,12 +476,7 @@ class Drive {
     const rate=swapping?16-3*pace:pulling?10.2-2.9*pace:
       !slide?6.2-1.6*pace:Math.abs(slide)<Math.abs(this.drift)?trim:restoring
     const holdTail=this.sideTicks && this.drift*side>.2
-    if(pulling)this.tailTicks=0
-    if(this.tailTicks){
-      const reduce=Math.abs(this.drift)/this.tailTicks
-      this.drift=this.tailTicks===1 ? 0 : approach(this.drift,0,reduce)
-      this.tailTicks--
-    }else this.drift=approach(this.drift,swapping?0:holdTail?side*.21:slide,DT*rate)
+    this.drift=approach(this.drift,swapping?0:holdTail?side*.21:slide,DT*rate)
     if(lock===1 && this.drift===side)this.trimming=false
     // Grip breaks quickly. Continued steering then opens the chassis angle
     // over a longer interval, independently of the velocity direction.
@@ -548,7 +566,9 @@ class Drive {
     // body open faster than the path tightens, especially on short taps.
     const loadLoss=this.slideSide && !pulling ? .03*slip*(1-this.angleLoad) : 0
     const goal=lock*(1-loadLoss)*this.speed/turnRadius
-    if(!turn && this.tailTicks>14)response*=.7
+    // The chassis can stay sideways after the path stops curving. At high
+    // speed limit the extra yaw so lifting does not steer into the wall.
+    if(!turn && this.coast)response*=.94
     this.yawRate+=(goal-this.yawRate)*response
     const yaw=this.yawRate*DT
     const a=this.travelAngle+yaw*.5
@@ -558,7 +578,7 @@ class Drive {
     // sustained input opens the body across the velocity vector.
     const load=this.angleLoad*this.angleLoad*(3-2*this.angleLoad)
     const targetSlip=this.drift*(.37+.48*load-.12*pace)+this.steer*.03*Math.min(1,v/15)
-    const trim=this.slideSide && !turn && !pulling && previousSlip*this.drift>0
+    const trim=(this.coast || this.slideSide && !turn) && !pulling && previousSlip*this.drift>0
     this.heading=this.travelAngle+(trim ? approach(previousSlip,targetSlip,3*DT) : targetSlip)
     const f=this.track.sample(this.s)
     const along=this.speed*DT*Math.cos(a)
@@ -606,7 +626,7 @@ class Drive {
       }
       this.travelAngle=-sign*clamp(.36*impact,.075,.24)
       this.heading=this.travelAngle
-      this.yawRate=this.drift=this.mini=this.nitro=0
+      this.yawRate=this.angleLoad=this.drift=this.mini=this.nitro=0
       this.dropSlide()
       this.cancelJets()
     }
