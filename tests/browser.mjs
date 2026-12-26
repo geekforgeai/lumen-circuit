@@ -62,6 +62,15 @@ async function reapplyThrottle(p,key){
   await p.keyboard.up(key)
   await p.keyboard.down(key)
 }
+async function freezeRace(p){
+  await p.locator('#race').waitFor({state:'visible'})
+  await p.evaluate(()=>window.freeze())
+  await p.waitForFunction(()=>window.queue.length>0,null,{polling:100})
+}
+const unfreeze=p=>p.evaluate(()=>{
+  window.testClock=0
+  for(const frame of window.queue.splice(0))requestAnimationFrame(frame)
+})
 const begin=async(p,sprint=false)=>{
   if(sprint){
     await p.click('#sprint')
@@ -69,9 +78,7 @@ const begin=async(p,sprint=false)=>{
     await shot(p,'difficulty')
     await p.click('#choices button:first-child')
   }else await p.locator('#start').click()
-  await p.locator('#race').waitFor({state:'visible'})
-  await p.evaluate(()=>window.freeze())
-  await p.waitForFunction(()=>window.queue.length>0,null,{polling:100})
+  await freezeRace(p)
   if(sprint)await shot(p,'grid')
   await step(p,3200)
 }
@@ -544,9 +551,7 @@ async function showroom(){
       assert.ok((await p.textContent('#content')).includes(name))
       await tap('#choices button:first-child')
     }
-    await p.locator('#race').waitFor({state:'visible'})
-    await p.evaluate(()=>window.freeze())
-    await p.waitForFunction(()=>window.queue.length>0,null,{polling:100})
+    await freezeRace(p)
     await step(p,3200)
     await cruise(p,3870)
     assert.ok(Number(await p.textContent('#km'))>80)
@@ -556,10 +561,7 @@ async function showroom(){
     await shot(p,'stage-drive-'+id)
     await tap('#pauseRace')
     await tap('#choices button:nth-child(3)')
-    await p.evaluate(()=>{
-      window.testClock=0
-      for(const frame of window.queue.splice(0)) requestAnimationFrame(frame)
-    })
+    await unfreeze(p)
     assert.ok((await p.textContent('#trackBadge')).includes(name))
   }
   await p.reload()
@@ -567,12 +569,123 @@ async function showroom(){
   await p.close()
   console.log('eleven cars, paint, nine tracks, trials, bridge grid and persistence verified')
 }
+async function training(touch){
+  const p=await open(touch)
+  const activate=selector=>touch?p.tap(selector):p.click(selector)
+  const suffix=touch?'touch':'desktop'
+  const session=touch?await p.context().newCDPSession(p):null
+  const points=[]
+  async function steer(held){
+    if(touch){
+      if(!held){
+        await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+        points.length=0
+        return
+      }
+      for(const key of ['ArrowRight','ShiftLeft']){
+        points.push(await centre(p,'#touch [data-key="'+key+'"]',points.length+1))
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points})
+      }
+    }else{
+      for(const key of ['ArrowUp','ArrowRight','ShiftRight']){
+        if(held)await p.keyboard.down(key)
+        else await p.keyboard.up(key)
+      }
+    }
+  }
+  const original=await p.textContent('#trackBadge')
+  await activate('#training')
+  await p.locator('dialog#school[open]').waitFor()
+  await activate('#school [data-section="2"]')
+  await activate('#school [data-speed="180"]')
+  await shot(p,'school-'+suffix)
+  await activate('#beginDrill')
+  await freezeRace(p)
+  for(let attempt=0;attempt<2;attempt++){
+    if(attempt)await activate('#tryAgain')
+    await step(p,2160)
+    assert.ok(Number(await p.textContent('#km'))>145,'practice should start at speed')
+    await steer(true)
+    await step(p,attempt?570:420)
+    assert.ok(await p.isVisible('#telemetry'))
+    assert.match(await p.textContent('#telemetry'),/°/)
+    if(touch)assert.equal(await p.locator('#touch .down').count(),2)
+    else assert.ok(await p.locator('#keys kbd.held').count()>=2)
+    if(attempt){
+      const telemetry=await p.textContent('#telemetry')
+      assert.match(await p.textContent('#pop'),/双喷/)
+      assert.match(telemetry,/上次/)
+      assert.match(telemetry,/本次/)
+      assert.doesNotMatch(telemetry,/NaN|undefined/)
+      await shot(p,'drill-'+suffix)
+    }
+    await steer(false)
+    await step(p,250)
+  }
+  await activate('#watch')
+  await p.locator('#reviewBar').waitFor({state:'visible'})
+  const quarter='#reviewBar [data-rate="0.25"]'
+  const cursor=async()=>Number(await p.inputValue('#scrub'))
+  await activate(quarter)
+  assert.equal(await p.getAttribute(quarter,'aria-pressed'),'true')
+  const start=await cursor()
+  await step(p,320)
+  const elapsed=(await cursor())-start
+  assert.ok(elapsed>0 && elapsed<.13,'quarter-speed playback advanced by '+elapsed)
+  await activate('#playPause')
+  const paused=await cursor()
+  await step(p,200)
+  assert.equal(await cursor(),paused)
+  // Move the real range control. A touch overlay or a clipped range must fail.
+  await activate('#scrub')
+  await step(p,40)
+  assert.ok(await cursor()>paused)
+  if(!touch)assert.ok(await p.locator('#keys kbd.held').count()>=2,'playback lost recorded keys')
+  await activate('#overhead')
+  await step(p,75)
+  await shot(p,'replay-'+suffix)
+  const here=await cursor()
+  await activate('#stepNext')
+  await step(p,55)
+  assert.ok(await cursor()>here)
+  await activate('#stepBack')
+  await step(p,55)
+  assert.ok(Math.abs(await cursor()-here)<=1/60+.00001)
+  await activate('#exitReplay')
+  assert.ok(!await p.isVisible('#reviewBar'))
+  await step(p,2200)
+  assert.ok(await p.isVisible('#watch'))
+  await activate('#pauseRace')
+  await activate('#choices button:has-text("回大厅")')
+  await unfreeze(p)
+  assert.equal(await p.textContent('#trackBadge'),original)
+  assert.ok(!await p.isVisible('#telemetry'))
+
+  // Trial replay must be read-only and return to the existing pause menu.
+  await begin(p)
+  if(!touch)await p.keyboard.down('ArrowUp')
+  await step(p,950)
+  await activate('#pauseRace')
+  if(!touch)await p.keyboard.up('ArrowUp')
+  const raceTime=await p.textContent('#time')
+  await activate('#choices button:has-text("慢动作回放")')
+  await p.locator('#reviewBar').waitFor({state:'visible'})
+  await step(p,250)
+  assert.ok(await cursor()>0)
+  await activate('#exitReplay')
+  assert.equal(await p.textContent('#heading'),'暂停比赛')
+  assert.ok(await p.isVisible('#overlay'))
+  assert.equal(await p.textContent('#time'),raceTime)
+  await p.close()
+  console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
+}
 try{
-  if(process.argv.includes('--showroom'))await showroom()
+  if(process.argv.includes('--training')){await training(false);await training(true)}
+  else if(process.argv.includes('--showroom'))await showroom()
   else{
-    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner()}
+    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false)}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom()}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true)}
   }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

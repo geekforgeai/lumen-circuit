@@ -41,6 +41,7 @@ const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
 const BUFFER = 8
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step)
+const neutralDrift = {bite:.5,radiusTrim:0,inertia:1,efficiency:1}
 
 /** Maximum offset of the car centre from the course line before contact. */
 export function wallLimit(halfWidth:number, heading:number) {
@@ -150,17 +151,28 @@ class Drive {
   profile:Handling
   get free(){return this.profile!=='assist'}
   readonly carId:number
-  private readonly tune:{speed:number,thrust:number,turn:number,grip:number}
+  private readonly tune:{speed:number,thrust:number,turn:number,grip:number,drift:typeof neutralDrift}
+  private get tires(){return this.profile==='deep'?this.tune.drift:neutralDrift}
   private laneOffset=0
   constructor(track: Track, profile:Handling='assist',carId=7) {
     this.track=track
     this.profile=profile
     const car=vehicles.find(v=>v.id===carId)??vehicles[0]
     this.carId=car.id
-    // Neutral multipliers on the original car. Keep slip and jet timing common
-    // to the whole grid; tune cruising, acceleration and off-drift turn-in.
+    // Ratings are relative to car 07. Drift stability and steering shorten
+    // the transition into a turn. Fast, heavy cars carry rotation longer.
+    // Nitro collection varies, but every car uses the same jet timing.
     const [speed,thrust,turn,grip]=car.stats.map((n,i)=>n-vehicles[0].stats[i])
-    this.tune={speed:speed*.16,thrust:1+thrust*.008,turn:1+turn*.008,grip:1-grip*.012}
+    const agility=grip+.5*turn
+    this.tune={
+      speed:speed*.16,thrust:1+thrust*.008,turn:1+turn*.008,grip:1-grip*.012,
+      drift:{
+        bite:.5+clamp(agility/45,0,.3),
+        radiusTrim:agility*.001,
+        inertia:1-grip*.006+(speed-turn)*.002,
+        efficiency:1+grip*.006
+      }
+    }
   }
 
   get travelYaw() { return this.travelAngle }
@@ -202,6 +214,15 @@ class Drive {
     this.distance = Math.min(0, distance)
     this.s = (this.track.length + this.distance) % this.track.length
     this.offset = offset
+  }
+
+  /** Drills can begin midway through a lap. Count fresh tire load right
+   * from the selected marker without pre-awarding any timing gates. */
+  practiceGrid(s:number,kph:number) {
+    this.grid(s?s-this.track.length:0,0)
+    this.furthest=this.distance
+    this.speed=kph/3.6
+    this.gas=2
   }
 
   /** Place the car on the centre line at the same distance. No free progress or gas. */
@@ -280,7 +301,7 @@ class Drive {
     this.dropSlide(coast)
     if(coast){
       const depth=clamp((Math.abs(this.slipAngle)-.12)/.6,0,1)
-      const duration=15+22*depth+10*this.pace
+      const duration=(15+22*depth+10*this.pace)*this.tires.inertia
       this.coast={elapsed:0,duration,drift:this.drift,load:this.angleLoad}
     }
   }
@@ -559,7 +580,10 @@ class Drive {
   private get counterLoad() {
     if(!this.technical || !this.wasDrifting || !(this.driftReady || this.exitSide))return 0
     const fast=clamp((this.speed-54)/18,0,1)
-    return -(this.slideSide||this.exitSide)*.32*fast*clamp((this.reverseHold-7)/4,0,1)
+    // At cruising speed let the tail pass through centre progressively,
+    // even when the driver lifts the throttle just before the reversal.
+    const load=this.profile==='deep' ? .20+.12*fast : .32*fast
+    return -(this.slideSide||this.exitSide)*load*clamp((this.reverseHold-7)/4,0,1)
   }
 
   // Chassis rotation is independent of the velocity vector. Limit angular
@@ -569,7 +593,7 @@ class Drive {
     const closing=pulling || this.drift*this.slideSide<0 || (!this.drift && Math.abs(previous)>.06)
     const extra=this.profile==='deep'?clamp((Math.abs(previous)-.82)/.22,0,1):0
     const cap=this.aligningCut ? 12 : closing ? 8+2.5*extra : trim ? 3 : 3.7
-    const accel=this.aligningCut ? 360 : closing ? 225+95*extra : 125
+    const accel=this.aligningCut ? 360 : (closing ? 225+95*extra : 125)/this.tires.inertia
     const step=accel*DT
     const delta=target-previous
     const limit=clamp(Math.sqrt(2*accel*Math.abs(delta))-.5*step,step,cap)
@@ -607,10 +631,10 @@ class Drive {
         const t=Math.min(1,c.elapsed/c.duration)
         this.drift=c.drift*(1-t*t*(3-2*t))
         this.angleLoad=c.load*(1-t*t)
-          if(t===1){
-            this.coast=undefined
-            this.deepLock=0
-          }
+        if(t===1){
+          this.coast=undefined
+          this.deepLock=0
+        }
         return
       }
     }
@@ -655,11 +679,9 @@ class Drive {
     // over a longer interval, independently of the velocity direction.
     const load=slide && !swapping ? (resuming?Math.max(this.angleLoad,lock):lock) : 0
     this.angleLoad=approach(this.angleLoad,load,DT*(load>this.angleLoad?2:slide?2.9:4.2))
-    // Build the extra angle only while holding full lock. A lift trims the
-    // tail, while coasting above carries the stored slip into the exit.
-    // A brief lift can trim an established deep slide. Restoring full input
-    // catches the existing angle sooner, without making a new tap bite harder.
-    const loaded=this.angleLoad>=.98 || (this.deepLock>.32 && this.angleLoad>.80)
+    // Give a loaded rear axle about 100 ms to catch a steering correction.
+    // Starting a fresh deep slide still requires sustained full lock.
+    const loaded=this.angleLoad>=.98 || (this.deepLock>.32 && this.angleLoad>.68)
     const deep=this.profile==='deep' && lock>.95 && inward>0 && !pulling && !swapping && loaded
     this.deepLock=approach(this.deepLock,deep?1:0,DT*(deep?2:pulling?9:turn?4:3))
     if(!this.drift)this.angleLoad=0
@@ -718,7 +740,8 @@ class Drive {
     const fast=clamp((v-54)/18,0,1)
     // Let a partial slide turn sooner. A sustained drift tightens the line
     // as a boost tails off; at full boost the greater inertia still matters.
-    const grip=slip+.5*fast*slip*(1-slip)
+    const tires=this.tires
+    const grip=slip+tires.bite*fast*slip*(1-slip)
     // Spread the change of radius over the boost run-out. A few ticks of
     // coasting should not suddenly open the line under a held drift.
     const cornering=clamp((v-53)/8,0,1)*clamp((86-v)/22,0,1)
@@ -729,7 +752,10 @@ class Drive {
     // speed falls below boost pace. A pull immediately gives the driver priority.
     const full=clamp((this.deepLock-.32)/.68,0,1)
     const tighten=pulling?0:full*full*(3-2*full)*grip
-    const turnRadius=baseRadius-.5*tighten*Math.max(0,baseRadius-56-6*fast)
+    // Ease the car-specific steering advantage as the rear reaches full
+    // load. Sustained hairpins stay within a narrow range across the grid.
+    const radius=baseRadius-.5*tighten*Math.max(0,baseRadius-56-6*fast)
+    const turnRadius=radius*(1-tires.radiusTrim*grip*(1-.35*tighten))
     // Give the wheel five ticks to unwind, then progressively restore
     // steering through the direction change as the rear regains grip.
     const t=turn ? clamp((this.reverseHold-5)/9,0,1) : 0
@@ -771,7 +797,7 @@ class Drive {
       // At high speed reduce the initial inward sweep, then let the
       // remaining yaw decay along the same long, unassisted arc.
       const elapsed=this.coast.elapsed
-      if(!turn)response=1/(1/response+(11-5*fast)*depth*(1-.5*fast*Math.max(0,1-elapsed/6)))
+      if(!turn)response=1/(1/response+(11-5*fast)*tires.inertia*depth*(1-.5*fast*Math.max(0,1-elapsed/6)))
       else targetRate*=1-(.16+.18*fast*Math.max(0,1-elapsed/9))*depth
     }
     this.yawRate+=(targetRate-this.yawRate)*response
@@ -833,17 +859,24 @@ class Drive {
       // Repeated contact is a collision, so leaning on a rail is still costly.
       this.grazeTicks=18
       this.speed*=.975
+      if(this.profile==='deep' && this.yawRate*sign>0)this.yawRate*=.18
       const bounce=-sign*.035
       this.heading+=bounce-this.travelAngle
       this.travelAngle=bounce
     }else if(impact>0){
       this.hitSide=this.wallNormal
+      // Blend the first shallow strike into a full hit over 2–8 degrees.
+      // Repeated impacts pay the full cost. Every strike still cancels jets.
+      const scrape=this.profile==='deep' && this.speed>0 && !this.hit && !this.grazeTicks
+        ? clamp((.14-impact)/.10,0,1) : 0
       if(this.hit<.5){
-        this.speed*=clamp(.86-impact*.96,.38,.86)
+        const retained=clamp(.86-impact*.96,.38,.86)
+        this.speed*=retained+(.96-retained)*scrape
         this.hit=1
       }
-      this.travelAngle=-sign*clamp(.36*impact,.075,.24)
-      this.heading=this.travelAngle
+      const residual=this.slipAngle*scrape
+      this.travelAngle=-sign*(clamp(.36*impact,.075,.24)+.015*scrape)
+      this.heading=this.travelAngle+residual
       this.yawRate=this.slipRate=this.angleLoad=this.drift=this.mini=this.nitro=0
       this.dropSlide()
       this.cancelJets()
@@ -911,7 +944,7 @@ class Drive {
       this.driftReady=true
       this.driftChain++
     }
-    this.gas = Math.min(2, this.gas + .39 * force * Math.min(1.25, this.speed / 50) * DT)
+    this.gas = Math.min(2, this.gas + .39 * force * Math.min(1.25, this.speed / 50) * DT * this.tires.efficiency)
   }
 
   private advanceCourse(ds: number) {

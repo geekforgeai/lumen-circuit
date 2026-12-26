@@ -1,0 +1,104 @@
+/* Driving school and telemetry share the race palette. */
+#actions{top:26%;gap:.72rem}
+#actions button{height:4.42rem}
+#actions #training{background:linear-gradient(105deg,#053960f7,#0068a5ed);border-color:#76fbff}
+#training svg{color:#ffe24c}
+#keys kbd.held{background:#41eeff;color:#012649;border-color:#acfbff;box-shadow:0 0 .5em #38ebff77}
+#keys #driftKey.held{color:#062046;background:var(--y)}
+#school{font:inherit;position:fixed;inset:0;margin:auto;width:min(88vw,79rem);max-height:96dvh;
+  padding:2.6rem 3rem 2.1rem;border:.15rem solid #79edff;border-radius:1.15rem;overflow:auto;
+  color:white;background:linear-gradient(118deg,#164d85fa 0%,#0b2955fd 38%,#051837 100%);
+  box-shadow:0 1rem 5rem #00122c9c;touch-action:pan-y}
+#school::backdrop{background:#001633b8;backdrop-filter:blur(8px)}
+#school:after{content:'';position:absolute;top:0;left:0;width:42%;height:.48rem;background:#ffda0e;transform:skew(-35deg)}
+#school header small,#schoolMap b,#schoolMap em{font:900 italic max(10px,1rem) Arial,sans-serif;letter-spacing:.14em;color:#62f1ff}
+#school h2{font-weight:1000;letter-spacing:.03em;line-height:1.2;margin-top:.12em;font-size:3.1rem}
+#schoolCar{margin-left:auto;letter-spacing:.05em;background:#133762;padding:.5em 1.1em;transform:skew(-10deg);font-size:max(12px,1.3rem);border-left:.25em solid var(--y)}
+#closeSchool{margin-left:1.5rem;font-size:max(26px,2.75rem);width:max(40px,3.8rem);height:max(40px,3.8rem)}
+.drills{display:grid;grid-template-columns:40% 1fr;gap:2.6rem;margin:1.65rem 0}
+#schoolMap{border:1px solid #58c8fa55;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:.65rem;
+  background:linear-gradient(#388fc120 1px,transparent 1px),linear-gradient(90deg,#388fc120 1px,transparent 1px),radial-gradient(ellipse at 60% 40%,#0e3c68,#021937);background-size:1.6rem 1.6rem,1.6rem 1.6rem,100% 100%}
+#schoolMap svg{position:absolute;height:79%;max-width:95%;filter:drop-shadow(0 .25rem .45rem #051e39)}
+#schoolMap b,#schoolMap em{position:absolute;left:1.4rem;letter-spacing:.05em}
+#schoolMap b{top:1rem;color:white}
+#schoolMap em{bottom:1rem;color:#ffe04b}
+#schoolMap span{color:var(--c)}
+.drillForm{display:flex;flex-direction:column;justify-content:space-between}
+.exerciseList{display:grid;gap:.64rem;padding:0 .6rem}
+.exerciseList button,.paceSelect button,.playRow button{border:1px solid #5fb9ee7d;background:#133762;border-radius:.4rem}
+.exerciseList button{font-size:max(13px,1.8rem);display:flex;align-items:center;text-align:left;transform:skew(-10deg);height:4.55rem;min-height:32px;font-weight:900}
+.exerciseList i{color:#70dcff;font:950 italic 1.2em Arial;margin:0 1.25em 0 .85em}
+.exerciseList small{font:italic 900 .83em Arial,sans-serif;color:#a6d9f6;margin-left:auto;padding-right:1.3em}
+.exerciseList button[aria-pressed=true]{background:linear-gradient(98deg,#16f3f9,#79dcff);color:#002246;border-color:white;box-shadow:0 0 1rem #1bd8ff40}
+.exerciseList [aria-pressed=true] :is(i,small){color:#06395c}
+#lesson{font-weight:600;font-size:max(11px,1.25rem);line-height:1.6;min-height:3.2em;margin:.75em .5em;color:#d1ecff}
+.paceSelect,.playRow,.progressRow,#school footer,.angle,.lines,.rates{display:flex;align-items:center;gap:.65rem}
+.paceSelect{font-size:max(11px,1.2rem);color:#bcdffc;padding-left:.5rem}
+.paceSelect button{flex:1;height:max(30px,3.2rem);color:#fff}
+.paceSelect [aria-pressed=true],.playRow [aria-pressed=true]{background:var(--c);color:var(--n)}
+#school footer{justify-content:space-between;border-top:1px solid #76bbec38;padding-top:1.35rem;font-size:max(10px,1.15rem);line-height:1.65;color:#a7d0ec}
+#beginDrill{font-size:2.05rem;width:21rem;height:max(34px,4.7rem);margin-right:.9rem}
+#centerControls #watch,#centerControls #tryAgain{opacity:1;width:max(50px,5.5rem);color:#fff;font-size:max(12px,1.3rem);font-weight:900}
+#centerControls #watch{background:#03578ce5}
+#centerControls #watch:disabled{opacity:.58;cursor:default}
+#centerControls{z-index:2}
+.practice :is(#compare,#delta),.watching :is(#compare,#delta,#names,#touch,#centerControls,#streaks,#pop,#tip,#power,#keys){display:none}
+#telemetry{position:absolute;top:max(19%,calc(var(--safe-top) + 8.8rem));left:max(2.5%,var(--safe-left));width:max(132px,17.6rem);
+  font-size:max(10px,1.04rem);padding:.65em .88em .75em;line-height:1.55;color:white;
+  background:linear-gradient(125deg,#031731ed,#0c2755c9);border:1px solid #69edff77;border-radius:.58em;box-shadow:0 .1em .7em #00112a3d;pointer-events:none;font-variant-numeric:tabular-nums}
+.angle{font-weight:800;color:#d7ecff}
+.angle b{font:italic 1000 2em/1 Arial;color:white;min-width:1.5em}
+.angle i{margin-left:auto;font-style:normal;color:#ffe158}
+.slipScale{height:.29em;margin:.44em 0 .34em;position:relative;background:#7cacbd68}
+.slipScale:before{content:'';position:absolute;left:50%;height:160%;top:-30%;width:1px;background:#fff}
+.slipScale i{display:block;height:100%;width:50%;margin-left:50%;background:#18f8ff;transform-origin:left;box-shadow:0 0 .6rem #00d7ff}
+.lines{justify-content:space-between;color:#36f4ff}
+#prior{color:#ffc54c}
+#pressedRead{letter-spacing:.04em;color:#f6fffe;background:#0c1b39a3;line-height:1.65;text-align:center;border-radius:.3em;margin-top:.25em}
+#gapRead{font:800 1em/1.5 Arial,sans-serif;white-space:nowrap}
+#reviewBar{position:absolute;z-index:3;bottom:max(3%,var(--safe-bottom));left:50%;transform:translateX(-50%);width:min(90vw,76rem);
+  padding:.7rem 1.6rem 1.1rem;background:linear-gradient(140deg,#051734f7,#0b2e56f2);border:1px solid #8fe8ffaf;box-shadow:0 .45rem 1.3rem #0216339c;
+  border-radius:.95rem;font-size:max(11px,1.28rem);font-weight:850}
+.watching #speed,.touch .watching #speed{right:max(2.8%,var(--safe-right));bottom:max(24vh,85px);transform:scale(.73) skew(-14deg);transform-origin:bottom right}
+.playRow,.progressRow{gap:.7em;justify-content:space-between}
+.progressRow time{font:800 1em/1 'Arial',sans-serif;min-width:5em;text-align:center;font-variant-numeric:tabular-nums}
+.progressRow label{flex:1;height:max(32px,3.8rem);position:relative}
+.progressRow canvas{width:100%;height:66%;top:12%;position:absolute}
+#scrub{appearance:none;position:absolute;width:100%;height:100%;margin:0;background:transparent;cursor:ew-resize;touch-action:none}
+#scrub::-webkit-slider-thumb{appearance:none;background:white;border-radius:.25rem;box-shadow:0 0 .6rem #00e7ff;width:max(10px,.74rem);height:max(26px,2.96rem)}
+#scrub::-moz-range-thumb{background:white;border-radius:.25rem;width:10px;height:80%;border:none}
+.playRow button{min-width:max(38px,3.8rem);padding:0 .76em;height:max(32px,3.32rem);white-space:nowrap}
+#playPause{background:var(--y);color:var(--n);min-width:5em}
+.legend{font-size:.9em;color:#6defff}
+.legend b{color:#ffdf33}.legend i{color:#ff817e;font-style:normal}
+#exitReplay{margin-left:auto;border-color:var(--c)}
+@media (max-height:520px){
+  #actions{top:26.5%;gap:.65rem}
+  #actions button{font-size:2.14rem;height:4.5rem}
+  #school{padding:1.5rem 2.2rem;width:min(92vw,83rem)}
+  .drills{margin:.9rem 0;gap:1.8rem}
+  #school footer{padding-top:.9rem}
+  #lesson{margin:.4em;line-height:1.4;min-height:2.8em}
+  #telemetry{padding:.45em .65em;top:18.6%}
+  #reviewBar{width:92vw;padding-top:0}
+  .practice #tip{top:18%}
+}
+@media (max-width:820px){
+  .legend{display:none}
+  .playRow{gap:.4em}
+  .playRow button{padding:0 .45em}
+  #telemetry{width:128px}
+  .drills{grid-template-columns:36% 1fr}
+}
+@media (max-height:355px){
+  #school header small{display:none}
+  #school h2{font-size:3.8rem}
+  .exerciseList button{min-height:28px}
+  .drills{margin:.5rem 0}
+  #school footer{padding-top:.5rem}
+  #telemetry{line-height:1.3;font-size:9px}
+}
+@media (max-aspect-ratio:14/10) and (orientation:landscape){
+  #actions{top:32%}
+  .identity{left:66%}
+}

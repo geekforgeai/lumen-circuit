@@ -2,12 +2,13 @@ import type {createDrive} from './drive'
 import type {Circuit} from './courses'
 import {onShortcut} from './tour'
 import { cornerGuide } from './cornerGuide'
-import { autoSpray, drivingKey, keyLabel } from './bindings'
+import { actionFor, autoSpray, drivingKey, keyLabel, label, type Action } from './bindings'
+import type { TrainingFrame } from './training-replay'
 import { teamColors, type Traffic } from './traffic'
 import type { Racer } from './race'
-import {tracks} from './catalog'
+import {tracks,type CourseId} from './catalog'
 
-type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string }
+type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string,keys:ReadonlySet<string> }
 type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string}
 
 export const el = (id:string)=>document.getElementById(id)!
@@ -16,7 +17,8 @@ export function clock(seconds:number){
   const pad=(n:number)=>String(n).padStart(2,'0')
   return pad(Math.floor(hundredths/6000))+':'+pad(Math.floor(hundredths/100)%60)+'.'+pad(hundredths%100)
 }
-export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, course=tracks[0]){
+export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, course:{name:string,id:CourseId|'practice'}=tracks[0]){
+  const practice=course.id==='practice'
   const harbor=course.id==='harbor'
   const first=track.segments.find(seg=>seg.k)!
   const firstSide=first.k>0?'右':'左'
@@ -60,26 +62,65 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     el('map').insertBefore(mark,el('dot'))
     return mark
   })
+  const actionsShown=['throttle','brake','left','right','drift','nitro'] as const
   function controls(){
-    const gas='<kbd>'+keyLabel('throttle',true)+'</kbd> 加速'+(autoSpray()?' · 自动小喷':' · 回按小喷')
+    const gas='<kbd id="throttleKey">'+keyLabel('throttle',true)+'</kbd> 加速'+(autoSpray()?' · 自动小喷':' · 回按小喷')
     const actions=[gas,'<kbd id="leftKey"></kbd><kbd id="rightKey"></kbd> 转向',
-      '<kbd id="driftKey">'+keyLabel('drift')+'</kbd> 漂移','<kbd>'+keyLabel('nitro')+'</kbd> 氮气']
+      '<kbd id="driftKey"></kbd> 漂移','<kbd id="nitroKey"></kbd> 氮气','<kbd id="brakeKey"></kbd> 刹车']
     el('keys').innerHTML=actions.map(label=>'<span>'+label+'</span>').join('')
     el('resetCar').title='复位 '+keyLabel('reset')
     el('pauseRace').title='暂停 '+keyLabel('pause')
     for(const id of ['resetCar','pauseRace'])el(id).setAttribute('aria-label',el(id).title)
   }
   controls()
-  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live){
+  function keycaps(keys:Iterable<string>,throttle:string,input?:TrainingFrame['input']){
+    const pressed=new Map<Action,string>()
+    for(const code of keys){
+      const action=actionFor(code)
+      if(action)pressed.set(action,[pressed.get(action),label(code)||'Shift'].filter(Boolean).join(' + '))
+    }
+    for(const a of actionsShown){
+      const key=el(a+'Key')
+      const active=input && (a==='left'?input.steer<0:a==='right'?input.steer>0:input[a])
+      key.classList.toggle('held',!!active || pressed.has(a))
+      set(key,pressed.get(a) || (a==='throttle'?keyLabel(a,true):drivingKey(a,throttle)))
+    }
+  }
+  function instruments(state:Pick<TrainingFrame,'speed'|'s'|'offset'|'boost'|'hit'|'gas'>,time:number,progress:number){
+    const speed=Math.round(Math.abs(state.speed)*3.6)
+    set(km,String(speed))
+    set(timer,clock(time))
+    rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
+    el('streaks').style.opacity=String(state.boost*.9)
+    move('dot',point(track.sample(state.s,state.offset)))
+    el('mapped').setAttribute('stroke-dashoffset', String(1-progress))
+    race.classList.toggle('hit',state.hit>.69)
+    tanks.forEach((e,i)=>{
+      e.style.transform='scaleX('+Math.min(1,Math.max(0,state.gas-i))+')'
+      e.classList.toggle('ready',state.gas>=i+1)
+    })
+    return speed
+  }
+  function playback(frame:TrainingFrame){
+    keycaps(frame.keys,'',frame.input)
+    instruments(frame,frame.time,frame.s/track.length)
+    for(const m of markers)m.style.display='none'
+    set(el('position'),'慢动作回放')
+    set(el('lap'),practice?'漂移训练场':course.name)
+  }
+  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey,keys}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live){
     const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
-    set(el('leftKey'),left);set(el('rightKey'),right)
-    el('driftKey').classList.toggle('held',driftHeld)
+    keycaps(keys,throttleKey)
     const sport=d.free
     const handling=d.profile==='deep'?'大角度':'自由操控'
     const me=pack?.find(r=>!r.id)
     const compare=el('compare')
     const position=el('position')
-    if(live){
+    if(practice){
+      position.dataset.rank=''
+      set(position,'漂移训练场')
+      set(el('lap'),sport?handling:'原版辅助')
+    }else if(live){
       const key='live-'+live.rank+'-'+live.size
       if(position.dataset.rank!==key){
         position.dataset.rank=key
@@ -111,18 +152,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       mark.setAttribute('cx',String(xy[0]));mark.setAttribute('cy',String(xy[1]))
       mark.style.display=''
     }
-    const speed=Math.round(Math.abs(d.speed)*3.6)
-    set(km,String(speed))
-    set(timer,clock(live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed)))
-    rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
-    el('streaks').style.opacity=String(d.boost*.9)
-    move('dot',point(track.sample(d.s,d.offset)))
-    el('mapped').setAttribute('stroke-dashoffset', String(1-d.progress))
-    race.classList.toggle('hit',d.hit>.69)
-    tanks.forEach((e,i)=>{
-      e.style.transform='scaleX('+Math.min(1,Math.max(0,d.gas-i))+')'
-      e.classList.toggle('ready',d.gas>=i+1)
-    })
+    const speed=instruments(d,live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed),practice?d.s/track.length:d.progress)
     const ready=active && (d.shots>0 || d.canLinkSpray)
     sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
     pop.classList.toggle('timed',ready)
@@ -233,5 +263,5 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     pop.classList.toggle('link',!auto && (d.linkReady || (d.linkJet && !!pop.dataset.kind)))
     set(pop,message)
   }
-  return {display,controls}
+  return {display,controls,playback}
 }

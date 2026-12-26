@@ -1,8 +1,8 @@
 # 逐光环线 · Lumen Circuit
 
-**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/?v=0.10.1)**　·　[下载电脑局域网联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)
+**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/?v=0.11.0)**　·　[下载电脑局域网联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)
 
-11 辆赛车，9 条赛道。电脑用键盘，手机横屏触控。支持 2–4 人好友赛、六车竞速和计时挑战。
+11 辆赛车，9 条赛道，1 个漂移训练场。电脑用键盘，手机横屏触控。支持 2–4 人好友赛、六车竞速和计时挑战。
 
 [![CI](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml/badge.svg)](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml)
 [![Code license MIT](https://img.shields.io/badge/code-MIT-176655)](LICENSE)
@@ -32,7 +32,7 @@
 
 ## 和好友比赛
 
-1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.10.1)，选择「好友联机」，填写昵称并创建房间。
+1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.11.0)，选择「好友联机」，填写昵称并创建房间。
 2. 点「扫码邀请」让好友扫描二维码，也可私下发送邀请链接或六位房间码。打开邀请链接会填好房间码，好友确认昵称后点「加入房间」。每人可独立换车。
 3. 房主选好赛道和 1–3 圈。所有客人点「准备」后，房主即可开始。换图或改圈数需重新准备。
 4. 大家加载完才同步倒计时。好友赛无车身碰撞，打开联机菜单仍计时。首车到达后还有 30 秒，单场上限 10 分钟。「退出比赛」可留在房间等待结算，结算后点「返回房间」再赛。
@@ -61,7 +61,7 @@
 
 ## 开始试玩
 
-打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/?v=0.10.1) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布游戏和局域网联机包。纪录、键位和幽灵车保存在当前浏览器，在线版与本地版各自保存。
+打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/?v=0.11.0) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布游戏和局域网联机包。纪录、键位和幽灵车保存在当前浏览器，在线版与本地版各自保存。
 
 已下载离线版时，用支持 WebGL 2 的浏览器打开 `逐光环线.html` 即可。键盘按 **T** 进入计时挑战，按 **Enter** 进入六车竞速。支持手机横屏、自动油门和左右手触控布局。
 
@@ -75,6 +75,12 @@ npm run dev
 ```
 
 打开终端显示的本地地址。用 `npm run build` 生成独立文件 `dist/逐光环线.html`。GitHub Actions 通过验证后，也可在对应的 [CI 运行记录](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml) 中下载 `lumen-circuit` 构建包。
+
+## 练漂移与慢动作回放
+
+大厅点 **漂移训练场**，选择入弯、连续换向、发夹弯或出弯双喷，起步速度可选静止、180 和 250 km/h。练习场单圈 2.34 km，可以连续绕圈。练习不会写入成绩或幽灵。
+
+点 **再练** 从相同位置重新出发。青色线表示这一次的轨迹，金色线表示上一次。点 **慢放** 可切换俯视、拖动时间轴、逐帧查看，或用 0.25×、0.5× 和 1× 播放。计时挑战的暂停与结算页也有慢动作回放。每次最多回看最近 180 秒，返回大厅后清空。详见[驾驶指南](docs/driving.md)。
 
 ## 白帆港的第一个右弯
 
@@ -100,7 +106,7 @@ npm run dev
 
 ## 在手机上玩
 
-用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/?v=0.10.1)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
+用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/?v=0.11.0)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
 
 在大厅或暂停菜单打开 **按键设置 → 手机触控**。可以切换左手或右手转向，选择手动或自动小喷。进入 **自定义按键布局**，拖动任一按键，点 **− / +** 调整大小，再点 **保存设置**。空间不足时先移开旁边的按键。编辑器的 **恢复默认** 只重置位置和大小，保留手位。布局保存在当前浏览器中。
 

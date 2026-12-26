@@ -1,5 +1,8 @@
 import * as T from 'three'
 import { buildCourse } from './courses'
+import { createTrainingCourse, trainingScenery } from './training-course'
+import { createTraces } from './training-traces'
+import type { TrainingFrame } from './training-replay'
 import type { CourseId } from './catalog'
 import { createRaceCar } from './car'
 import { createDrive } from './drive'
@@ -97,12 +100,14 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harbor',model=7,paint?:number) {
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
-  const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course)
-  const track=buildCourse(scene,course)
+  const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course==='practice'?'harbor':course)
+  const track=course==='practice'?{...createTrainingCourse(),update:()=>{}}:buildCourse(scene,course)
+  if(course==='practice')trainingScenery(scene,track)
+  const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
   const car=createRaceCar(model,paint)
   scene.add(car.root)
@@ -110,7 +115,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
   const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
   const traffic=(value:Traffic[])=>{others=value}
-  let visualTime=0, fov=48, turn=0, scale=1
+  let visualTime=0, fov=48, turn=0, scale=1, lean=0
   let chaseYaw:number|undefined
   function resize() {
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
@@ -120,9 +125,10 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
     camera.aspect=w/h
     camera.updateProjectionMatrix()
   }
-  function render(dt:number) {
+  function render(dt:number,frame?:TrainingFrame,overhead=false) {
     visualTime+=dt
-    const {s,offset,speed,heading,steer,drift,boost,hit,burstKind,burstFlash}=d
+    const state=frame??d
+    const {s,offset,speed,heading,steer,drift,boost,hit,burstKind,burstFlash}=state
     const p=track.sample(s,offset)
     const yaw=Math.atan2(-p.tx,-p.tz)
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
@@ -133,32 +139,35 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
     car.root.rotateY(-heading)
     car.update(dt,speed,steer,boost,drift)
     car.root.updateMatrix()
-    fx.update(dt,d)
+    fx.update(dt,state)
     track.update(visualTime)
     // Keep the chase heading stable. A short FOV pulse still reads over sustained nitro.
     const surge=burstFlash*(burstKind==='combo'?2.4:burstKind==='double'?1.9:1.35)
-    const target=48+Math.min(5,Math.abs(speed)*.085)+boost*5.2+surge
-    const t=1-Math.exp(-dt*9)
+    const slip=angleGap(state.travelYaw,heading)
+    const load=state.free?Math.min(1,Math.abs(slip))*Math.min(1,Math.abs(speed)/42):0
+    const target=48+Math.min(5,Math.abs(speed)*.085)+boost*6.4+surge+load*2.8
+    const t=dt===0?1:1-Math.exp(-dt*9)
     fov+=(target-fov)*t
+    lean+=(-drift*(.012+.019*load)-lean)*t
     let a:number
-    if(d.free){
+    if(state.free){
       // Smooth in world space. The changing track tangent cancels out of
       // travelYaw when the car follows a straight line through a bend.
-      const targetYaw=yaw-d.travelYaw-.19*angleGap(d.travelYaw,heading)
-      if(chaseYaw===undefined)chaseYaw=targetYaw
+      const targetYaw=yaw-state.travelYaw-(.17+.075*load)*slip
+      if(chaseYaw===undefined || !dt)chaseYaw=targetYaw
       chaseYaw+=angleGap(chaseYaw,targetYaw)*(1-Math.exp(-dt*13))
       a=chaseYaw
     }else{
       turn+=(heading*.23-turn)*t
       a=yaw-turn
     }
-    camera.fov=fov/Math.min(1,Math.max(.76,camera.aspect/1.55))
+    camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
-    const back=6.58+Math.abs(speed)*.002+boost*.1
+    const back=6.58+Math.abs(speed)*.002+boost*.14+load*.48
     const kick=Math.sin(visualTime*110)*.042*hit
     const c=track.shortcut
     const lift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
-    camera.position.set(x+Math.sin(a)*back,ground+2.18+lift+kick+boost*.04-grade*back,z+Math.cos(a)*back)
+    camera.position.set(x+Math.sin(a)*back,ground+2.18+lift+kick+boost*.04-grade*back+load*.28,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
       const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
@@ -169,17 +178,25 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    camera.rotation.set(grade-.163-lift*.066+boost*.014,a,-drift*.018+kick*.14,'YXZ')
+    camera.rotation.set(grade-.163-lift*.066+boost*.014-.023*load,a,lean+kick*.14,'YXZ')
+    if(overhead){
+      camera.position.set(x+Math.sin(yaw)*5,ground+32,z+Math.cos(yaw)*5)
+      camera.rotation.set(-1.40,yaw,0,'YXZ')
+    }
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
-    renderTraffic(others,d,dt)
+    renderTraffic(frame?[]:others,state,dt)
     renderer.render(scene,camera)
+  }
+  function resetView(){
+    fov=48;turn=lean=0;chaseYaw=undefined
+    fx.reset()
   }
   function reset(respawn? :()=>void) {
     if(respawn) respawn()
     else d.reset()
-    fov=48;turn=0;chaseYaw=undefined
-    fx.reset()
+    resetView()
+    traces.hide()
     render(0)
   }
   function setScale(n:number){ if(n!==scale){ scale=n;resize() } }
@@ -206,5 +223,5 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harb
     renderer.resetState()
     renderer.dispose()
   }
-  return {drive:d,track,render,resize,setScale,reset,traffic,course,model,paint,dispose}
+  return {drive:d,track,render,resize,setScale,reset,resetView,traces,traffic,course,model,paint,dispose}
 }

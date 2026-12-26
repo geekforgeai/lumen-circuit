@@ -52,7 +52,7 @@ const labels: Record<string, string> = {
   NumpadEnter:'Num ↵', NumpadAdd:'Num +', NumpadSubtract:'Num −', NumpadMultiply:'Num ×',
   NumpadDivide:'Num ÷', NumpadDecimal:'Num .',
 }
-function label(code: string) {
+export function label(code: string) {
   if (/^Key[A-Z]$|^Digit[0-9]$/.test(code)) return code.slice(-1)
   if (/^Numpad[0-9]$/.test(code)) return 'Num ' + code.slice(-1)
   return Object.hasOwn(labels,code) ? labels[code] : ''

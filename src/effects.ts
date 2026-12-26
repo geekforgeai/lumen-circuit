@@ -219,7 +219,8 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
   const marks=skidMarks(scene), smoke=particles(scene,true), sparks=particles(scene,false)
   const pulse=exhaustPulse(car)
   let haze=0, flashes=0, lastHit=0, lastBurst=0, lastCut=0
-  function update(dt:number,d:ReturnType<typeof createDrive>) {
+  function update(dt:number,d:Pick<ReturnType<typeof createDrive>,
+    'speed'|'drift'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'>) {
     if(dt<=0) return
     const {speed,drift,glow,burstKind,burstFlash,cutFlash}=d
     const hit=Math.max(d.hit,d.contact)

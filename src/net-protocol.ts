@@ -3,7 +3,7 @@ import type { NetPlayer } from './net-race.ts'
 
 export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number}
 export type Lobby={course:CourseId,laps:number,players:Member[]}
-export const version=3
+export const version=4
 export const capacity=4
 export const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export const roomCode=()=>String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)
