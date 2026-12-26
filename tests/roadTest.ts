@@ -3,15 +3,18 @@ import type {createCourse} from '../src/harbor.ts'
 import {createLapDriver} from './lapDriver.ts'
 import {createRhythmDriver} from './rhythmDriver.ts'
 import {createSwitchDriver} from './switchDriver.ts'
+import {createSideDriver} from './sideDriver.ts'
 import {clock} from '../src/hud.ts'
 
 type Drive=ReturnType<typeof createDrive>
 
 // Diagnostics for the local Vite preview only. The keyboard variant adds
 // throttle so that browsers supporting just one held direction can be tested.
-export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys'|'rhythm'|'switch'){
-  const drive=kind==='switch'?createSwitchDriver(track):kind==='rhythm'?createRhythmDriver(track):createLapDriver(track)
-  const label={lap:'单圈按键测试',rhythm:'连漂试车',switch:'左右换向试车',keys:'键盘试车 · 自动油门'}[kind]
+export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys'|'rhythm'|'switch'|'side'){
+  const drivers={lap:createLapDriver,keys:createLapDriver,rhythm:createRhythmDriver,switch:createSwitchDriver,side:createSideDriver}
+  const drive=drivers[kind](track)
+  const label={lap:'单圈按键测试',rhythm:'连漂试车',switch:'左右换向试车',side:'高速侧身试车',keys:'键盘试车 · 自动油门'}[kind]
+  let bufferedDoubles=0, awaitingSecond=false
   let chains=0,previousChain=0
   let steps=0, cuts=0, dual=0, combos=0, hits=0, mini=0, lastHit=0, lastCut=0
   let cutDoubles=0, lastCombined=0, speed=0, lastJet=-999
@@ -38,8 +41,11 @@ export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys
     previousChain=d.driftChain
     if(d.hit>lastHit)hits++
     if(d.cutFlash>lastCut)cuts++
+    if(d.miniCount>mini && d.shotIndex===1)awaitingSecond=d.secondQueued
     if(d.miniCount>mini && d.shotIndex===2){
       dual++
+      if(awaitingSecond)bufferedDoubles++
+      awaitingSecond=false
       if(d.cutExit)cutDoubles++
       lastJet=steps
       speed=d.speed
@@ -63,7 +69,8 @@ export function roadTest(track:ReturnType<typeof createCourse>, kind:'lap'|'keys
     return [
       [label,clock(d.lastLap)],['出弯蓄喷 / 实际喷射',d.bankCount+' 组 / '+d.miniCount+' 次'],
       ['断位 / 双喷',cuts+' 次 / '+dual+' 次'],['断位双喷 / 氮气双喷',cutDoubles+' 次 / '+combos+' 次'],
-      ['续漂 / 持续反打换向',chains+' 次 / '+d.switchCount+' 次'],
+      kind==='side'?['侧身漂移 / 提前接双喷',d.sideCount+' 次 / '+bufferedDoubles+' 次']:
+        ['续漂 / 持续反打换向',chains+' 次 / '+d.switchCount+' 次'],
       ['入弯 ≥ 240 km/h / 最快入弯',entries.filter(v=>v>=240).length+' 弯 / '+Math.round(Math.max(0,...entries))+' km/h'],
       ['二喷后 0.3 秒平均提速',gain+' km/h'],['最高速度 / 碰墙',Math.round(d.topSpeed*3.6)+' km/h / '+hits+' 次']
     ].map(([k,v])=>'<div class="row"><b>'+k+'</b><i>'+v+'</i></div>').join('')

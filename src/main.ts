@@ -153,13 +153,13 @@ function guide(){
     ['复位　·　暂停',keyLabel('reset',true)+'　·　'+keyLabel('pause',true)]
   ]
   const guideText='车速达到 60 km/h 后，右转时按住 '+slide+' 入漂。'+
-    (profile==='sport'?'轻点左转能拉正车头。蓄好小喷后，保持 '+slide+' 不松，持续左转 0.2 秒可换成左漂。'+
+    (profile==='sport'?'高速右漂刚起步时，轻点左转再按回右转可侧身入弯。出弯轻点左转拉正。蓄好小喷后，按住 '+slide+' 持续左转 0.2 秒可换左漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')
   if(profile==='sport')data.push(
     ['弯中控角','按住 '+slide+'，短暂松开方向键减小角度，再按同向键收紧路线'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
-    [autoSpray()?'自动小喷':'手动小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':'松漂后按 '+jet+'，长漂可间隔 0.2 秒再按一次'],
+    [autoSpray()?'自动小喷':'手动小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':profile==='sport'?'松漂点 '+jet+'，蓄好双喷可在出弯前后连点两次':'松漂后按 '+jet+'，长漂可间隔 0.2 秒再按一次'],
     ['断位漂移','反打松漂后，0.35 秒内再点 '+slide],
     ['氮气双喷',autoSpray()?'松漂前开 '+nitro+'，接自动双喷':nitro+' → '+jet+' → '+jet+'　或　'+jet+' → '+nitro+' → '+jet])
   panel('驾驶指南 · '+handlingLabel(),data.map(([a,b])=>row(a,b)).join('')+'<p>'+guideText+'</p>',[['计时练习',trial],['返回',hide]])
@@ -237,7 +237,7 @@ async function start(){
     roadTest=undefined
     if(import.meta.env.DEV && !sprint && profile==='sport'){
       const kind=new URLSearchParams(location.search).get('roadTest')
-      if(kind==='lap'||kind==='keys'||kind==='rhythm'||kind==='switch')roadTest=(await import('../tests/roadTest')).roadTest(track,kind)
+      if(kind==='lap'||kind==='keys'||kind==='rhythm'||kind==='switch'||kind==='side')roadTest=(await import('../tests/roadTest')).roadTest(track,kind)
     }
     const slot=profile==='sport'?'tech':'techAssist'
     recording=sprint||roadTest?undefined:createRecorder(track,slot)

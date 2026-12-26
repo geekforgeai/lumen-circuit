@@ -141,8 +141,11 @@ export function createHud(track:Track, d:ReturnType<typeof createDrive>){
       && !(sport && d.sliding && !d.burstFlash)){
       const linked=d.burstKind==='combo'
       const prefix=linked?(d.cutExit && d.shotIndex===2?'断位 · 氮气':'氮气'):d.cutExit?'断位':''
-      message=prefix+(d.shotIndex===2?'双喷':d.shots?'一喷'+(auto?'':'　再按 '+key):'小喷')
+      const next=d.secondQueued?'　已接二喷':auto?'':'　再按 '+key
+      message=prefix+(d.shotIndex===2?'双喷':d.shots?'一喷'+next:'小喷')
     }
+    if(d.sideFlash && d.sliding && !d.canLinkSpray && !d.driftReady)
+      message='侧身漂移　'+angle+'°'
     if(d.reversingTo && !auto){
       message=(d.reversingTo<0?'← ':'')+'接喷 '+key+(d.reversingTo>0?' →':'')
     }else if(d.switchFlash>0 && !d.driftReady && !d.shots && !d.cutFlash){

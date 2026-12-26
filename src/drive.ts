@@ -26,6 +26,8 @@ const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
 const REENTRY = 22, OVERLAP = 7 // inclusive 350 ms and 100 ms at 60 Hz
 const SWAP = 12 // keep the original Shift held and countersteer for 200 ms
+const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
+const BUFFER = 8
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step)
 
@@ -42,6 +44,8 @@ class Drive {
   private yawRate = 0
   private straightening = false
   private entryTicks = 0
+  private sideTicks = 0
+  private trimming = false
   private angleLoad = 0
   private reentryTicks = 0
   private carryTicks = 0
@@ -61,6 +65,7 @@ class Drive {
   private reverseHold = 0
   private exitSide = 0
   private bufferedSpray = 0
+  private bufferedSecond = 0
   private sprayTicks = 0
   private sinceShot = 0
   private doubleThrust = false
@@ -103,6 +108,8 @@ class Drive {
   bankCount = 0
   switchCount = 0
   switchFlash = 0
+  sideCount = 0
+  sideFlash = 0
 
   profile:Handling
   constructor(track: Track, profile:Handling='assist') { this.track = track;this.profile=profile }
@@ -112,6 +119,7 @@ class Drive {
   get doubleReady() { return this.charge >= .38 }
   get slipAngle() { return this.heading-this.travelAngle }
   get canLinkSpray() { return this.carryTicks>0 }
+  get secondQueued() { return this.shots===1 && this.shotIndex===1 && this.bufferedSpray>0 }
   get reversingTo() {
     return this.profile==='sport' && this.driftReady && this.reverseHold>=6 && this.reverseHold<SWAP
       ? -this.slideSide : 0
@@ -144,7 +152,8 @@ class Drive {
   }
 
   private dropSlide() {
-    this.slideSide = this.charge = this.entryTicks = 0
+    this.slideSide = this.charge = this.entryTicks = this.sideTicks = this.sideFlash = 0
+    this.trimming=false
     this.driftReady = this.rewardPending = false
     this.straightening=false
   }
@@ -154,6 +163,7 @@ class Drive {
     this.angleLoad=this.reentryTicks=this.carryTicks=this.driftChain=0
     this.linking=false
     this.shots=this.sprayTicks=this.shotIndex=this.sinceShot=this.bufferedSpray=0
+    this.bufferedSecond=0
     this.cutTicks=this.cutPressTicks=this.cutSide=this.counterTicks=this.burstFlash=this.cutFlash=0
     this.cutExit=false
     this.burstKind=''
@@ -192,6 +202,7 @@ class Drive {
     // re-entry bonus has expired. Never extend the underlying jet window.
     if(this.profile==='sport' && this.shots)this.carryTicks=Math.min(OVERLAP,this.sprayTicks)
     if(!this.carryTicks)this.bufferedSpray=0
+    this.bufferedSecond=0
     this.slideSide=side
     this.entryTicks=9
     this.reverseHold=this.exitSide=0
@@ -217,7 +228,11 @@ class Drive {
     this.shots=carried?0:this.shots-1
     this.shotIndex++
     this.miniCount++
-    this.sinceShot=this.bufferedSpray=0
+    this.sinceShot=0
+    // Two separate edges just before the exit can spend two earned jets.
+    // Carrying a single jet into a fresh slide never carries the second edge.
+    this.bufferedSpray=this.shots && this.bufferedSecond ? GAP+1 : 0
+    this.bufferedSecond=0
     this.sprayTicks=this.shots ? SECOND : 0
     this.doubleThrust=this.shotIndex===2
     this.mini=this.doubleThrust ? .93 : .78
@@ -234,6 +249,7 @@ class Drive {
     this.burstFlash=Math.max(0,this.burstFlash-DT/.37)
     this.cutFlash=Math.max(0,this.cutFlash-DT/.44)
     this.switchFlash=Math.max(0,this.switchFlash-DT/.38)
+    this.sideFlash=Math.max(0,this.sideFlash-DT/.32)
     if (this.cutTicks) this.cutTicks--
     if (this.reentryTicks) this.reentryTicks--
     if (this.carryTicks && --this.carryTicks===0) this.bufferedSpray=0
@@ -241,7 +257,11 @@ class Drive {
     if (!input.drift) this.cutPressTicks=0
     else if (this.cutPressTicks) this.cutPressTicks--
     if (this.counterTicks) this.counterTicks--
-    if (this.bufferedSpray) this.bufferedSpray--
+    if (this.bufferedSecond) this.bufferedSecond--
+    if (this.bufferedSpray && --this.bufferedSpray===0) {
+      this.bufferedSpray=this.bufferedSecond
+      this.bufferedSecond=0
+    }
     if (this.sprayTicks>0 && --this.sprayTicks===0) this.shots=0
     this.sinceShot++
     this.technical=input.spray!==undefined || input.autoSpray!==undefined
@@ -306,7 +326,13 @@ class Drive {
       }
       // Resolve the cut before sampling a simultaneous spray. Allow an early
       // press at the exit, but never turn one held key into two shots.
-      if (press && (this.driftReady || this.shots || this.carryTicks)) this.bufferedSpray=8
+      if (press && (this.driftReady || this.shots || this.carryTicks)) {
+        if(free && this.bufferedSpray && (this.doubleReady || this.shots===2)){
+          // Only the two most recent edges can be spent, each with its own expiry.
+          if(this.bufferedSecond)this.bufferedSpray=this.bufferedSecond
+          this.bufferedSecond=BUFFER
+        }else this.bufferedSpray=BUFFER
+      }
       const auto=!this.technical || input.autoSpray
       if(!this.shotIndex || this.sinceShot>=GAP){
         if(this.carryTicks && (this.bufferedSpray || (auto && !this.shotIndex)))this.fireSpray(true)
@@ -326,10 +352,22 @@ class Drive {
 
   private updateSlip(turn:number) {
     const side=this.slideSide, pace=this.pace
-    if(side*turn<-.15)this.straightening=true
+    const inward=side*turn
+    // Time the tap from the initial countersteer, not the first Shift tick.
+    // Keep the rear loose through the tap, but require a deliberate return.
+    if(inward<-.15 && !this.straightening && this.entryTicks && this.speed>=54 && this.drift*side>0)
+      this.sideTicks=SIDE_TAP+1
+    if(this.sideTicks && inward>.15){
+      this.sideTicks=this.entryTicks=0
+      this.sideCount++
+      this.sideFlash=1
+      this.straightening=false
+    }
+    if(this.sideTicks)this.sideTicks--
+    if(inward<-.15)this.straightening=true
     // During initial breakaway a short opposite tap can flatten the line.
     // Resuming the original direction still needs a held drift key.
-    if(side*turn>.15 && (this.drift*side>0 || this.entryTicks>0))this.straightening=false
+    if(inward>.15 && (this.drift*side>0 || this.entryTicks>0))this.straightening=false
     if(this.entryTicks)this.entryTicks--
     const pulling=this.straightening || this.canCut
     const lock=Math.max(0,this.steer*side)
@@ -339,9 +377,14 @@ class Drive {
     // A direction lift trims an ongoing drift. Releasing Shift actually
     // recovers grip; countersteering is the quickest exit.
     const trim=3.25-.5*pace
+    if(!slide || swapping)this.trimming=false
+    else if(!turn && this.speed>=54 && this.drift*side>.62)this.trimming=true
+    const restoring=this.trimming ? 4.25 : attack
     const rate=swapping?16-3*pace:pulling?10.2-2.9*pace:
-      !slide?6.2-1.6*pace:Math.abs(slide)<Math.abs(this.drift)?trim:attack
-    this.drift=approach(this.drift,swapping?0:slide,DT*rate)
+      !slide?6.2-1.6*pace:Math.abs(slide)<Math.abs(this.drift)?trim:restoring
+    const holdTail=this.sideTicks && this.drift*side>.2
+    this.drift=approach(this.drift,swapping?0:holdTail?side*.21:slide,DT*rate)
+    if(lock===1 && this.drift===side)this.trimming=false
     // Grip breaks quickly. Continued steering then opens the chassis angle
     // over a longer interval, independently of the velocity direction.
     const load=slide && !swapping ? lock : 0
