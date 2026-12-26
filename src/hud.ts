@@ -4,6 +4,7 @@ import { cornerGuide } from './cornerGuide'
 import { autoSpray, drivingKey, keyLabel } from './bindings'
 import { teamColors, type Traffic } from './traffic'
 import type { Racer } from './race'
+import {tracks} from './catalog'
 
 type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string }
 
@@ -13,7 +14,12 @@ export function clock(seconds:number){
   const pad=(n:number)=>String(n).padStart(2,'0')
   return pad(Math.floor(hundredths/6000))+':'+pad(Math.floor(hundredths/100)%60)+'.'+pad(hundredths%100)
 }
-export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<typeof createDrive>){
+export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<typeof createDrive>, course=tracks[0]){
+  const harbor=course.id==='harbor'
+  const first=track.segments.find(seg=>seg.k)!
+  const firstSide=first.k>0?'右':'左'
+  const lapLength='单圈 · '+(track.length/1000).toFixed(2)+' km'
+  el('map').querySelectorAll('[data-racer]').forEach(node=>node.remove())
   const route=Array.from({length:270},(_,i)=>track.sample(track.length*i/270))
   const xs=route.map(p=>p.x),zs=route.map(p=>p.z)
   const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
@@ -33,6 +39,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
   const set=(e:HTMLElement,v:string)=>{if(e.textContent!==v)e.textContent=v}
   const markers=teamColors.map(color=>{
     const mark=document.createElementNS('http://www.w3.org/2000/svg','circle')
+    mark.dataset.racer=''
     mark.setAttribute('fill',color)
     mark.setAttribute('stroke','#082048')
     mark.setAttribute('r','6.2')
@@ -65,12 +72,12 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
         position.innerHTML='<em>'+rank+'</em> / 6'
       }
       set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport?' · 自由操控':''))
-      set(compare,me.times.length?'上圈　'+clock(d.lastLap):'白帆港')
+      set(compare,me.times.length?'上圈　'+clock(d.lastLap):course.name)
     }else{
       position.dataset.rank=''
-      set(position,'白帆港')
+      set(position,course.name)
       set(el('lap'),sport?'计时 · 自由操控':'计时挑战')
-      set(compare,ghost?'幽灵　'+clock(ghost):'单圈 · 2.02 km')
+      set(compare,ghost?'幽灵　'+clock(ghost):lapLength)
     }
     const split=el('delta')
     set(split,delta!=null?(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s':'')
@@ -101,26 +108,28 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(!active){set(tip,'');set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
-    const turnIn=sport?148:136
-    const firstRight=sport && d.lap===1 && d.s>=turnIn && d.s<294
+    const turnIn=first.s-(sport?11:23)
+    const firstRight=harbor && sport && d.lap===1 && d.s>=turnIn && d.s<294
     const cueCounter=firstRight && d.s>=268 && d.driftReady && d.drift>.35 && d.steer>=0
     if(d.wrongWay)hint='正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     else if(speed<12 && !touch)hint='按住 '+keyLabel('throttle',true)+' 加速'
     else if(me && d.lap>1 && d.lap<=3 && d.elapsed<1.8)hint=d.lap===3?'最后一圈':'第 2 圈'
     else if(d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':left+' / '+right+' 转向　·　'+drivingKey('brake',throttleKey)+' 刹车'
-    else if(d.lap===1 && d.s>=(sport?100:75) && d.s<turnIn)hint='前方右弯　·　准备漂移'
-    else if(d.lap===1 && d.s>=turnIn && d.s<198 && !d.driftReady)hint=touch?'右弯　·　按住右转和漂移':'右弯　·　按住 '+right+' + '+keyLabel('drift')
+    else if(course.id==='port' && d.s>=64 && d.s<130)hint='左侧宽路　·　右侧近道'
+    else if(d.lap===1 && d.s>=turnIn-(sport?48:61) && d.s<turnIn)hint='前方'+firstSide+'弯　·　准备漂移'
+    else if(d.lap===1 && d.s>=turnIn && d.s<first.s+39 && !d.driftReady)
+      hint=firstSide+'弯　·　按住'+(touch?firstSide+'转和漂移':' '+(first.k>0?right:left)+' + '+keyLabel('drift'))
     else if(cueCounter)
       hint=touch?'轻点左转　·　拉正车头':'轻点 '+left+'　·　拉正车头'
     else if(d.lap===1 && d.s>298 && d.s<400 && d.gas>=1 && !d.nitro)hint=touch?'点击 N₂O 加速':'按 '+keyLabel('nitro')+' 释放氮气'
-    else if(d.s>1930 && d.splits.length===2 && (!me||d.lap===3))hint='终点冲刺'
+    else if(d.s>track.length-88 && d.splits.length===2 && (!me||d.lap===3))hint='终点冲刺'
     const gate=d.splits.at(-1)
     if(!me && gate && d.elapsed-gate<1.45)hint='计时门 '+d.splits.length+'　·　'+clock(gate)
     if(sport && d.hit>0 && !d.wrongWay){
-      const side=d.offset>0?'left':'right'
+      const side=(d.hitSide||d.offset)>0?'left':'right'
       const direction=side==='left'?'左':'右'
       hint=touch?'轻点'+direction+'转回正':'轻点 '+drivingKey(side,throttleKey)+' 向'+direction+'回正'
-    }else if(!sport && d.hit>.55)hint='擦碰护栏　·　向路中转向'
+    }else if(!sport && d.hit>.55)hint='擦碰护栏　·　回到车道中间'
     const auto=autoSpray(),key=touch?'小喷':drivingKey('throttle',throttleKey)
     const angle=Math.round(Math.abs(d.slipAngle)*180/Math.PI)
     if(d.canCut && !d.shotIndex)hint='再点 '+(touch?'漂移':keyLabel('drift'))+'　·　断位收车'
@@ -136,7 +145,7 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
         const direction=cue.side==='left'?'左':'右'
         const button=touch?direction+'转':drivingKey(cue.side,throttleKey)
         if(cue.action==='correct')hint='轻点 '+button+'　·　向'+direction+'微调'
-        else if(d.lap>1 || d.s>294){
+        else if((!harbor || d.lap>1 || d.s>294) && !(course.id==='port' && d.s<130)){
           hint=cue.action==='turn'?direction+'弯　·　'+button+' + '+(touch?'漂移':keyLabel('drift'))
             :'前方'+direction+'弯　·　准备漂移'
         }
@@ -151,8 +160,9 @@ export function createHud(track:ReturnType<typeof createCourse>, d:ReturnType<ty
     if(sport){
       if(cueCounter)driftTip='反打收漂'
       else if(firstRight && d.s<268 && d.drift>.35 && d.steer>=0)driftTip='保持漂移'
-    }else if(d.s>=136 && d.s<264)driftTip='保持漂移'
-    else if(d.s>=264 && d.s<305)driftTip='松开转向和漂移'
+    }else if(harbor && d.s>=136 && d.s<264)driftTip='保持漂移'
+    else if(harbor && d.s>=264 && d.s<305)driftTip='松开转向和漂移'
+    else if(!harbor && d.s>=first.s-23 && d.s<first.s+first.distance-14)driftTip='保持漂移'
     let message=d.nitro>.1?'N₂O  加速':''
     if(d.driftReady){
       message=sport && d.driftChain>1?'连漂 ×'+d.driftChain+' · '+(d.doubleReady?'双喷':'小喷'):driftTip

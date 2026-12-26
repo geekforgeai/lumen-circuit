@@ -15,7 +15,7 @@ const slots = {
   techAssist: {version: 'harbor-1/07/tech-assist-1/pose-1', key: 'lumen.harbor.ghost.techAssist', maxSpeed: 96},
 } as const
 type Profile = keyof typeof slots
-type Slot = typeof slots[Profile]
+type Slot = {version:string,key:string,maxSpeed:number}
 
 export type GhostRun = {
   version: string
@@ -180,8 +180,12 @@ function fallback(track: Course, slot: Slot): GhostRun | null {
   } catch { return null }
 }
 
-export async function loadGhost(track: Track, profile: Profile = 'assist'): Promise<GhostRun | null> {
-  const slot = slots[profile]
+function scoped(slot:Slot, scope:string):Slot {
+  return scope ? {...slot,key:slot.key+'.'+scope} : slot
+}
+
+export async function loadGhost(track: Track, profile: Profile = 'assist', scope=''): Promise<GhostRun | null> {
+  const slot = scoped(slots[profile],scope)
   const stored = await database(track, slot)
   const local = fallback(track, slot)
   return local && (!stored || local.time < stored.time) ? local : stored
@@ -201,9 +205,10 @@ function saveFallback(run: GhostRun, slot: Slot): boolean {
   } catch { return false }
 }
 
-export async function saveGhost(run: GhostRun): Promise<boolean> {
-  const slot = Object.values(slots).find(s => s.version === run?.version)
-  if (!slot || !valid(run, run, slot)) return false
+export async function saveGhost(run: GhostRun, scope=''): Promise<boolean> {
+  const format = Object.values(slots).find(s => s.version === run?.version)
+  if (!format || !valid(run, run, format)) return false
+  const slot=scoped(format,scope)
   // A refresh can interrupt the IndexedDB transaction just after the finish
   // panel appears. Keep a synchronous copy only when leaving mid-write.
   const onExit = () => saveFallback(run, slot)

@@ -1,8 +1,9 @@
-import { createDrive, wallLimit, type DriveInput } from './drive.ts'
+import { createDrive, wallLimit, type DriveInput, type Track } from './drive.ts'
+import { gridCar } from './catalog.ts'
 import type { createCourse } from './harbor.ts'
 
 export type Difficulty = 'easy' | 'normal' | 'hard'
-type Course = ReturnType<typeof createCourse>
+type Course = ReturnType<typeof createCourse> & Pick<Track,'divider'>
 type Drive = ReturnType<typeof createDrive>
 export type Racer = {
   id:number
@@ -64,7 +65,30 @@ function driver(track:Course, r:Racer, level:Difficulty, seed:number) {
       target=o.d.offset+pass*4.25
       blocked=metres>0 && metres<9 && Math.abs(separation)<2.5 && o.d.speed+3<speed
     }
+    const fork=track.divider
+    if(fork && s>fork.start-88 && s<fork.end+3){
+      // Choose the narrow inside line early, then stay in the chosen lane.
+      const inner=s<fork.start-3 ? lane>3 : offset>(fork.left+fork.right)/2
+      target=inner?6.5:clamp(target,-6.5,-2)
+    }
     target=clamp(target,-clear,clear)
+    if(fork && s>fork.start-35 && s<fork.end+3){
+      // A stopped car must not block an entire branch. Keep the passing
+      // target on this side of the median until the rear bumper is clear.
+      const mid=(fork.left+fork.right)*.5
+      const inner=target>mid
+      const lo=inner?fork.right+1.2:-track.halfWidth+1.4
+      const hi=inner?track.halfWidth-1.2:fork.left-1.2
+      let distance=Infinity
+      for(const o of pack){
+        if(o===r || o.finish || o.d.speed>12 || (o.d.offset>mid)!==inner)continue
+        const ahead=gap(d,o.d,track.length)
+        if(ahead< -5 || ahead>Math.max(12,speed*.9) || ahead>=distance)continue
+        distance=ahead
+        target=o.d.offset<(lo+hi)/2?hi:lo
+        closest=Math.min(closest,ahead)
+      }
+    }
     const err=target-offset
     // Counter the road curvature before applying lane error in the local frame.
     const feed = side * (attack?.54:.71) * Math.min(1.14,Math.abs(bend?.k??0)*95) * (.6+speed*.008)
@@ -138,7 +162,7 @@ function contacts(pack:Racer[], ds:number[], track:Course) {
 
 export function createRace(track:Course,player:Drive,level:Difficulty,seed=0) {
   const racers:Racer[]=NAMES.map((name,id)=>{
-    const d=id?createDrive(track):player
+    const d=id?createDrive(track,'assist',gridCar(player.carId,id).id):player
     d.grid(GRID[id][0],GRID[id][1])
     return {id,name,d,total:0,times:[],finish:0}
   })
@@ -171,7 +195,9 @@ export function createRace(track:Course,player:Drive,level:Difficulty,seed=0) {
     player.respawn()
     // Use the nearest vacant lane even if another car currently straddles the centre.
     const near=racers.slice(1).filter(r=>!r.finish && Math.abs(gap(player,r.d,track.length))<5.5)
-    const spots=[0,-3,3,-6,6,-8,8]
+    const fork=track.divider
+    const spots=fork && player.s>=fork.start-2.4 && player.s<=fork.end+2.4
+      ?[-3,-6,6,-8,8,0]:[0,-3,3,-6,6,-8,8]
     const vacancy=(n:number)=>Math.min(...near.map(r=>Math.abs(n-r.d.offset)))
     player.offset=spots.find(n=>vacancy(n)>3)??spots.sort((a,b)=>vacancy(b)-vacancy(a))[0]
   }

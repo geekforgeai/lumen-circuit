@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { createHarbor } from './harbor'
-import { createCar } from './car'
+import { buildCourse } from './courses'
+import type { CourseId } from './catalog'
+import { createRaceCar } from './car'
 import { createDrive } from './drive'
 import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
@@ -11,7 +12,8 @@ function angleGap(from:number,to:number) {
   return Math.atan2(Math.sin(to-from),Math.cos(to-from))
 }
 
-function daytime(scene:T.Scene, texture:T.Texture) {
+function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
+  const sunset=course==='port',night=course==='bridge'
   const skyGeo = new T.SphereGeometry(1050,96,48)
   const pos=skyGeo.getAttribute('position'), uv=skyGeo.getAttribute('uv')
   for(let i=0;i<pos.count;i++) {
@@ -21,18 +23,65 @@ function daytime(scene:T.Scene, texture:T.Texture) {
   texture.colorSpace=T.SRGBColorSpace
   texture.wrapS=T.MirroredRepeatWrapping
   const sky=new T.Mesh(skyGeo,new T.MeshBasicMaterial({map:texture,side:T.BackSide,fog:false,depthWrite:false}))
+  // Reuse the painted cloud silhouettes. Evaluate the lighting on the sphere
+  // so that the setting sun stays fixed over the water as the camera turns.
+  if(sunset || night){
+    sky.material.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 skyDir;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n skyDir=position;')
+      shader.fragmentShader='varying vec3 skyDir;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        vec3 ray=normalize(skyDir);
+        vec3 paint=texture2D(map,vMapUv).rgb;
+        float cloud=smoothstep(.15,.92,paint.r);
+        float h=max(0.,ray.y);
+        ${sunset?`
+          vec3 sun=normalize(vec3(-.36,.105,-1.));
+          float dist=length(sun-ray);
+          vec3 atmosphere=mix(vec3(1.,.49,.18),vec3(.83,.18,.25),smoothstep(0.,.22,h));
+          atmosphere=mix(atmosphere,vec3(.15,.058,.40),smoothstep(.14,.48,h));
+          vec3 clouds=mix(vec3(.55,.095,.13),vec3(1.,.61,.25),smoothstep(.3,1.,paint.r));
+          vec3 color=mix(atmosphere,clouds,cloud*.95)+vec3(1.,.53,.12)*exp(-dist*6.)*.9;
+          color+=vec3(1.,.94,.58)*(1.-smoothstep(.032,.034,dist));
+        `:`
+          vec3 color=mix(vec3(.76,.16,.34),vec3(.08,.037,.31),smoothstep(.0,.12,h));
+          color=mix(color,vec3(.003,.013,.102),smoothstep(.08,.36,h));
+          color+=cloud*vec3(.125,.044,.14)*exp(-h*6.);
+          vec3 cell=floor(ray*560.);
+          float star=fract(sin(dot(cell,vec3(37.113,7.127,17.89)))*2237.3);
+          color+=step(.998,star)*smoothstep(.11,.42,h)*vec3(.33,.47,.86);
+        `}
+        diffuseColor.rgb=color;
+      `)
+    }
+  }
   sky.renderOrder=-100
   scene.add(sky)
   scene.fog=new T.Fog(0xabe1ff,190,860)
   scene.background=new T.Color(0x8dd4ff)
   const sun=new T.DirectionalLight(0xfff2d6,2.1)
+  const fill=new T.HemisphereLight(0xe0f4ff,0xb8a0a0,1.95)
   sun.position.set(-100,150,70)
-  scene.add(sun,new T.HemisphereLight(0xe0f4ff,0xb8a0a0,1.95))
+  if(sunset){
+    scene.fog=new T.Fog(0xffb486,135,740)
+    sun.color.setHex(0xffb170);sun.intensity=3.4
+    sun.position.set(-36,24,-100)
+    fill.color.setHex(0xffddf2);fill.groundColor.setHex(0xc37a91)
+  }else if(night){
+    scene.fog=new T.Fog(0x775693,330,1190)
+    sun.color.setHex(0x83caff);sun.intensity=1.76
+    fill.color.setHex(0x9db3ff);fill.groundColor.setHex(0xa26bf5);fill.intensity=1.52
+    const rim=new T.DirectionalLight(0xff67e2,1.55)
+    rim.position.set(60,32,-60)
+    scene.add(rim)
+  }
+  scene.add(sun,fill)
   const canvas=document.createElement('canvas')
   canvas.width=512;canvas.height=256
   const ctx=canvas.getContext('2d')!
   const grad=ctx.createLinearGradient(0,0,0,256)
-  for(const [k,c] of [[0,'#307eff'],[.42,'#d3f3ff'],[.49,'#fff'],[.51,'#37415e'],[1,'#8291ab']] as const) grad.addColorStop(k,c)
+  const colors=night?['#14275a','#3884fb','#d885ff','#1d2352','#426395']:
+    sunset?['#634fb9','#ffaf82','#fff6b8','#653853','#ad748b']:['#307eff','#d3f3ff','#fff','#37415e','#8291ab']
+  ;[0,.42,.49,.51,1].forEach((k,i)=>grad.addColorStop(k,colors[i]))
   ctx.fillStyle=grad;ctx.fillRect(0,0,512,256)
   ctx.fillStyle='#fff';ctx.fillRect(35,59,159,14);ctx.fillRect(274,32,93,14)
   const env=new T.CanvasTexture(canvas)
@@ -43,17 +92,17 @@ function daytime(scene:T.Scene, texture:T.Texture) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement) {
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId='harbor',model=7,paint?:number) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
-  const sky=daytime(scene,await new T.TextureLoader().loadAsync(skyURL))
-  const track=createHarbor(scene)
-  const d=createDrive(track)
-  const car=createCar()
+  const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course)
+  const track=buildCourse(scene,course)
+  const d=createDrive(track,'assist',model)
+  const car=createRaceCar(model,paint)
   scene.add(car.root)
   const fx=createEffects(scene,car.root)
-  const renderTraffic=createTraffic(scene,track,camera)
+  const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
   const traffic=(value:Traffic[])=>{others=value}
   let visualTime=0, fov=48, turn=0, scale=1
@@ -72,9 +121,13 @@ export async function createWorld(canvas:HTMLCanvasElement) {
     const p=track.sample(s)
     const yaw=Math.atan2(-p.tx,-p.tz)
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
-    car.root.position.set(x,0,z)
-    car.root.rotation.y=yaw-heading
+    const ground=track.height(s)
+    const grade=Math.atan((track.height(s+2)-track.height(s-2))/4)
+    car.root.position.set(x,ground,z)
+    car.root.rotation.set(grade,yaw,0,'YXZ')
+    car.root.rotateY(-heading)
     car.update(dt,speed,steer,boost,drift)
+    car.root.updateMatrix()
     fx.update(dt,d)
     track.update(visualTime)
     // Keep the chase heading stable. A short FOV pulse still reads over sustained nitro.
@@ -98,8 +151,18 @@ export async function createWorld(canvas:HTMLCanvasElement) {
     camera.updateProjectionMatrix()
     const back=6.58+Math.abs(speed)*.002+boost*.1
     const kick=Math.sin(visualTime*110)*.042*hit
-    camera.position.set(x+Math.sin(a)*back,2.18+kick+boost*.04,z+Math.cos(a)*back)
-    camera.rotation.set(-.163+boost*.014,a,-drift*.018+kick*.14,'YXZ')
+    camera.position.set(x+Math.sin(a)*back,ground+2.18+kick+boost*.04-grade*back,z+Math.cos(a)*back)
+    const fork=track.divider
+    if(fork && s>=fork.start-3 && s<=fork.end+back){
+      const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
+      const lane=offset>(fork.left+fork.right)/2
+      const centre=lane?fork.right+.45:fork.left-.45
+      const safe=lane?Math.max(centre,Math.min(9.4,side+offset)):Math.min(centre,Math.max(-9.4,side+offset))
+      const shift=safe-offset-side
+      camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
+      a=Math.atan2(camera.position.x-x,camera.position.z-z)
+    }
+    camera.rotation.set(grade-.163+boost*.014,a,-drift*.018+kick*.14,'YXZ')
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
     renderTraffic(others,d,dt)
@@ -115,5 +178,26 @@ export async function createWorld(canvas:HTMLCanvasElement) {
   function setScale(n:number){ if(n!==scale){ scale=n;resize() } }
   resize()
   reset()
-  return {drive:d,track,render,resize,setScale,reset,traffic}
+  function dispose(){
+    const textures=new Set<T.Texture>()
+    const materials=new Set<T.Material>()
+    const geometries=new Set<T.BufferGeometry>()
+    scene.traverse(obj=>{
+      if(obj instanceof T.Sprite)materials.add(obj.material)
+      if(obj instanceof T.Mesh || obj instanceof T.Line || obj instanceof T.Points){
+        geometries.add(obj.geometry)
+        for(const mat of Array.isArray(obj.material)?obj.material:[obj.material])materials.add(mat)
+      }
+    })
+    for(const m of materials){
+      for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v)
+      m.dispose()
+    }
+    for(const g of geometries)g.dispose()
+    for(const t of textures)t.dispose()
+    scene.environment?.dispose()
+    renderer.resetState()
+    renderer.dispose()
+  }
+  return {drive:d,track,render,resize,setScale,reset,traffic,course,model,paint,dispose}
 }

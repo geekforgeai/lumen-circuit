@@ -69,23 +69,23 @@ function skidMarks(scene: THREE.Scene) {
   marks.visible=false
   marks.renderOrder=-2
   scene.add(marks)
-  let x0=0,z0=0,s0=0,c0=0,active=false,slot=0
+  let x0=0,z0=0,s0=0,c0=0,y0=0,bank0=0,active=false,slot=0
 
-  function update(dt:number,x:number,z:number,s:number,c:number,amount:number) {
+  function update(dt:number,x:number,z:number,s:number,c:number,amount:number,y:number,bank:number) {
     const dist=(x-x0)**2+(z-z0)**2
     if(active && amount>.04 && dist>.001 && dist<100){
       for(let k=0;k<4;k++){
         const w=(k<2?-.862:.862)+(k%2===0?-.125:.125)
         const at=slot*8+Math.floor(k/2)*4+k%2
-        vertices.setXYZ(at,x0+c0*w,.012,z0-s0*w)
-        vertices.setXYZ(at+2,x+c*w,.012,z-s*w)
+        vertices.setXYZ(at,x0+c0*w,y0+bank0*w+.018,z0-s0*w)
+        vertices.setXYZ(at+2,x+c*w,y+bank*w+.018,z-s*w)
       }
       life[slot]=5.5
       strength[slot]=.49*amount
       slot=(slot+1)%count
       vertices.needsUpdate=true
     }
-    x0=x; z0=z; s0=s; c0=c
+    x0=x; z0=z; s0=s; c0=c; y0=y;bank0=bank
     active=amount>.04
     let visible=false
     for(let i=0;i<count;i++) {
@@ -112,7 +112,7 @@ function skidMarks(scene: THREE.Scene) {
 function particles(scene:THREE.Scene,smoke:boolean) {
   const count=smoke?64:112
   const entries=Array.from({length:count},()=>({
-    x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0,maxLife:0,size:0,tint:new THREE.Color(),
+    x:0,y:0,z:0,ground:0,vx:0,vy:0,vz:0,life:0,maxLife:0,size:0,tint:new THREE.Color(),
   }))
   const pos=new THREE.InstancedBufferAttribute(new Float32Array(count*3),3).setUsage(THREE.DynamicDrawUsage)
   const vel=new THREE.InstancedBufferAttribute(new Float32Array(count*3),3).setUsage(THREE.DynamicDrawUsage)
@@ -176,12 +176,12 @@ function particles(scene:THREE.Scene,smoke:boolean) {
   mesh.renderOrder=smoke?1:2
   scene.add(mesh)
   let next=0
-  function emit(x:number,z:number,s:number,c:number,side:number,impact:boolean,color=0xffac16){
+  function emit(x:number,z:number,s:number,c:number,side:number,impact:boolean,ground:number,color=0xffac16){
     const p=entries[next]
     next=(next+1)%count
     const out=side*(smoke?Math.random()*2:1+Math.random()*5)
     const back=smoke?2*Math.random():5+Math.random()*13
-    p.x=x; p.y=impact?.36:.094; p.z=z
+    p.x=x; p.ground=ground; p.y=ground+(impact?.36:.094); p.z=z
     p.vx=s*back+c*out
     p.vz=c*back-s*out
     p.vy=smoke?.62+Math.random()*.8:Math.random()*(impact?5:2.6)
@@ -196,7 +196,7 @@ function particles(scene:THREE.Scene,smoke:boolean) {
       p.life-=dt
       if(!smoke) p.vy-=11*dt
       p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt
-      if(!smoke && p.y<.025) { p.y=.025; p.vy=Math.abs(p.vy)*.38 }
+      if(!smoke && p.y<p.ground+.025) { p.y=p.ground+.025; p.vy=Math.abs(p.vy)*.38 }
       pos.setXYZ(n,p.x,p.y,p.z)
       vel.setXYZ(n,p.vx,p.vy,p.vz)
       shape.setXY(n,p.size,Math.max(0,p.life/p.maxLife))
@@ -227,7 +227,9 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
     const c=Math.cos(car.rotation.y), s=Math.sin(car.rotation.y)
     const strength=Math.min(1,Math.abs(drift)*1.3)*Math.min(1,Math.abs(speed)/13)
     const x=car.position.x+s*1.36, z=car.position.z+c*1.36
-    marks.update(dt,x,z,s,c,strength)
+    const y=car.position.y+1.36*car.matrix.elements[9]
+    const bank=car.matrix.elements[1]
+    marks.update(dt,x,z,s,c,strength,y,bank)
     const step=Math.min(dt,.1)
     haze+=step*strength*(24+Math.min(25,Math.abs(speed)*.5))
     flashes+=step*(44*strength+glow*164)
@@ -235,29 +237,29 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
     lastHit=hit
     for(let i=Math.floor(haze);i>0;i--){
       const d=Math.random()*Math.abs(speed)*step
-      for(const side of [-1,1]) smoke.emit(x+side*c*.86+d*s,z-side*s*.86+d*c,s,c,side,false)
+      for(const side of [-1,1]) smoke.emit(x+side*c*.86+d*s,z-side*s*.86+d*c,s,c,side,false,y+bank*side*.86)
     }
     haze%=1
     for(let i=Math.floor(flashes);i>0;i--){
       const side=Math.random()>.5?1:-1
-      sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false)
+      sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false,y+bank*side*.95)
     }
     flashes%=1
     if(impact) for(let i=0;i<Math.ceil(32*hit);i++){
       const side=i%2?1:-1
       const d=1.2+Math.random()*1.8
-      sparks.emit(x+side*c*1.02-s*d,z-side*s*1.02-c*d,s,c,side,true)
+      sparks.emit(x+side*c*1.02-s*d,z-side*s*1.02-c*d,s,c,side,true,y)
     }
     if(burstKind&&burstFlash>lastBurst){
       const count=burstKind==='combo'?22:burstKind==='double'?16:10
       for(let i=0;i<count;i++){
         const side=i%2?1:-1
-        sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,burstColors[burstKind])
+        sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,burstColors[burstKind])
       }
     }
     if(cutFlash>lastCut) for(let i=0;i<16;i++){
       const side=i%2?1:-1
-      sparks.emit(x+side*c*.86,z-side*s*.86,s,c,side,false,0x49ffee)
+      sparks.emit(x+side*c*.86,z-side*s*.86,s,c,side,false,y,0x49ffee)
     }
     lastBurst=burstFlash
     lastCut=cutFlash

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { createCar } from './car'
+import { createRaceCar } from './car'
+import { gridCar } from './catalog'
 import type { Track } from './drive'
 
 const paint=[
@@ -15,9 +16,11 @@ export type Pose={s:number,offset:number,heading:number,speed:number,steer:numbe
 export type Traffic={id:number,name:string,state:Pose,place?:number}
 
 // id 0 is used for the translucent non-contact rival in time trial mode only.
-export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera) {
-  const fleet=new Map<number,ReturnType<typeof createCar>>()
+export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:number,paintColor?:number) {
+  const fleet=new Map<number,ReturnType<typeof createRaceCar>>()
   const labelRoot=document.getElementById('names')!
+  labelRoot.replaceChildren()
+  for(let i=1;i<teamColors.length;i++)teamColors[i]='#'+gridCar(model,i).color.toString(16).padStart(6,'0')
   const labels=paint.map((_,i)=>{
     const label=document.createElement('div')
     label.style.setProperty('--car',teamColors[i])
@@ -38,18 +41,21 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera) {
       const reach=Math.hypot(dist,q.offset-player.offset)
       if((dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && (dist< -1||reach<1.8)))continue
       if(!fleet.has(id)){
-        const model=createCar(paint[id],!id,id||7)
-        fleet.set(id,model);scene.add(model.root)
+        const vehicle=createRaceCar(gridCar(model,id).id,id?undefined:paintColor,true,!id)
+        fleet.set(id,vehicle);scene.add(vehicle.root)
       }
       const car=fleet.get(id)!
       const p=track.sample(q.s)
       const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
       car.root.visible=true
-      car.root.position.set(x,0,z)
-      car.root.rotation.y=Math.atan2(-p.tx,-p.tz)-q.heading
+      const y=track.height?.(q.s)??0
+      const pitch=track.height?Math.atan((track.height(q.s+2)-track.height(q.s-2))/4):0
+      car.root.position.set(x,y,z)
+      car.root.rotation.set(pitch,Math.atan2(-p.tx,-p.tz),0,'YXZ')
+      car.root.rotateY(-q.heading)
       car.update(dt,q.speed,q.steer,q.boost,q.drift)
       if(dist<2 || dist>83)continue
-      tag.set(x,1.91,z).project(camera)
+      tag.set(x,y+1.91,z).project(camera)
       const u=50+50*tag.x,v=50-50*tag.y
       if(tag.z>1||tag.z<0||u<4||u>96||v<24||v>58)continue
       if(boxes.some(b=>Math.abs(b.x-u)<6.5&&Math.abs(b.z-v)<4.5))continue

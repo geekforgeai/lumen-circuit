@@ -1,7 +1,11 @@
+import { vehicles } from './catalog.ts'
+
 /** Fixed 60 Hz arcade driving model. Units are metres, seconds and radians. */
 export type Track = {
   length: number
   halfWidth: number
+  divider?:{start:number,end:number,left:number,right:number}
+  height?(s:number):number
   sample(s: number): { x: number, z: number, tx: number, tz: number }
   glowSide?(s: number): number
 }
@@ -69,6 +73,8 @@ class Drive {
   private linking = false
   private rejoining = false
   private wallNormal = 0
+  // The inner wall in the port split can be on either side of the vehicle.
+  hitSide = 0
   private slideSide = 0
   private charge = 0
   private wasNitro = false
@@ -137,7 +143,19 @@ class Drive {
   sideFlash = 0
 
   profile:Handling
-  constructor(track: Track, profile:Handling='assist') { this.track = track;this.profile=profile }
+  readonly carId:number
+  private readonly tune:{speed:number,thrust:number,turn:number,grip:number}
+  private laneOffset=0
+  constructor(track: Track, profile:Handling='assist',carId=7) {
+    this.track=track
+    this.profile=profile
+    const car=vehicles.find(v=>v.id===carId)??vehicles[0]
+    this.carId=car.id
+    // Neutral multipliers on the original car. Keep slip and jet timing common
+    // to the whole grid; tune cruising, acceleration and off-drift turn-in.
+    const [speed,thrust,turn,grip]=car.stats.map((n,i)=>n-vehicles[0].stats[i])
+    this.tune={speed:speed*.16,thrust:1+thrust*.008,turn:1+turn*.008,grip:1-grip*.012}
+  }
 
   get travelYaw() { return this.travelAngle }
   get sliding() { return this.slideSide*this.drift>0 }
@@ -169,7 +187,7 @@ class Drive {
   get progress() { return Math.max(0, Math.min(1, this.distance / this.track.length)) }
   get raceDistance() { return (this.lap-1)*this.track.length + this.distance }
 
-  reset() { Object.assign(this, new Drive(this.track,this.profile)) }
+  reset() { Object.assign(this, new Drive(this.track,this.profile,this.carId)) }
 
   /** The back of the grid is behind the timing line, not at the end of lap one. */
   grid(distance:number, offset:number) {
@@ -182,7 +200,9 @@ class Drive {
   /** Place the car on the centre line at the same distance. No free progress or gas. */
   respawn() {
     this.offset = this.speed = this.travelAngle = this.heading = this.steer = 0
-    this.yawRate = this.slipRate = this.wallNormal = this.steeringTicks = 0
+    const fork=this.track.divider
+    if(fork && this.s>=fork.start-2.4 && this.s<=fork.end+2.4)this.offset=-3
+    this.yawRate = this.slipRate = this.wallNormal = this.hitSide = this.steeringTicks = 0
     this.grazeTicks=0
     this.angleLoad = this.drift = this.nitro = this.mini = this.boost = this.glow = 0
     this.reverseDelay = this.hit = this.bounce = this.contact = 0
@@ -348,7 +368,8 @@ class Drive {
     const turn = clamp(input.steer, -1, 1)
     const turningIn = this.steer * turn > 0
     const free=this.profile==='sport'
-    this.steer = approach(this.steer, turn, DT * (free ? (turningIn?14:21) : (turningIn ? 7 : 11)))
+    const response=input.drift || Math.abs(this.drift)>.01 ? 1 : this.tune.turn
+    this.steer = approach(this.steer, turn, DT * (free ? (turningIn?14:21) : (turningIn ? 7 : 11))*response)
     const entry=free ? turn : this.steer
 
     let spentNitro=false
@@ -611,8 +632,8 @@ class Drive {
       const loss = this.profile==='sport'
         ? 4.5*Math.abs(this.steer)+3.5*slip
         : (2 + 8 * grip ** 2) * Math.abs(this.steer) * (1 - .7 * slip) + 6 * slip
-      const target = 56 - loss
-      const accel = this.speed > target ? 13 : 16 - Math.max(0, this.speed) * .17
+      const target = 56 + this.tune.speed - loss*(1+(this.tune.grip-1)*slip)
+      const accel = this.speed > target ? 13 : (16 - Math.max(0, this.speed) * .17)*this.tune.thrust
       this.speed = approach(this.speed, target, accel * DT)
     } else {
       const coast=this.profile==='sport'?5+10*this.pace**2:(this.speed>56?15:6)
@@ -734,6 +755,7 @@ class Drive {
       this.heading+=bounce-this.travelAngle
       this.travelAngle=bounce
     }else if(impact>0){
+      this.hitSide=this.wallNormal
       if(this.hit<.5){
         this.speed*=clamp(.86-impact*.96,.38,.86)
         this.hit=1
@@ -836,6 +858,7 @@ class Drive {
 
   // In a pack, solve contacts on all proposed moves before awarding any gates.
   prepareStep(input: DriveInput) {
+    this.laneOffset=this.offset
     const free=this.profile==='sport'
     const curve = free?0:curvature(this.track, this.s)
     this.contact = Math.max(0, this.contact - 4*DT)
@@ -844,7 +867,38 @@ class Drive {
     return free?this.freeTurn(input.steer):this.turn(curve)
   }
 
+  // Enforce the same physical split after pack contacts as in solo runs.
+  // Choose a side on entry and never switch sides through the median.
+  private separateLanes(ds:number) {
+    const fork=this.track.divider
+    if(!fork || this.s+ds<fork.start-2.2 || this.s+ds>fork.end+2.2)return
+    const inside=this.s>=fork.start-2.2 && this.s<=fork.end+2.2
+    const side=(inside?this.laneOffset:this.offset)>(fork.left+fork.right)*.5?1:-1
+    const width=-wallLimit(0,this.heading)
+    const bound=side>0?fork.right+width:fork.left-width
+    if(side*(this.offset-bound)>=0)return
+    this.offset=bound
+    if(!inside && !this.hit){
+      this.hitSide=-side
+      this.speed*=.6
+      this.hit=1
+      this.dropSlide()
+      this.cancelJets()
+      this.nitro=this.mini=0
+    }
+    if(this.profile==='sport')this.wallNormal=-side
+    else if(this.hit<=.47){
+      this.speed*=.8
+      this.bounce=.1*side*Math.sign(this.speed)
+      this.hit=1
+      this.dropSlide()
+      this.cancelJets()
+      this.nitro=this.mini=0
+    }
+  }
+
   commitStep(ds:number) {
+    if(this.track.divider)this.separateLanes(ds)
     if(this.profile==='sport')this.orientAfterMove(ds)
     this.advanceCourse(ds)
     this.boost = approach(this.boost, this.nitro > 0 ? 1 : this.mini > 0 ? .72 : 0, DT * 9)
@@ -855,4 +909,4 @@ class Drive {
   }
 }
 
-export function createDrive(track: Track, profile:Handling='assist') { return new Drive(track,profile) }
+export function createDrive(track: Track, profile:Handling='assist',carId=7) { return new Drive(track,profile,carId) }

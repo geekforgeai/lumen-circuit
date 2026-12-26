@@ -486,9 +486,65 @@ async function mobile(){
   await p.close()
   console.log('touch verified')
 }
+async function showroom(){
+  const p=await open(true)
+  const tap=s=>p.locator(s).tap()
+  await tap('#chooseCar')
+  for(const car of [23,31,56,88,7,12]){
+    const item='[data-car="'+car+'"]'
+    await tap(item)
+    assert.equal(await p.getAttribute(item,'aria-pressed'),'true')
+  }
+  await shot(p,'stage-cars')
+  await tap('[data-paint="3"]')
+  await tap('#carConfirm')
+  await p.reload()
+  assert.match(await p.textContent('#carBadge'),/赤隼 12/)
+  await p.locator('#lobbyCar').waitFor({state:'visible'})
+  await shot(p,'stage-lobby')
+  await tap('#carBadge')
+  assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true')
+  await tap('#showroom .show-back')
+  for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['bridge','星潮大桥']]){
+    const pack=id==='bridge'
+    await tap('#chooseTrack')
+    await tap('[data-course="'+id+'"]')
+    await tap(pack?'[data-event="race"]':'[data-event="trial"]')
+    await shot(p,'stage-select-'+id)
+    await tap('#courseConfirm')
+    if(pack){
+      assert.ok((await p.textContent('#content')).includes(name))
+      await tap('#choices button:first-child')
+    }
+    await p.locator('#race').waitFor({state:'visible'})
+    await p.evaluate(()=>window.freeze())
+    await p.waitForFunction(()=>window.queue.length>0,null,{polling:100})
+    await step(p,3200)
+    await cruise(p,3870)
+    assert.ok(Number(await p.textContent('#km'))>80)
+    assert.equal(await p.locator('#map [data-racer]').count(),6)
+    if(pack)assert.equal(await p.locator('#map [data-racer]:visible').count(),5)
+    else assert.equal(await p.textContent('#position'),name)
+    await shot(p,'stage-drive-'+id)
+    await tap('#pauseRace')
+    await tap('#choices button:nth-child(3)')
+    await p.evaluate(()=>{
+      window.testClock=0
+      for(const frame of window.queue.splice(0)) requestAnimationFrame(frame)
+    })
+    assert.ok((await p.textContent('#trackBadge')).includes(name))
+  }
+  await p.reload()
+  assert.ok((await p.textContent('#trackBadge')).includes('星潮大桥'))
+  await p.close()
+  console.log('six-car selection, paint, course switching, trials, bridge grid and persistence verified')
+}
 try{
-  if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner()}
-  if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-  if(!process.argv.includes('--desktop')&&!process.argv.includes('--race'))await mobile()
+  if(process.argv.includes('--showroom'))await showroom()
+  else{
+    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner()}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom()}
+  }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

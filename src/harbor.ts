@@ -1,17 +1,16 @@
 import * as THREE from 'three'
 
-type Frame = { x:number, z:number, tx:number, tz:number }
+export type Frame = { x:number, z:number, tx:number, tz:number, y?:number, grade?:number }
 type Segment = Frame & { s:number, distance:number, k:number }
 type Course = ReturnType<typeof createCourse>
 const TAU = Math.PI*2
 const W = 10
 
 /** Tangent lines and circular arcs. Distances, radii and offsets are in metres. */
-export function createCourse() {
-  const corners = [
+export function createCourse(corners = [
     [0,-245,86], [280,-245,110], [410,-410,82], [680,-410,72],
     [585,-115,84], [415,-110,68], [345,130,83], [0,130,80],
-  ]
+  ]) {
   const segments: Segment[] = []
   let length = 0, px = 0, pz = 0
   function add(x:number,z:number,tx:number,tz:number,k:number,distance:number) {
@@ -55,16 +54,16 @@ export function createCourse() {
   return {sample,glowSide,length,halfWidth:W,segments}
 }
 
-type Point = [number,number,number]
-const at=(f:Frame,d:number,y:number,a=0):Point=>[f.x-f.tz*d+f.tx*a,y,f.z+f.tx*d+f.tz*a]
-const dir=(x:number,z:number,t:number):Frame=>({x,z,tx:Math.sin(t),tz:-Math.cos(t)})
+export type Point = [number,number,number]
+export const at=(f:Frame,d:number,y:number,a=0):Point=>[f.x-f.tz*d+f.tx*a,y+(f.y??0)+a*(f.grade??0),f.z+f.tx*d+f.tz*a]
+export const dir=(x:number,z:number,t:number):Frame=>({x,z,tx:Math.sin(t),tz:-Math.cos(t)})
 const cross=(a:Point,b:Point):Point=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const sub=(a:Point,b:Point):Point=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]]
 const unit=(a:Point):Point=>{const d=Math.hypot(...a)||1;return [a[0]/d,a[1]/d,a[2]/d]}
 const move=(a:Point,b:Point,t:number):Point=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t]
 
 // Colour and sunlight baked into batches. One draw per opaque batch, no per-prop objects.
-class Batch {
+export class Batch {
   pos:number[]=[]
   rgb:number[]=[]
   indices:number[]=[]
@@ -125,12 +124,12 @@ class Batch {
   }
 }
 
-function seeded() {
+export function seeded() {
   let seed=97831
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 }
 
-function paint(w:number,h:number,fn:(brush:CanvasRenderingContext2D)=>void) {
+export function paint(w:number,h:number,fn:(brush:CanvasRenderingContext2D)=>void) {
   const c=document.createElement('canvas')
   c.width=w;c.height=h
   fn(c.getContext('2d')!)
@@ -205,7 +204,9 @@ function ocean(scene:THREE.Scene) {
 }
 
 const white=0xf5faff, blue=0x1568ed, navy=0x0a2354, gold=0xffae16
-function roadway(scene:THREE.Scene, course:Course) {
+export function roadway(scene:THREE.Scene, course:Course, theme:'harbor'|'cape'|'port'|'bridge'='harbor') {
+  const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE'}[theme]
+  const night=theme==='bridge', sunset=theme==='port'
   const ground=new Batch(), b=new Batch(), panels=new Batch()
   const {length,sample}=course
   const n=Math.ceil(length/3.3/2)*2
@@ -213,25 +214,27 @@ function roadway(scene:THREE.Scene, course:Course) {
   let prev=sample(0)
   for(let i=0;i<n;i++) {
     const s=length*i/n, curr=sample(length*(i+1)/n)
-    ground.quad(at(prev,-W,0),at(prev,W,0),at(curr,W,0),at(curr,-W,0),white)
+    const road=night?0x96adf0:sunset?0xffdbd5:white
+    ground.quad(at(prev,-W,0),at(prev,W,0),at(curr,W,0),at(curr,-W,0),road)
     const v=repeats*i/n,w=repeats*(i+1)/n
     ground.uv.push(0,v,1,v,1,w,0,w)
     for(const side of [-1,1]) {
       const ribbon=(d1:number,y1:number,d2:number,y2:number,col:number,light=1)=>
         b.quad(at(prev,d1*side,y1),at(prev,d2*side,y2),
           at(curr,d2*side,y2),at(curr,d1*side,y1),col,light)
-      ribbon(9.23,.011,9.89,.075,i%2?white:blue)
+      ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:blue)
       ribbon(9.89,.075,10.4,.075,0x52667e)
       ribbon(10.4,.075,10.4,-5.5,0x7f97b3)
-      ribbon(10,0,10,.68,i%2?0xe2eeff:0x2873ef)
-      ribbon(10,.68,10.4,.68,i%2?white:0x498afe)
+      ribbon(10,0,10,.68,night?0x283472:i%2?0xe2eeff:0x2873ef)
+      ribbon(10,.68,10.4,.68,night?0x5484eb:i%2?white:0x498afe)
       ribbon(10.4,.68,10.4,.075,0x617794)
-      ribbon(10.13,.965,10.13,1.085,0x526585)
-      ribbon(10.13,1.085,10.28,1.085,0xc7e3ff)
+      ribbon(10.13,.965,10.13,1.085,night?0x53dbff:0x526585)
+      ribbon(10.13,1.085,10.28,1.085,night?0xc6fbff:0xc7e3ff)
       b.box(prev,10.2*side,.67,0,.12,.35,.108,0x536680)
       if(i%5===1) b.box(prev,9.982*side,.41,0,.052,.145,.54,0xffd98f)
-      if(!course.glowSide(s) && i%3===0 && s>8 && s<length-8) {
-        ribbon(3.25,.009,3.373,.009,0xabb7ce)
+      const split=sunset && s>108 && s<280
+      if(!split && (night || !course.glowSide(s)) && i%3===0 && s>8 && s<length-8) {
+        ribbon(3.25,.009,3.373,.009,night?0xb7ceff:0xabb7ce)
       }
     }
     prev=curr
@@ -254,6 +257,7 @@ function roadway(scene:THREE.Scene, course:Course) {
       const p=at(sample(a),-12.61*side,0)
       const approach=sample(a-24)
       const f=dir(p[0],p[2],Math.atan2(p[0]-approach.x,approach.z-p[2]))
+      f.y=p[1]
       b.box(f,0,1.2,0,4.65,1.69,.16,0x102140)
       b.box(f,0,1.22,-.088,4.58,.068,.012,0xe1eefe)
       b.box(f,0,.28,0,.21,.94,.17,navy)
@@ -272,7 +276,8 @@ function roadway(scene:THREE.Scene, course:Course) {
   }
   for(let i=0;i<30;i++)for(let row=0;row<3;row++) {
     const x=-9+i*.6,z=row*.6-.90
-    b.quad([x,.016,z],[x+.6,.016,z],[x+.6,.016,z+.6],[x,.016,z+.6],(i+row)%2?white:0x192334)
+    const y=sample(-z).y??0, y2=sample(-z-.6).y??0
+    b.quad([x,y+.016,z],[x+.6,y+.016,z],[x+.6,y2+.016,z+.6],[x,y2+.016,z+.6],(i+row)%2?white:0x192334)
   }
   for(let gate=0;gate<3;gate++){
     const s=length*gate/3
@@ -289,9 +294,31 @@ function roadway(scene:THREE.Scene, course:Course) {
     const low=(2-gate)/3, high=(3-gate)/3
     panels.uv.push(0,low,1,low,1,high,0,high)
   }
-  ground.draw(scene,asphalt())
+  const pavement=ground.draw(scene,asphalt())
+  // Keep the sun glint in world space as the car turns. On the bridge the
+  // light comes from the rail and the small amber markers every five metres.
+  if(sunset || night)pavement.material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 roadPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n roadPoint=position;')
+    shader.fragmentShader='varying vec3 roadPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec3 ray=normalize(roadPoint-cameraPosition);
+      float grain=clamp(.47+diffuseColor.b*3.,.6,1.25);
+      ${sunset?`
+        vec3 reflection=normalize(vec3(-.36,-.105,-1.));
+        float sun=max(0.,dot(ray,reflection));
+        diffuseColor.rgb+=grain*vec3(.99,.31,.06)*(.21*pow(sun,20.)+.55*pow(sun,190.));
+      `:`
+        float edge=min(vMapUv.x,1.-vMapUv.x);
+        float lamp=1.-abs(fract(vMapUv.y*4.+.5)-.5)*2.;
+        float reach=1.-smoothstep(.03,.2,edge);
+        diffuseColor.rgb+=grain*reach*(vec3(.018,.033,.115)+vec3(.21,.10,.031)*lamp*lamp);
+        diffuseColor.rgb+=grain*vec3(.045,.015,.055)*(1.-smoothstep(.03,.33,edge));
+      `}
+    `)
+  }
   panels.draw(scene,paint(2048,576,c=>{
-    for(const text of ['WHITE SAIL','SECTOR  01','SECTOR  02']) {
+    for(const text of [title,'SECTOR  01','SECTOR  02']) {
       c.save()
       const fade=c.createLinearGradient(0,0,2048,0)
       fade.addColorStop(0,'#194ced');fade.addColorStop(.45,'#10234b')
@@ -474,10 +501,9 @@ function shadows(scene:THREE.Scene,course:Course) {
   }
 }
 
-function landscape(scene:THREE.Scene,course:Course) {
-  const r=seeded(), b=new Batch()
+export function islandBuilder(b:Batch,r:()=>number) {
   // Nested rocky shelves keep the grass edge visible against the bright water.
-  function island(x:number,z:number,radius:number,y:number,green=0x93cb2f,stone=0xd9d4cf,base=-5.5) {
+  return function island(x:number,z:number,radius:number,y:number,green=0x93cb2f,stone=0xd9d4cf,base=-5.5) {
     const n=radius>20?15:8
     const far=radius>32
     const phase=r()*TAU
@@ -501,6 +527,10 @@ function landscape(scene:THREE.Scene,course:Course) {
       b.tri(l[3],right[3],[x,y,z],green,.9+r()*.1)
     }
   }
+}
+
+function landscape(scene:THREE.Scene,course:Course) {
+  const r=seeded(), b=new Batch(), island=islandBuilder(b,r)
   // Mountain silhouettes outside the eight turns.
   for(let i=0;i<66;i++){
     const a=TAU*i/66
@@ -597,8 +627,7 @@ function landscape(scene:THREE.Scene,course:Course) {
   b.draw(scene)
 }
 
-export function createHarbor(scene:THREE.Scene) {
-  const course=createCourse()
+export function createHarbor(scene:THREE.Scene,course=createCourse()) {
   const update=ocean(scene)
   roadway(scene,course)
   landscape(scene,course)

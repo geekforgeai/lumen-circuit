@@ -3,12 +3,12 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 const result = await build({
   entryPoints: ['src/main.ts'], bundle: true, write:false, minify:true, format:'iife',
   define:{'import.meta.env.DEV':'false'},
-  loader:{'.png':'dataurl'}, target:['chrome100','safari16','firefox110'],
+  loader:{'.png':'dataurl','.webp':'dataurl'}, target:['chrome100','safari16','firefox110'],
   legalComments:'inline'
 })
 const html = await readFile('index.html','utf8')
 let inline = html
-for(const name of ['style','bindings','touch-editor']){
+for(const name of ['style','bindings','touch-editor','showroom']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }

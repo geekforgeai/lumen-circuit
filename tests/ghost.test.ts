@@ -174,6 +174,19 @@ test('sport and assist have isolated fastest laps, and the existing storage slot
   assert.deepEqual(await loadGhost(track), assist)
 })
 
+test('ghost storage separates cars and courses and preserves the original 07 slot', async t => {
+  localSlots(t)
+  const original=recordLap(false,'tech').run
+  const alternate=recordLap(true,'tech').run
+  assert.ok(await saveGhost(original))
+  assert.equal(await loadGhost(track,'tech','harbor-12'),null)
+  assert.ok(await saveGhost(alternate,'harbor-12'))
+  assert.deepEqual(await loadGhost(track,'tech','harbor-12'),alternate)
+  assert.deepEqual(await loadGhost(track,'tech'),original)
+  assert.equal(await loadGhost(track,'tech','port-12'),null)
+  assert.equal(await loadGhost(track,'tech','harbor-23'),null)
+})
+
 test('both tech profiles store ghosts separately and reject all other versions', async t => {
   const values = localSlots(t)
   const profiles = ['assist', 'sport', 'tech', 'techAssist'] as const

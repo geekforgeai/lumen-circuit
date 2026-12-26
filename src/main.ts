@@ -1,4 +1,8 @@
 import garageURL from './assets/garage.png'
+import stageURL from './assets/showroom.webp'
+import { selection, type CourseId } from './catalog'
+import { getCourse } from './courses'
+import { drawGarageCar, openGarage, openTracks } from './showroom'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
@@ -18,10 +22,11 @@ const levels={easy:'新手',normal:'标准',hard:'高手'}
 function blankScores(){
   return {race:{easy:0,normal:0,hard:0,games:0,wins:0},time:{best:0,laps:0,speed:0,minis:0},ghost:null as GhostRun|null}
 }
-const scores={assist:blankScores(),sport:blankScores()}
+const historyByCourse=new Map<string,ReturnType<typeof blankScores>>()
+let scores=blankScores()
 let profile:Handling='sport'
 let raceKey='',storeKey=''
-let standingsRecord=scores.sport.race
+let standingsRecord=scores.race
 let selected:Difficulty='normal', sprint=false, showGhost=true
 let race:ReturnType<typeof createRace>|undefined
 // Development laps share the normal 60 Hz physics and rendering, but never
@@ -36,7 +41,7 @@ let mode:Mode='garage', world:World | undefined, hud:ReturnType<typeof createHud
 let touch=matchMedia('(pointer:coarse)').matches, muted=false
 let last=0, count=0, remaining=0, seenCount=0, lowTime=0, frames=0, scale=1
 let prePause:'drive'|'count'='drive'
-let record:RecordData=scores.sport.time, storageOK=true
+let record:RecordData=scores.time, storageOK=true
 const audio=new RaceSound()
 const canvas=el('world') as HTMLCanvasElement
 const overlay=el('overlay'),controls=el('utilities'),countText=el('count')
@@ -46,7 +51,6 @@ const taps=new Set<Action>()
 const pads=createTouchInput(el('race'),()=>mode==='count'||mode==='drive',queuePress)
 const setTouch=(val:boolean)=>{touch=val;el('app').classList.toggle('touch',val)}
 setTouch(touch)
-;(el('backdrop') as HTMLImageElement).src=garageURL
 const optionKey='lumen.harbor.options.v2'
 function read(key:string){
   try{return JSON.parse(localStorage.getItem(key)||'{}')??{}}catch{storageOK=false;return {}}
@@ -61,13 +65,32 @@ function mergeRecords(){
   for(const k of ['wins','games'] as const)standingsRecord[k]=higher(standingsRecord[k],stats[k])
 }
 const opts=read(optionKey)
+let chosen=selection(opts)
+let length=getCourse(chosen.course.id).length
+const distance=(laps=1)=>(length*laps/1000).toFixed(2)+' km'
+function updateLobby(){
+  const {car,course,paint,label}=chosen
+  length=getCourse(course.id).length
+  el('carBadge').textContent=label
+  el('trackBadge').textContent=course.name+'　/　'+distance()
+  el('loadingCourse').textContent=course.name
+  const view=el('lobbyCar') as HTMLCanvasElement
+  const cover=el('backdrop') as HTMLImageElement
+  const custom=car.id!==7||paint!==undefined
+  view.hidden=!custom
+  if(custom && !drawGarageCar(view,car.id,paint))view.hidden=true
+  cover.src=view.hidden?garageURL:stageURL
+}
+updateLobby()
 function selectHandling(next:Handling){
-  scores[profile].ghost=ghost
+  scores.ghost=ghost
   profile=next
-  ghost=scores[profile].ghost
-  standingsRecord=scores[profile].race
-  record=scores[profile].time
-  const suffix=profile==='assist'?'v1':'sport.v1'
+  const suffix=(profile==='assist'?'v1':'sport.v1')+(chosen.scope?'.'+chosen.scope:'')
+  scores=historyByCourse.get(suffix)??blankScores()
+  historyByCourse.set(suffix,scores)
+  ghost=scores.ghost
+  standingsRecord=scores.race
+  record=scores.time
   storeKey='lumen.harbor.trial.'+suffix
   raceKey='lumen.harbor.sprint.'+suffix
   mergeRecords()
@@ -84,7 +107,9 @@ if(Object.hasOwn(levels,opts.level))selected=opts.level
 showGhost=opts.ghost!==false
 function save(key=optionKey){
   try{
-    const value=key===storeKey?record:key===raceKey?standingsRecord:{muted,level:selected,ghost:showGhost,profile}
+    const value=key===storeKey?record:key===raceKey?standingsRecord:{
+      muted,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,
+    }
     localStorage.setItem(key,JSON.stringify(value))
     storageOK=true
   }catch{storageOK=false}
@@ -116,6 +141,24 @@ function queuePress(action:Control){
 function settings(){
   clear()
   editBindings(()=>{clear();pads.resize();hud?.controls();if(mode==='pause')drawPaused()},touch)
+}
+function chooseCar(){
+  openGarage(chosen.car.id,chosen.paint,(car,paint)=>{
+    chosen=selection({course:chosen.course.id,car,paint})
+    selectHandling(profile)
+    updateLobby()
+    save()
+  },settings)
+}
+function chooseTrack(){
+  openTracks(chosen.course.id,sprint,(course:CourseId,isRace:boolean)=>{
+    chosen=selection({course,car:chosen.car.id,paint:chosen.paint})
+    selectHandling(profile)
+    updateLobby()
+    save()
+    if(isRace)selectRace()
+    else trial()
+  },settings)
 }
 function hide(){
   overlay.hidden=true; controls.hidden=mode!=='garage'
@@ -154,9 +197,10 @@ function guide(){
     ['漂移　·　氮气',keyLabel('drift',true)+'　·　'+keyLabel('nitro',true)],
     ['复位　·　暂停',keyLabel('reset',true)+'　·　'+keyLabel('pause',true)]
   ]
-  const guideText='车速达到 60 km/h 后，右转时按住 '+slide+' 入漂。'+
-    (profile==='sport'?'高速入漂时轻点左转，再按回右转可侧身。松开 '+slide+' 后车尾会继续滑，轻点左转可快速拉正。蓄好小喷后，按住 '+slide+' 持续左转 0.2 秒可换左漂。'+
-      (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点左转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
+  const [into,out]=chosen.course.id==='cape'?['左','右']:['右','左']
+  const guideText='车速达到 60 km/h 后，'+into+'转时按住 '+slide+' 入漂。'+
+    (profile==='sport'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，轻点'+out+'转可快速拉正。蓄好小喷后，按住 '+slide+' 持续'+out+'转 0.2 秒可换'+out+'漂。'+
+      (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点'+out+'转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
   if(profile==='sport')data.push(
     ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
@@ -172,7 +216,7 @@ function guide(){
 }
 function stats(){
   mergeRecords()
-  panel('个人纪录 · '+handlingLabel(),row('计时挑战','单圈最佳　/　'+record.laps+' 圈')+
+  panel('个人纪录 · '+handlingLabel(),row(chosen.course.name,chosen.label)+row('计时挑战','单圈最佳　/　'+record.laps+' 圈')+
     '<div id="bestTime">'+(record.best?clock(record.best):'--:--.--')+'</div>'+
     row('计时极速 / 小喷',record.speed+' km/h　/　'+record.minis+' 次')+
     row('六车竞速',standingsRecord.games+' 场　/　'+standingsRecord.wins+' 冠')+
@@ -184,7 +228,7 @@ function trial(){sprint=false;start()}
 function selectRace(){
   mergeRecords()
   const descriptions={easy:'对手入弯前会主动减速，适合熟悉路线。',normal:'对手会争夺内线，利用出弯小喷和氮气超车。',hard:'对手更早入弯，频繁漂移，并把氮气留给直道。'}
-  panel('六车竞速',row('白帆港 · '+handlingLabel(),'3 圈　/　6.05 km')+
+  panel('六车竞速',row(chosen.course.name+' · '+handlingLabel(),'3 圈　/　'+distance(3))+
     '<div id="difficulty">'+Object.entries(levels).map(([k,v])=>'<button data-level="'+k+'">'+v+'</button>').join('')+'</div>'+
     '<div id="pace"></div>'+row('三圈最佳','<span id="levelBest"></span>'),
     [['开始竞速',()=>{sprint=true;save();start()}],['返回',hide]])
@@ -231,9 +275,12 @@ async function start(){
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
     canvas.hidden=false
-    if(!world) {
-      world=await createWorld(canvas)
-      hud=createHud(world.track,world.drive)
+    if(!world || world.course!==chosen.course.id || world.model!==chosen.car.id || world.paint!==chosen.paint){
+      world?.dispose()
+      world=undefined
+      world=await createWorld(canvas,chosen.course.id,chosen.car.id,chosen.paint)
+      world.setScale(scale)
+      hud=createHud(world.track,world.drive,chosen.course)
     }else world.resize()
     world.traffic([])
     world.drive.profile=profile
@@ -241,7 +288,7 @@ async function start(){
     const {track,drive}=world
     race=sprint?createRace(track,drive,selected,Math.floor(Math.random()*1000)):undefined
     roadTest=undefined
-    if(import.meta.env.DEV && !sprint && profile==='sport'){
+    if(import.meta.env.DEV && !sprint && !chosen.scope && profile==='sport'){
       const kind=new URLSearchParams(location.search).get('roadTest')
       if(kind==='lap'||kind==='keys'||kind==='rhythm'||kind==='switch'||kind==='side')roadTest=(await import('../tests/roadTest')).roadTest(track,kind)
     }
@@ -249,7 +296,7 @@ async function start(){
     recording=sprint||roadTest?undefined:createRecorder(track,slot)
     if(!sprint && !roadTest){
       // Keep the earlier best lap as the target until a faster run replaces it.
-      const best=await loadGhost(track,slot) ?? await loadGhost(track,profile)
+      const best=await loadGhost(track,slot,chosen.scope) ?? (chosen.scope?null:await loadGhost(track,profile))
       if(best&&(!ghost||best.time<ghost.time))ghost=best
     }
     recording?.capture(drive)
@@ -275,7 +322,7 @@ function pause(){
 }
 function drawPaused(){
   const d=world!.drive
-  const title=race?'竞速 · '+levels[selected]+'　第 '+d.lap+' / 3 圈':'白帆港　/　单圈计时'
+  const title=race?'竞速 · '+levels[selected]+'　第 '+d.lap+' / 3 圈':chosen.course.name+'　/　单圈计时'
   const rank=race?race.standings().findIndex(r=>!r.id)+1:0
   const info=rank?'当前第 '+rank+' 名':'本圈进度'
   const choices:Choice[]=[['继续比赛',resume],['重新开始',start],['回大厅',garage],
@@ -304,7 +351,7 @@ function raceResult(){
   const fast=Math.min(...me.times)
   const laps=me.times.map((time,i)=>'<span class="'+(time===fast?'fast':'')+'">L'+(i+1)+'　'+clock(time)+'</span>').join('')
   panel(rank===1?'夺得冠军':'完赛 · 第 '+rank+' 名',
-    '<div class="podium"><b>白帆港　/　'+levels[selected]+'　/　3 圈</b><i>'+(isBest?'个人新纪录　':'')+clock(me.finish)+'</i></div>'+
+    '<div class="podium"><b>'+chosen.course.name+'　/　'+levels[selected]+'　/　3 圈</b><i>'+(isBest?'个人新纪录　':'')+clock(me.finish)+'</i></div>'+
     '<div class="scoreLine titles"><span>#</span><span>车手</span><span>总用时</span><span>差距</span><span>最佳圈</span></div>'+lines+
     '<div class="lapTimes">'+laps+'</div>'+
     '<div class="metrics">极速 '+Math.round(me.d.topSpeed*3.6)+' km/h　·　小喷 '+me.d.miniCount+' 次'+(storageOK?'':'　·　仅本次可见')+'</div>',
@@ -329,7 +376,7 @@ function finish(){
   if(isBest)record.best=d.lastLap
   save(storeKey)
   panel(isBest?'刷新个人纪录':'冲线成功',
-    row('白帆港　/　单圈计时','海风 07')+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
+    row(chosen.course.name+'　/　单圈计时',chosen.label)+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
     row('个人最佳',clock(record.best))+(prior?row('对比上次幽灵',(prior>d.lastLap?'快 ':'慢 ')+Math.abs(d.lastLap-prior).toFixed(2)+' 秒'):'')+
     row('极速 / 出弯小喷',Math.round(d.topSpeed*3.6)+' km/h　/　'+d.miniCount+' 次')+
     '<p id="ghostMessage">'+(showGhost?note:'幽灵显示已关闭，可在暂停界面开启。')+'</p>'+
@@ -339,7 +386,7 @@ function finish(){
     ghost=run
     const message=el('ghostMessage')
     message.dataset.save='pending'
-    saveGhost(run).then(ok=>{
+    saveGhost(run,chosen.scope).then(ok=>{
       message.dataset.save=ok?'saved':'failed'
       if(!ok)message.textContent='本地存储不可用，幽灵仅在本次页面中保留。'
       else if(showGhost)message.textContent=prior?'已刷新幽灵车，下次开跑即可挑战。':'已保存首个幽灵车，再跑一圈与它同场。'
@@ -354,7 +401,7 @@ function respawn(){
   }
 }
 window.addEventListener('keydown',e=>{
-  if(editing()||e.ctrlKey||e.metaKey||e.altKey)return
+  if(editing()||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return
   const code=keyboardCode(e)
   const action=actionFor(code)
   if(!overlay.hidden){
@@ -413,6 +460,8 @@ el('close').onclick=()=>backAction()
 el('guide').onclick=guide
 el('stats').onclick=stats
 el('start').onclick=trial
+el('chooseCar').onclick=el('carBadge').onclick=chooseCar
+el('chooseTrack').onclick=el('trackBadge').onclick=chooseTrack
 el('sprint').onclick=selectRace
 el('bindings').onclick=settings
 el('pauseRace').onclick=pause

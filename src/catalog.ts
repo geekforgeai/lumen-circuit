@@ -1,0 +1,31 @@
+export type CourseId='harbor'|'cape'|'port'|'bridge'
+export const tracks:{id:CourseId,name:string,stars:number,tag:string}[]=[
+  {id:'harbor',name:'白帆港',stars:2,tag:'海岸高速弯'},
+  {id:'cape',name:'风机岬',stars:3,tag:'连续发夹弯'},
+  {id:'port',name:'落日货港',stars:4,tag:'集装箱近道'},
+  {id:'bridge',name:'星潮大桥',stars:5,tag:'高速 S 弯'},
+]
+
+// Display ratings in the order top speed, acceleration, steering and drift stability.
+export const vehicles:{id:number,name:string,style:string,stats:number[],color:number}[]=[
+  {id:7,name:'海风',style:'均衡型',stats:[78,82,83,87],color:0xfff9ef},
+  {id:12,name:'赤隼',style:'均衡型',stats:[80,86,76,78],color:0xfb3044},
+  {id:23,name:'青柠',style:'灵活型',stats:[72,90,98,82],color:0xffcf08},
+  {id:31,name:'潮汐',style:'灵活型',stats:[76,84,92,95],color:0x0adddb},
+  {id:56,name:'辉刃',style:'高速型',stats:[94,77,70,74],color:0xff7111},
+  {id:88,name:'夜航',style:'高速型',stats:[98,73,68,80],color:0x5140d7},
+]
+
+export function selection(raw:{course?:unknown,car?:unknown,paint?:unknown}){
+  const course=tracks.find(t=>t.id===raw.course)??tracks[0]
+  const car=vehicles.find(v=>v.id===raw.car)??vehicles[0]
+  const paint=typeof raw.paint==='number'&&Number.isInteger(raw.paint)&&raw.paint>=0&&raw.paint<=0xffffff?raw.paint:undefined
+  // Preserve all pre-0.8 personal bests and ghosts for the original combination.
+  const scope=course.id==='harbor' && car.id===7?'':course.id+'-'+car.id
+  return {course,car,paint,scope,label:car.name+' '+String(car.id).padStart(2,'0')}
+}
+
+export function gridCar(player:number,index:number){
+  const start=Math.max(0,vehicles.findIndex(v=>v.id===player))
+  return vehicles[(start+index)%vehicles.length]
+}

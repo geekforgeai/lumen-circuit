@@ -8,13 +8,20 @@
 
 ## 🌐 About (English)
 
-**Lumen Circuit** is an HTML5 arcade racing game set in White Sail Harbor — a 2.02 km loop with eight corners. Race five AI drivers or chase your own ghost in time-trial mode, with drifting, boost chaining and full keyboard + touch controls. Built with TypeScript and Three.js; runs as a single offline HTML file.
+**Lumen Circuit** is an HTML5 arcade racing game with six cars and four coastal circuits. Pick a car and paint in the 3D garage, then race five AI drivers or chase your own ghost. The game supports keyboard and touch controls. Built with TypeScript and Three.js, it runs as a single offline HTML file.
 
 - 🚀 Quick start: Node.js 24 — `npm ci && npm run dev` (see below)
 - 📱 Play on your phone over local Wi-Fi with the built-in phone server
 - 📄 Code: MIT (see LICENSE); game artwork all rights reserved (see ASSETS.md)
 
-在白帆港 2.02 km 的环线上，驾驶海风 07 挑战八个弯。可以和五位电脑车手同场竞速，也可以独自计时，追赶自己最快一圈的幽灵车。
+进入「我的车库」，拖动旋转赛车，挑选车漆后点「选择出战」。在「选择赛道」中切换六车竞速或计时挑战。下次进入大厅，可直接用上次选择的车和赛道开跑。
+
+| 赛道 | 单圈 | 跑法 |
+| --- | ---: | --- |
+| 白帆港 | 2.02 km | 驾驶海风 07 熟悉首个右弯，出弯反打接双喷 |
+| 风机岬 | 2.29 km | 上坡先左漂，提前收角准备连续发夹弯 |
+| 落日货港 | 2.39 km | 过货船后选线，左侧宽路留出漂移空间，右侧穿集装箱走内线 |
+| 星潮大桥 | 2.68 km | 通过高速 S 弯后，在桥上长直道接氮气 |
 
 ![白帆港灯塔弯的游戏实机画面](docs/harbor.jpg)
 
@@ -35,7 +42,7 @@ npm run dev
 
 打开终端显示的本地地址。用 `npm run build` 生成独立文件 `dist/逐光环线.html`。GitHub Actions 通过验证后，也可在对应的 [CI 运行记录](https://github.com/geekforgeai/lumen-circuit/actions/workflows/ci.yml) 中下载 `lumen-circuit` 构建包。
 
-## 第一个右弯
+## 白帆港的第一个右弯
 
 | 操作 | 默认键位 | 要领 |
 | --- | --- | --- |
@@ -77,7 +84,7 @@ npm run dev
 | `npm test` | 驾驶、AI、计时、回放和按键回归测试 |
 | `npm run test:browser` | 构建后用本机 Chrome 检查桌面与模拟触屏流程 |
 
-开发预览下打开 `/?roadTest=side`，选择「自由操控」和「计时挑战」，可观察两次高速侧身和提前双喷。试车不会写入成绩和幽灵。更多测试入口和复现要求见[贡献指南](CONTRIBUTING.md)。
+开发预览下打开 `/?roadTest=side`，使用白帆港、海风 07 和「自由操控」进入计时挑战，可观察两次高速侧身和提前双喷。试车不会写入成绩和幽灵。更多测试入口和复现要求见[贡献指南](CONTRIBUTING.md)。
 
 - [驾驶模型](src/drive.ts) 以 60 Hz 更新车身朝向、行进方向、侧滑和喷射。
 - [比赛](src/race.ts) 处理 AI、车间接触与冲线顺序。[幽灵](src/ghost.ts) 记录和读取逐帧轨迹。
