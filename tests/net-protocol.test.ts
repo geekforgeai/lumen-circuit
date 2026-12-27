@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canLaunch, cleanName, invite, parseLobby, player, roomCode } from '../src/net-protocol.ts'
+import { canLaunch, capacity, cleanName, invite, parseLobby, player, roomCode } from '../src/net-protocol.ts'
 
 const host={name:'房主',profile:'sport',car:7,id:0,ready:true,online:true,ping:0}
 const guest={name:'访客',profile:'assist',car:39,id:2,ready:true,online:true,ping:45}
@@ -33,7 +33,24 @@ test('start requires a complete online roster and a fresh ready state from every
   }
   assert.equal(parseLobby(room,1),undefined)
   for(const edit of [{course:'moon'},{laps:0},{laps:5},{players:[guest]},{players:[host,guest,guest]},
-    {players:[host,{...guest,ping:NaN}]},{players:[host,{...guest,id:4}]}]){
+    {players:[host,{...guest,ping:NaN}]},{players:[host,{...guest,id:capacity}]}]){
     assert.equal(parseLobby({...room,...edit},0),undefined)
   }
+})
+
+test('six seats survive gaps and reordering, with every guest required to be ready',()=>{
+  assert.equal(capacity,6)
+  const players=[host,...[5,3,1,4,2].map(id=>({...guest,id}))]
+  const full=parseLobby({...room,players},5)!
+  assert.deepEqual(full.players.map(p=>p.id),[0,1,2,3,4,5])
+  assert.ok(canLaunch(full))
+  full.players[5].ready=false
+  assert.ok(!canLaunch(full))
+  const gap=parseLobby({...room,players:[host,players[1]]},5)!
+  assert.ok(canLaunch(gap))
+  const extra={...gap.players[1],id:6}
+  const overflow={...full,players:[...gap.players,...full.players.slice(1,5),extra]}
+  assert.equal(parseLobby(overflow,5),undefined)
+  assert.ok(!canLaunch(overflow))
+  assert.ok(!canLaunch({...full,players:full.players.slice(1,4)}))
 })

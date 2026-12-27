@@ -3,6 +3,8 @@ import type { createDrive, Track } from './drive'
 import { createNetRace, type NetPlayer, type NetStanding } from './net-race'
 import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, version, type Lobby } from './net-protocol'
 import { openLink, type Link, type Packet } from './link'
+import { createDirectory, type Pair, type RoomKind } from './directory'
+import { onlineHost } from './endpoint'
 import { createRoomView } from './room-view'
 
 type Hooks={
@@ -19,7 +21,7 @@ type Game=ReturnType<typeof createNetRace>
 const now=()=>performance.now()
 const idle=()=>({throttle:false,brake:false,steer:0,drift:false,nitro:false})
 const failures:Record<string,string>={
-  full:'房间已满，最多 4 人',started:'比赛已开始，请在结算后再加入',closed:'房主已解散房间',
+  full:'房间已满，最多 6 人',started:'比赛已开始，请在结算后再加入',closed:'房主已解散房间',
   version:'游戏版本不一致，请刷新后重试',invalid:'好友信息无效，请检查昵称并重试'
 }
 
@@ -29,6 +31,10 @@ export function createRooms(hooks:Hooks){
   let stop:(()=>void)|undefined,upstream:Link|undefined,watch:number|undefined
   let game:Game|undefined,round=0,go=0,lastBroadcast=0,waitingSince=0,loadAt=0
   let finalState:ReturnType<Game['snapshot']>|undefined,raceLaps=1
+  let kind:RoomKind='private',quickCourse:CourseId|'any'='any'
+  let pair:Pair|undefined,queuedSince=0,avoid='',deadline=0,countdown=0
+  let queueClock:number|undefined,failedPairs=0
+  const directory=createDirectory(assignment)
   let retiring=false
   let ticket='',lastPing=0,revision=0
   const loaded=new Set<number>(),guests=new Map<number,Slot>()
@@ -37,7 +43,19 @@ export function createRooms(hooks:Hooks){
   const pending=new Set<Link>()
   const view=createRoomView({
     host:n=>connect(n),join:(c,n)=>connect(n,c),leave:()=>leave(),
+    publish:n=>connect(n,undefined,0,'public'),
+    quick(n,course){
+      if(phase!=='home'||kind==='quick'||directory.state.status!=='online')return
+      name=cleanName(n)
+      if(!name)return
+      try{localStorage.setItem('lumen.friend.name',name)}catch{}
+      queuedSince=now();quickCourse=course;kind='quick';message='';code=''
+      queueClock=window.setInterval(()=>{if(phase==='home'||phase==='connecting')show()},1000)
+      show()
+    },
+    cancel:()=>toDirectory(),refresh:directory.refresh,
     car(){
+      if(kind==='quick')return
       if(phase!=='lobby'||!me()?.online||(!host&&me()?.ready))return
       hooks.garage(()=>{
         if(phase!=='lobby')return
@@ -49,34 +67,63 @@ export function createRooms(hooks:Hooks){
       })
     },
     config(course,laps){
-      if(!host || phase!=='lobby' || (lobby.course===course&&lobby.laps===laps))return
+      if(kind==='quick'||!host || phase!=='lobby' || (lobby.course===course&&lobby.laps===laps))return
       lobby.course=course;lobby.laps=laps;revision++
       resetReady()
       publish()
     },
     ready(ready){
-      if(!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision})
+      if(kind!=='quick'&&!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision})
     },
-    start(){
-      if(!host||phase!=='lobby'||!canLaunch(lobby))return
-      round++;loaded.clear();finalState=undefined
-      broadcast({t:'load',round,lobby})
-      void load()
-    }
+    start(){if(kind!=='quick')startRace()}
   })
+  function startRace(){
+    if(!host||phase!=='lobby'||!canLaunch(lobby))return
+    round++;loaded.clear();finalState=undefined
+    broadcast({t:'load',round,lobby})
+    void load()
+  }
   function myInfo():NetPlayer{
     const {car,paint,kit,profile}=hooks.selected()
     return {id:self,name,car,paint,kit,profile}
   }
+  function announce(){
+    if(kind==='quick' && (phase==='home'||phase==='connecting'||phase==='lobby')){
+      directory.set({op:'quick',course:quickCourse,code:pair?.code,ready:!!pair?.host&&phase==='lobby',avoid:avoid||undefined})
+    }else if(phase==='home')directory.set({op:'watch'})
+    else if(phase==='lobby'&&host&&kind==='public'){
+      directory.set({op:'publish',code,name,course:lobby.course,laps:lobby.laps,count:lobby.players.length})
+    }else directory.set({op:'live'})
+  }
+  function assignment(next?:Pair){
+    if(kind==='quick'&&directory.state.status==='online'&&
+      (phase==='home'||phase==='connecting'||phase==='lobby')){
+      // A transient loss of directory presence must not split a connected grid.
+      const connected=phase==='lobby'&&(host||upstream&&me()?.online)&&lobby.players.filter(p=>p.online).length>=2
+      if(next&&next.key===pair?.key)pair=next
+      else if(!connected){
+        if(next){
+          connect(name,next.host?undefined:next.code,0,'quick',next)
+          return
+        }
+        if(pair){clear();phase='home';code='';message='正在重新匹配…'}
+      }
+    }
+    show()
+  }
   function show(){
-    if(phase==='off'||phase==='race'||phase==='results'||phase==='loading')return
-    view.show({...lobby,code,self,name,message,screen:phase==='lobby'?'room':phase==='home'?'home':'busy'})
+    if(phase==='off')return
+    announce()
+    if(phase==='race'||phase==='results'||phase==='loading')return
+    const queued=kind==='quick'&&phase!=='lobby'?(now()-queuedSince)/1000:-1
+    view.show({...lobby,code,self,name,message,kind,quickCourse,countdown,queued,
+      directory:directory.state,relay:!!onlineHost(),screen:phase==='lobby'?'room':phase==='home'?'home':'busy'})
   }
   function broadcast(p:Packet){
     for(const g of guests.values())g.link?.send(p)
   }
   function publish(){
-    if(host)broadcast({t:'lobby',lobby,revision})
+    if(host)broadcast({t:'lobby',lobby,revision,countdown})
     show()
   }
   function resetReady(){
@@ -89,16 +136,36 @@ export function createRooms(hooks:Hooks){
     loaded.clear();guests.clear();pending.clear()
     game=undefined;finalState=undefined;round=go=lastBroadcast=waitingSince=lastPing=revision=0
     lobby={players:[],course:hooks.selected().course,laps:1}
-    self=0;host=false
+    self=0;host=false;deadline=countdown=0;pair=undefined
+  }
+  function endQueue(){
+    clearInterval(queueClock)
+    kind='private';avoid='';failedPairs=0
+  }
+  function toDirectory(){
+    if(!host)upstream?.send({t:'bye'})
+    clear();endQueue();phase='home';message='';code=''
+    hooks.home();show()
   }
   function leave(){
     if(host)broadcast({t:'reject',reason:'closed'})
     else upstream?.send({t:'bye'})
-    clear();phase='off';view.hide()
+    clear();endQueue();directory.close();phase='off';view.hide()
     hooks.home()
-    if(invite(location.hash))try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+    if(invite(location.hash)||location.hash==='#lobby')try{history.replaceState(null,'',location.pathname+location.search)}catch{}
   }
   function fail(reason:string){
+    if(kind==='quick'&&phase==='results')return
+    if(kind==='quick'&&(phase==='connecting'||phase==='lobby')){
+      if(++failedPairs>=3){
+        toDirectory();message='多次连接失败，请换个网络或使用局域网联机';show()
+        return
+      }
+      avoid=code
+      clear();phase='home';code='';message='连接中断，重新匹配…';show()
+      return
+    }
+    endQueue()
     const oldHost=host
     clear()
     if(oldHost)code=''
@@ -106,20 +173,23 @@ export function createRooms(hooks:Hooks){
   }
   function open(){
     if(phase!=='off')return
+    directory.open()
     code=invite(location.hash)
     try{name=cleanName(localStorage.getItem('lumen.friend.name'))}catch{}
     phase='home'
     message=code?'房间码已填好，输入昵称后加入':''
     show()
   }
-  function connect(n:string,join?:string,retries=0){
+  function connect(n:string,join?:string,retries=0,type:RoomKind='private',match?:Pair){
     clear()
+    kind=type;pair=match
+    if(match)lobby.course=match.course
     name=cleanName(n)
     if(!name || (join!==undefined && !/^\d{6}$/.test(join))){fail('请检查昵称和六位房间码');return}
     try{localStorage.setItem('lumen.friend.name',name)}catch{}
-    host=!join;code=join||roomCode();ticket=randomKey()
+    host=!join;code=match?.code||join||roomCode();ticket=randomKey()
     phase='connecting';waitingSince=now()
-    message=host?'正在创建好友房间…':'正在连接房主…'
+    message=match?'已匹配，正在连接…':host?'正在创建房间…':'正在连接房主…'
     show()
     stop=openLink(code,host,{
       opened(){
@@ -134,7 +204,7 @@ export function createRooms(hooks:Hooks){
           window.setTimeout(()=>{if(pending.delete(link))link.close()},6000)
         }else{
           upstream=link
-          link.send({t:'join',v:version,key:ticket,p:myInfo()})
+          link.send({t:'join',v:version,key:ticket,match:pair?.key,p:myInfo()})
         }
       },
       closed(link){
@@ -155,10 +225,10 @@ export function createRooms(hooks:Hooks){
       },
       status(msg){if(phase!=='connecting'||msg)message=msg;show()},
       fail(reason,collision){
-        if(collision&&retries<3)connect(n,undefined,retries+1)
+        if(!match&&collision&&retries<3)connect(n,undefined,retries+1,type)
         else fail(reason)
       }
-    })
+    },directory.token)
     watch=window.setInterval(pulse,50)
   }
   function reject(link:Link,reason:string){
@@ -168,10 +238,11 @@ export function createRooms(hooks:Hooks){
   function admit(link:Link,p:Packet){
     if(p.t!=='join'||p.v!==version)return reject(link,'version')
     if(typeof p.key!=='string'||!/^[a-f0-9]{32}$/.test(p.key))return reject(link,'invalid')
+    if(kind==='quick'?(!pair||p.match!==pair.key):p.match!==undefined)return reject(link,'invalid')
     const known=[...guests.entries()].find(([,g])=>g.key===p.key)
     if(!known && phase!=='lobby' && phase!=='results')return reject(link,'started')
     if(!known && lobby.players.length>=capacity)return reject(link,'full')
-    const id=known?.[0]??[1,2,3].find(i=>!member(i))!
+    const id=known?.[0]??Array.from({length:capacity-1},(_,i)=>i+1).find(i=>!member(i))!
     const person=player(p.p,id)
     if(!person)return reject(link,'invalid')
     const old=known?.[1].link
@@ -180,17 +251,18 @@ export function createRooms(hooks:Hooks){
     if(known){
       const returning=member(id)!
       returning.online=true
+      if(kind==='quick')returning.ready=true
       if(phase!=='race'&&phase!=='loading'&&!returning.ready){
         returning.car=person.car
         returning.paint=person.paint
         returning.kit=person.kit
       }
     }
-    else lobby.players.push({...person,ready:false,online:true,ping:0})
+    else lobby.players.push({...person,ready:kind==='quick',online:true,ping:0})
     lobby.players.sort((a,b)=>a.id-b.id)
-    link.send({t:'welcome',id,lobby,revision,time:now(),round,playing:phase==='race',go,
+    link.send({t:'welcome',id,lobby,revision,kind,countdown,time:now(),round,playing:phase==='race',go,
       result:known?finalState:undefined})
-    if(phase==='race'&&game)link.send({t:'state',round,data:game.snapshot()})
+    if(phase==='race'&&game)link.send({t:'state',round,data:game.snapshot(id)})
     message=''
     publish()
     ping(id,now())
@@ -220,6 +292,7 @@ export function createRooms(hooks:Hooks){
       m.ping=Math.round(Math.max(0,now()-slot.pingAt));return
     }
     if(phase==='lobby'||phase==='results'){
+      if(kind==='quick')return
       if(p.t==='ready'&&typeof p.ready==='boolean' && revision===p.revision){
         m.ready=p.ready;publish()
       }else if(p.t==='car'&&!m.ready){
@@ -250,6 +323,8 @@ export function createRooms(hooks:Hooks){
       self=p.id
       const room=parseLobby(p.lobby,self)
       if(!room||typeof p.time!=='number'||!Number.isFinite(p.time))return fail('房间信息异常')
+      if((p.kind==='quick')!==!!pair || pair&&room.course!==pair.course)return fail('房间不匹配')
+      kind=pair?'quick':p.kind==='public'?'public':'private'
       lobby=room;waitingSince=0;message=''
       revision=Number(p.revision)||0
       if(phase==='race' && game && round===p.round && p.result && game.apply(p.result) && game.done){
@@ -273,7 +348,11 @@ export function createRooms(hooks:Hooks){
     }
     if(p.t==='lobby'){
       const room=parseLobby(p.lobby,self)
-      if(room){lobby=room;revision=Number(p.revision)||0;show()}
+      if(room){
+        lobby=room;revision=Number(p.revision)||0
+        if(typeof p.countdown==='number'&&Number.isInteger(p.countdown)&&p.countdown>=0&&p.countdown<=12)countdown=p.countdown
+        show()
+      }
       return
     }
     if(p.t==='load' && phase==='lobby' && typeof p.round==='number' && Number.isSafeInteger(p.round)){
@@ -305,7 +384,7 @@ export function createRooms(hooks:Hooks){
 
   async function load(){
     const current=round,key=ticket
-    phase='loading';loadAt=now();retiring=false;view.hide()
+    phase='loading';loadAt=now();retiring=false;view.hide();announce()
     try{
       const world=await hooks.load(lobby.course)
       if(phase!=='loading'||round!==current||ticket!==key)return
@@ -332,6 +411,7 @@ export function createRooms(hooks:Hooks){
   }
   function abort(){
     if(host){broadcast({t:'abort',round});resetReady()}
+    if(kind==='quick'){toDirectory();return}
     phase='lobby';game=undefined
     hooks.home();message='有车手未完成加载，请重新准备'
     publish()
@@ -361,11 +441,19 @@ export function createRooms(hooks:Hooks){
       fail(self?'房主连接已断开，请重新加入':'没有连到房主，请核对房间码或更换网络')
       return
     }
+    if(host&&kind==='quick'&&phase==='lobby'){
+      if(!canLaunch(lobby))deadline=0
+      else if(!deadline)deadline=time+8000
+      const remaining=deadline?Math.max(1,Math.ceil((deadline-time)/1000)):0
+      if(remaining!==countdown){countdown=remaining;publish()}
+      // Allow a short grace period for assigned drivers still connecting.
+      if(deadline&&time>=deadline&&(time>=deadline+3000||lobby.players.length>=(pair?.size??2)))startRace()
+    }
     if(host&&time-lastPing>=1600){
       lastPing=time
       for(const [id,g] of guests){
         if(g.link)ping(id,time)
-        else if(g.key&&time-g.offlineAt>=18000)drop(id,true)
+        else if(g.key&&time-g.offlineAt>=(phase==='lobby'&&kind==='quick'?6000:18000))drop(id,true)
       }
       if(phase==='lobby'||phase==='results')publish()
     }
@@ -378,12 +466,14 @@ export function createRooms(hooks:Hooks){
     if(time-lastBroadcast<38)return
     lastBroadcast=time
     if(host){
-      broadcast({t:'state',round,data:game.snapshot(),elapsed:time-go})
+      const final=game.done?game.snapshot():undefined
+      for(const [id,g] of guests)g.link?.send({t:'state',round,data:final??game.snapshot(id),elapsed:time-go})
       if(game.done)complete()
     }else upstream?.send({t:'input',round,data:game.inputs()})
   }
   function back(){
     if(phase!=='results')return
+    if(kind==='quick'){toDirectory();return}
     hooks.home();phase='lobby';message='';show()
   }
   function retire(){
@@ -391,14 +481,16 @@ export function createRooms(hooks:Hooks){
     if(host)game?.retire(self)
     else{retiring=true;upstream?.send({t:'retire',round})}
   }
-  window.addEventListener('pagehide',()=>{if(stop)leave()})
+  window.addEventListener('pagehide',()=>{if(phase!=='off')leave()})
   return {open,back,leave,retire,
     get race(){return phase==='race'?game:undefined},
+    get label(){return kind==='quick'?'快速匹配':kind==='public'?'公开赛':'好友赛'},
+    get quick(){return kind==='quick'},
     get id(){return self},get laps(){return raceLaps},
     get elapsed(){return now()-go},get roster(){return lobby.players},
     get status(){
       if(!host&&!upstream)return '正在重连…'
-      if(lobby.players.some(p=>!p.online))return '好友掉线'
+      if(lobby.players.some(p=>!p.online))return '车手掉线'
       return host?'房主':(me()?.ping??0)+' ms'
     }
   }

@@ -317,10 +317,10 @@ function syncRace(active:boolean){
       }
     })
     const wait=Number.isFinite(live.left)?'　剩余 '+Math.ceil(live.left)+' 秒':''
-    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 等待好友'+wait:wait?'首车已冲线'+wait:''
+    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 等待其他车手'+wait:wait?'首车已冲线'+wait:''
     world!.traffic(contenders)
     hud!.display(active&&!me.finish&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
-      {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
+      {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,label:rooms.label,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
     return
   }
   let delta:number|null=null
@@ -479,9 +479,9 @@ function pause(manual=false){
     const choices:Choice[]=[['继续比赛',hide]]
     if(!me.dnf&&!me.finish)choices.push(['退出比赛',()=>{rooms.retire();hide()}])
     choices.push([rooms.id?'离开房间':'解散房间',()=>panel('确认离开？',
-      rooms.id?'离开后本场将记为退赛。':'解散后所有好友都会退出本场比赛。',
+      rooms.id?'离开后本场将记为退赛。':'解散后所有车手都会退出本场比赛。',
       [['继续比赛',hide],['确认离开',rooms.leave]],hide)])
-    panel('联机菜单','好友赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
+    panel('联机菜单','比赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
     return
   }
   prePause=mode; mode='pause';clear();audio.silence()
@@ -527,10 +527,10 @@ function friendsResult(result:NetStanding[]){
     return '<div class="scoreLine'+(r===me?' player':'')+'"><b>'+(r.finish?i+1:'—')+
       '</b><span class="driverName"></span><span>'+car.name+'</span><span>'+(r.finish?clock(r.finish):'未完赛')+'</span><span>'+best+'</span></div>'
   }).join('')
-  panel(me.finish?'好友赛 · 第 '+(result.indexOf(me)+1)+' 名':'好友赛结算',
+  panel(rooms.label+(me.finish?' · 第 '+(result.indexOf(me)+1)+' 名':'结算'),
     '<div class="podium"><b>'+tracks.find(t=>t.id===world!.course)!.name+'　/　'+rooms.laps+' 圈</b><i>'+result.length+' 人竞速</i></div>'+
     '<div class="scoreLine titles"><span>#</span><span>车手</span><span>赛车</span><span>总用时</span><span>最佳圈</span></div>'+lines,
-    [['返回房间',rooms.back]],rooms.back)
+    [[rooms.quick?'返回大厅':'返回房间',rooms.back]],rooms.back)
   el('panel').className='results friend-results'
   el('content').querySelectorAll('.driverName').forEach((s,i)=>{s.textContent=result[i].name})
 }
@@ -788,4 +788,4 @@ function frame(now:number){
   if(!live && !studio?.drill && d.lap>(race?3:1))finish()
 }
 requestAnimationFrame(frame)
-if(invite(location.hash))rooms.open()
+if(invite(location.hash)||location.hash==='#lobby')rooms.open()

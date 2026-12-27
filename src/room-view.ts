@@ -3,6 +3,8 @@ import {canLaunch,capacity,cleanName,type Lobby,type Member} from './net-protoco
 import {carThumbnail} from './showroom-model'
 import {scenes} from './showroom'
 import {networkMode} from './link'
+import type {DirectoryState,RoomKind} from './directory'
+import {createRoomList} from './lobby-view'
 import qrcode from 'qrcode-generator'
 
 const arrows='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
@@ -15,9 +17,19 @@ export type RoomViewState=Lobby & {
   name:string
   self:number
   message:string
+  directory:DirectoryState
+  kind:RoomKind
+  countdown:number
+  queued:number
+  quickCourse:CourseId|'any'
+  relay?:boolean
 }
 type RoomActions={
   host:(name:string)=>void
+  publish:(name:string)=>void
+  quick:(name:string,course:CourseId|'any')=>void
+  cancel:()=>void
+  refresh:()=>void
   join:(code:string,name:string)=>void
   leave:()=>void
   car:()=>void
@@ -42,7 +54,7 @@ function rosterSlot(){
     <div class="room-state">
       <b></b><small></small>
     </div>
-    <div class="room-empty">等待好友加入</div>`
+    <div class="room-empty">等待车手加入</div>`
   const item=(selector:string)=>slot.querySelector<HTMLElement>(selector)!
   const thumb=item('.room-thumb'),name=item('bdi'),me=item('.room-driver div span')
   const model=item('.room-driver small span'),swatch=item('.room-driver i')
@@ -93,8 +105,9 @@ export function createRoomView(actions:RoomActions){
     <div class="show-safe">
       <header class="show-head">
         <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/></svg></button>
-        <h2 id="roomTitle">好友联机</h2>
-        <div class="room-mode">${lan?'局域网':'在线'} · 2–4 人竞速</div>
+        <h2 id="roomTitle">游戏大厅</h2>
+        <div class="room-mode"><i></i><span></span></div>
+        <button id="roomNetwork">${lan?'局域网帮助':'局域网联机'} <span>›</span></button>
         <div class="room-share" hidden>
           <button id="roomCopy" aria-label="复制房间码" title="复制房间码">房间码 <strong></strong>${copyIcon}</button>
           <button id="roomQR" ${shareURL?'':'hidden'}>扫码邀请</button>
@@ -105,19 +118,31 @@ export function createRoomView(actions:RoomActions){
         </div>
       </header>
       <div class="room-entry">
-        <label for="roomName">车手昵称</label>
-        <input id="roomName" type="text" placeholder="最多 8 个字" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done">
-        <button id="roomHost" class="show-race">${arrows}创建房间</button>
-        <div class="room-or">或输入好友的房间码</div>
-        <div class="room-join">
-          <input id="roomCode" type="text" aria-label="房间码" placeholder="6 位房间码" inputmode="numeric" autocomplete="off" enterkeyhint="go">
-          <button id="roomJoin">加入房间</button>
+        <div class="room-controls">
+          <label for="roomName" class="lobby-row">昵称
+            <input id="roomName" type="text" placeholder="最多 8 个字" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done">
+          </label>
+          <label for="roomQuickCourse" class="lobby-row">匹配
+            <select id="roomQuickCourse" aria-label="快速匹配赛道">
+              <option value="any">不限赛道</option>
+              ${tracks.map(t=>`<option value="${t.id}">${t.name} · ${t.stars} 星</option>`).join('')}
+            </select>
+          </label>
+          <button id="roomQuick" class="show-race">${arrows}快速匹配</button>
+          <div class="room-hosts">
+            <button id="roomPublic"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#trackIcon"/></svg>创建公开房</button>
+            <button id="roomHost"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#people"/></svg>创建好友房</button>
+          </div>
+          <div class="room-join">
+            <input id="roomCode" type="text" aria-label="房间码" placeholder="6 位房间码" inputmode="numeric" autocomplete="off" enterkeyhint="go">
+            <button id="roomJoin">加入房间</button>
+          </div>
         </div>
+        <section class="room-directory" aria-label="公开房间"></section>
       </div>
-      <button id="roomNetwork">${lan?'局域网连接帮助':'局域网联机'} <span>›</span></button>
-      <div class="room-privacy">${lan?'同一 Wi-Fi 下请用电脑分享的地址进入。局域网使用明文连接，仅与可信好友联机。':'使用 PeerJS 公共信令，直连时对方可能看到你的网络地址。只与可信好友分享房间。'}</div>
+      <div class="room-privacy"></div>
       <section class="room-grid" hidden>
-        ${lan?'<div class="room-lan">局域网 · '+(mode==='rtc'?'设备直连':'电脑转发')+'</div>':''}
+        <div class="room-lan"></div>
         <ol class="room-roster" aria-label="房间车手"></ol>
         <div class="room-course">
           <div class="room-route">
@@ -135,14 +160,17 @@ export function createRoomView(actions:RoomActions){
         <button id="roomCar"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#carIcon"/></svg>更换赛车</button>
         <button id="roomReady" class="show-race">${arrows}<span></span></button>
         <button id="roomStart" class="show-race">${arrows}开始比赛</button>
+        <button id="roomExitQuick">退出匹配</button>
+        <div class="room-countdown" aria-live="polite" hidden></div>
       </div>
       <div class="room-busy" hidden>
         <div class="room-spinner"></div>
+        <div class="match-elapsed" hidden><b></b><span></span></div>
         <button id="roomCancel">取消连接</button>
       </div>
       <div id="roomMessage" role="status"></div>
     </div>
-    <div class="show-portrait">请横屏进入好友联机</div>
+    <div class="show-portrait">请横屏进入游戏大厅</div>
     <dialog class="room-prompt" id="roomGuide" aria-label="局域网联机">
       <h3>局域网联机</h3>
       <ol>
@@ -171,6 +199,10 @@ export function createRoomView(actions:RoomActions){
   const name=get<HTMLInputElement>('#roomName'),code=get<HTMLInputElement>('#roomCode')
   const artwork=get<HTMLImageElement>('.show-art')
   const message=get('#roomMessage')
+  const target=get<HTMLSelectElement>('#roomQuickCourse')
+  const renderList=createRoomList(get('.room-directory'),id=>{
+    if(state?.directory.status==='online')enter('join',id)
+  })
   const slots=Array.from({length:capacity},rosterSlot)
   get('.room-roster').append(...slots.map(s=>s.slot))
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
@@ -188,11 +220,18 @@ export function createRoomView(actions:RoomActions){
     const host=s.self===0
     let hint=''
     if(s.screen==='busy')hint='正在连接…'
+    if(s.queued>=0)hint='正在寻找对手…'
     if(s.screen==='room'){
       if(s.players.some(p=>!p.online))hint='等待车手重新连接'
+      else if(s.kind==='quick')hint=s.countdown?'已匹配，准备发车':'等待其他车手加入'
+      else if(s.kind==='public' && host && s.players.length<2)hint='公开房间已创建，等待车手加入'
       else if(host)hint=s.players.length<2?(shareURL?'复制链接，邀请好友加入':'点击房间码复制，邀请好友加入'):
         s.players.some(p=>p.id!==0 && !p.ready)?'等待其他车手准备':'全员已准备，可以出发！'
       else hint=s.players.find(p=>p.id===s.self)?.ready?'等待房主开始比赛':'准备后由房主发车'
+    }
+    const listed=s.screen==='room' && (host&&s.kind==='public' || s.kind==='quick'&&s.players.length<2)
+    if((listed||s.queued>=0) && s.directory.status==='offline'){
+      hint=s.directory.message||'大厅连接中断，正在重试'
     }
     const text=s.message||hint
     if(message.textContent!==text)message.textContent=text
@@ -253,12 +292,14 @@ export function createRoomView(actions:RoomActions){
     }
   }
   function leave(){
-    if(state?.screen==='room' && state.self===0 && state.players.length>1){
+    if(state && state.queued>=0 && state.screen!=='room')actions.cancel()
+    else if(state?.screen==='room' && state.self===0 && state.players.length>1 && state.kind!=='quick'){
       ask('离开会解散房间，其他车手也会退出。')
     }else actions.leave()
   }
   button('Leave').onclick=leave
-  button('Cancel').onclick=actions.leave
+  button('ExitQuick').onclick=leave
+  button('Cancel').onclick=leave
   button('Copy').onclick=()=>copy(false)
   button('Invite').onclick=()=>copy(true)
   dialog.oncancel=e=>{e.preventDefault();leave()}
@@ -269,34 +310,45 @@ export function createRoomView(actions:RoomActions){
   }
   name.addEventListener('compositionend',()=>{name.value=nickname(name.value)})
   code.oninput=()=>{code.value=digits(code.value)}
-  function enter(join:boolean){
-    if(state?.screen!=='home')return
+  function enter(action:RoomKind|'join',listing?:string){
+    if(state?.screen!=='home' || state.queued>=0)return
     name.value=cleanName(name.value)
     if(!name.value){
       notice('请填写车手昵称')
       name.focus()
       return
     }
+    if(listing)code.value=listing
     code.value=digits(code.value)
-    if(join && code.value.length!==6){
+    if(action==='join' && code.value.length!==6){
       notice('请输入 6 位数字房间码')
       code.focus()
       return
     }
-    if(join)actions.join(code.value,name.value)
-    else actions.host(name.value)
+    if(action==='join')actions.join(code.value,name.value)
+    else if(action==='private')actions.host(name.value)
+    else if(state.directory.status==='online'){
+      if(action==='public')actions.publish(name.value)
+      else actions.quick(name.value,target.value as CourseId|'any')
+    }
   }
-  button('Host').onclick=()=>enter(false)
-  button('Join').onclick=()=>enter(true)
+  button('Host').onclick=()=>enter('private')
+  button('Join').onclick=()=>enter('join')
+  button('Public').onclick=()=>enter('public')
+  button('Quick').onclick=()=>enter('quick')
+  button('Refresh').onclick=()=>{
+    actions.refresh()
+    if(state?.directory.status==='online')notice('正在刷新房间…')
+  }
   name.onkeydown=code.onkeydown=e=>{
     if(e.key==='Enter' && !e.isComposing){
       e.preventDefault()
-      enter(e.target===code || code.value!=='')
+      enter(e.target===code || code.value!==''?'join':'private')
     }
   }
 
   function cycle(direction:number){
-    if(state?.screen!=='room'||state.self!==0)return
+    if(state?.screen!=='room'||state.self!==0||state.kind==='quick')return
     const {course,laps}=state
     const i=tracks.findIndex(t=>t.id===course)
     actions.config(tracks[(i+direction+tracks.length)%tracks.length].id,laps)
@@ -304,18 +356,19 @@ export function createRoomView(actions:RoomActions){
   button('Prev').onclick=()=>cycle(-1)
   button('Next').onclick=()=>cycle(1)
   laps.forEach((b,i)=>b.onclick=()=>{
-    if(state?.screen==='room' && state.self===0 && state.laps!==i+1)actions.config(state.course,i+1)
+    if(state?.screen==='room' && state.self===0 && state.kind!=='quick' && state.laps!==i+1)actions.config(state.course,i+1)
   })
   button('Ready').onclick=()=>{
     if(state?.screen!=='room' || state.self===0)return
     const {self,players}=state
     actions.ready(!players.find(p=>p.id===self)?.ready)
   }
-  button('Start').onclick=actions.start
-  button('Car').onclick=actions.car
+  button('Start').onclick=()=>actions.start()
+  button('Car').onclick=()=>actions.car()
 
   function renderRoom(s:RoomViewState){
-    const host=s.self===0
+    const quick=s.kind==='quick'
+    const host=s.self===0 && !quick
     const isReady=!host && !!s.players.find(p=>p.id===s.self)?.ready
     const current=tracks.find(t=>t.id===s.course)??tracks[0]
     get('#roomCopy strong').textContent=s.code
@@ -334,7 +387,17 @@ export function createRoomView(actions:RoomActions){
     }
     button('Start').hidden=!host
     button('Start').disabled=!canLaunch(s)
-    button('Ready').hidden=host
+    button('Ready').hidden=host||quick
+    button('Car').hidden=quick
+    button('ExitQuick').hidden=!quick
+    const countdown=get('.room-countdown')
+    countdown.hidden=!quick
+    if(quick){
+      const text=s.countdown?s.countdown+' 秒后发车':s.players.length+' / '+capacity+' 等待中'
+      if(countdown.textContent!==text)countdown.textContent=text
+    }
+    const network=lan?'局域网 · '+(mode==='rtc'?'设备直连':'电脑转发'):s.relay?'服务器中转':'玩家直连'
+    get('.room-lan').textContent=network+'　'+s.players.length+' / '+capacity+' 人'
     button('Ready').setAttribute('aria-pressed',String(isReady))
     const label=isReady?'取消准备':'准备'
     const title=get('#roomReady span')
@@ -345,37 +408,62 @@ export function createRoomView(actions:RoomActions){
   }
 
   function show(s:RoomViewState){
-    const room=s.screen==='room',busy=s.screen==='busy'
+    const room=s.screen==='room',matching=!room && s.queued>=0
+    const busy=s.screen==='busy'||matching
     // Keep the same DOM between ping updates so input selection and focus
     // (including any garage dialog above this one) survive roster changes.
-    const changed=s.screen!==state?.screen
+    const changed=s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
       for(const modal of [prompt,scan,guide])if(modal.open)modal.close()
-      dialog.dataset.screen=s.screen
-      get('#roomTitle').textContent=room?'好友房间':'好友联机'
+      dialog.dataset.screen=busy?'busy':s.screen
+      dialog.toggleAttribute('data-queued',matching)
+      get('#roomTitle').textContent=matching||room&&s.kind==='quick'?'快速匹配':
+        room?s.kind==='private'?'好友房间':'公开房间':'游戏大厅'
       const back=button('Leave')
       back.title=room?'退出房间':'返回'
       back.setAttribute('aria-label',back.title)
       back.hidden=busy
-      get('.room-mode').hidden=room
+      get('.room-mode').hidden=room||busy
       button('Network').hidden=room||busy
       get('.room-entry').hidden=room||busy
-      get('.room-privacy').hidden=room
-      get('.room-share').hidden=get('.room-grid').hidden=get('.room-actions').hidden=!room
+      get('.room-privacy').hidden=room||busy
+      get('.room-share').hidden=!room||s.kind==='quick'
+      get('.room-grid').hidden=get('.room-actions').hidden=!room
       get('.room-busy').hidden=!busy
-      if(s.screen==='home' && (state?.screen!=='busy' || !name.value)){
+      button('Cancel').textContent=matching?'取消匹配':'取消连接'
+      get('.match-elapsed').hidden=!matching
+      if(s.screen==='home' && !busy && (state?.screen!=='busy' || !name.value)){
         name.value=nickname(s.name||'车手'+(1000+Math.floor(Math.random()*9000)))
         code.value=digits(s.code)
       }
+      if(!state)target.value=s.quickCourse
     }
     state={...s}
-    const course=room?s.course:'bridge'
+    const course=room?s.course:matching && s.quickCourse!=='any'?s.quickCourse:'bridge'
     if(scene!==course){
       scene=course
       artwork.src=scenes[course]
     }
     if(room)renderRoom(s)
+    else if(matching){
+      const elapsed=Math.floor(s.queued)
+      get('.match-elapsed b').textContent=String(Math.floor(elapsed/60)).padStart(2,'0')+':'+String(elapsed%60).padStart(2,'0')
+      const track=tracks.find(t=>t.id===s.quickCourse)?.name??'不限赛道'
+      const waiting=s.directory.status==='online'?' · '+s.directory.waiting+' 人匹配中':''
+      get('.match-elapsed span').textContent=track+waiting
+    }else if(!busy){
+      const d=s.directory,online=d.status==='online'
+      dialog.dataset.status=d.status
+      const modeLabel=lan?'局域网':'联机竞速'
+      const population=online?d.online+' 人在线':d.status==='connecting'?'大厅连接中':'大厅离线'
+      get('.room-mode span').textContent=modeLabel+' · '+population
+      get('.room-privacy').textContent='公开房间会展示房主昵称。'+(lan?'仅与同一 Wi-Fi 的可信好友联机，局域网使用明文连接。':
+        s.relay?'当前由服务器中转比赛数据。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
+      button('Public').disabled=button('Quick').disabled=!online
+      button('Refresh').disabled=d.status==='connecting'
+      renderList(d)
+    }
     if(timer===undefined)status()
     if(!dialog.open){
       document.body.append(dialog)

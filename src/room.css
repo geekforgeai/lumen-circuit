@@ -19,56 +19,148 @@
 #roomDialog .show-head{left:3%;right:3%}
 #roomDialog .show-head h2{white-space:nowrap}
 .room-mode{
-  margin-left:auto;font-size:max(12px,1.5rem);font-weight:900;
+  margin-left:auto;display:flex;align-items:center;gap:.6em;
+  font-size:max(12px,1.5rem);font-weight:900;
   background:var(--g);padding:.58em 1.3em;border-left:.42rem solid var(--y);
-  transform:skew(-14deg);border-radius:.25rem;box-shadow:0 .25rem .3rem #03173775
+  transform:skew(-13deg);border-radius:.25rem;box-shadow:0 .25rem .3rem #03173775
 }
+.room-mode i{
+  display:block;width:.58em;height:.58em;transform:skew(13deg);
+  border-radius:50%;background:currentColor;box-shadow:0 0 .52em;color:var(--y)
+}
+[data-status=online] .room-mode i{color:#4dffc3}
+[data-status=offline] .room-mode i{color:#ff9773}
+#roomDialog #roomNetwork{
+  display:flex;width:auto;gap:.4em;padding:0 1.1em;transform:skew(-13deg);
+  font-size:var(--text);font-weight:900;border:var(--line)
+}
+#roomNetwork span{color:var(--c);font-size:1.45em}
+
+/* Keep the controls in place while live race listings scroll on their own. */
 .room-entry{
-  position:absolute;left:6%;width:max(235px,32.5rem);top:21%;height:53%;
-  display:grid;grid-template-rows:.52fr 1fr .35fr 1.12fr 1fr 1fr;
+  position:absolute;left:4%;right:4%;top:18%;bottom:14%;
+  display:grid;grid-template-columns:34% minmax(0,1fr);gap:3%;
   font-size:var(--text);text-shadow:0 .1em .2em #071836
 }
-.room-entry label{
-  color:#fff;letter-spacing:.065em;align-self:start;line-height:1;
-  transform:skew(-12deg);font-size:max(12px,1.6rem)
+.room-controls{
+  display:grid;min-height:0;grid-template-rows:1fr 1fr 1.38fr 1.08fr 1fr;
+  gap:4.6%;padding:1.5% 0
 }
-#roomDialog input{
+.lobby-row{
+  display:grid;grid-template-columns:3.35em minmax(0,1fr);align-items:center;
+  font-size:max(12px,1.65rem);letter-spacing:.07em;line-height:1
+}
+.lobby-row select{color-scheme:dark;cursor:pointer;letter-spacing:.025em}
+#roomDialog input,#roomDialog select{
   display:block;color:white;background:#031731e8;border:var(--line);
   border-radius:.42rem;min-width:0;width:100%;height:100%;padding:0 .82em;
-  font:800 max(16px,1.95rem)/1 "Microsoft YaHei UI","PingFang SC",sans-serif;
+  font:800 max(16px,1.85rem)/1 "Microsoft YaHei UI","PingFang SC",sans-serif;
   touch-action:manipulation;user-select:text;-webkit-user-select:text;outline:none;
   box-shadow:inset 0 .2rem .38rem #020e2673
 }
+#roomDialog select{padding:0 .56em;font-size:max(12px,1.68rem)}
 #roomDialog input::placeholder{color:#9dbfda;font-weight:600;font-size:max(13px,1.52rem)}
-#roomDialog input:focus{border-color:var(--y);box-shadow:0 0 0 .13rem var(--y)}
-#roomDialog #roomHost{
-  grid-row:4;position:static;width:97%;height:100%;justify-self:center;
-  font-size:max(17px,2.6rem);transform:skew(-14deg)
+#roomDialog input:focus,#roomDialog select:focus{border-color:var(--y);box-shadow:0 0 0 .13rem var(--y)}
+#roomQuick{position:static;width:96%;height:100%;justify-self:center;font-size:max(17px,2.8rem);transform:skew(-14deg)}
+.room-join,.room-hosts{display:grid;grid-template-columns:1fr 1fr;gap:1.35rem;padding:0 1.5%}
+.room-join{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);padding-left:0}
+.room-hosts button{
+  display:flex;align-items:center;justify-content:center;gap:.46em;font-size:max(12px,1.67rem);
+  background:linear-gradient(152deg,#195793,#092850);border:var(--line);
+  border-radius:.45rem;transform:skew(-12deg);font-weight:900;white-space:nowrap
 }
-.room-or{
-  grid-row:5;display:flex;align-items:center;gap:.85em;
-  color:#c7eaff;font-size:max(11px,1.34rem)
+.room-hosts svg{transform:skew(12deg);width:1.3em;color:#91fcff}
+#roomPublic{background:linear-gradient(155deg,#147ca7,#08437a);border-color:#69f9ff}
+.room-directory{
+  display:grid;grid-template-rows:16.5% minmax(0,1fr);min-height:0;gap:3%
 }
-.room-or::before,.room-or::after{content:'';flex:1;height:1px;background:#98d7ff80}
-.room-join{grid-row:6;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.4rem}
+.directory-head{
+  display:flex;align-items:center;padding:0 2.5% 0 5%;gap:1em;isolation:isolate;position:relative
+}
+.directory-head::before{
+  content:'';position:absolute;inset:0 1%;z-index:-1;transform:skew(-13deg);
+  background:linear-gradient(110deg,#05234c,#034779eb 43%,#061f48f7);
+  border:var(--line);border-left:.55rem solid var(--y);border-radius:.44rem
+}
+.directory-head h3,.directory-head b{font-size:max(15px,2.05rem);font-weight:950;margin:0;transform:skew(-12deg)}
+.directory-head b{color:var(--y);font-family:Arial,sans-serif}
+.directory-wait{margin-left:auto;color:#c2efff;font-size:var(--small)}
+#roomRefresh{
+  display:flex;align-items:center;justify-content:center;gap:.4em;border-radius:.36rem;
+  font-size:var(--text);transform:skew(-13deg);height:84%;padding:0 1.1em;
+  background:#125287;border:var(--line)
+}
+#roomRefresh svg{transform:skew(13deg)}
+.directory-content{position:relative}
+.directory-empty,.directory-list{position:absolute;inset:0}
+.directory-empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.65em;
+  border:var(--line);border-color:#c3eeff85;border-radius:.55rem;padding:0 5%;
+  background:linear-gradient(165deg,#05133348,#031732cd 58%,#010d25ab);
+  text-align:center;color:#d5f4ff;line-height:1.45
+}
+.directory-empty svg{
+  color:var(--c);fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;
+  width:4.3em;height:4.3em;transform:skew(-15deg);filter:drop-shadow(0 .2rem .35rem #021236)
+}
+.directory-empty strong{font-size:max(14px,2.18rem);color:#fff;transform:skew(-10deg)}
+.directory-list{
+  display:grid;grid-auto-rows:31%;gap:3.5%;overflow:hidden auto;
+  scrollbar-width:thin;scrollbar-color:#a0f6ff #092548;overscroll-behavior:contain
+}
+.directory-list,.listing{touch-action:pan-y}
+.listing{
+  display:grid;grid-template-columns:29% minmax(0,1fr) auto 17%;gap:2.5%;align-items:center;
+  width:100%;padding-right:3%;background:linear-gradient(113deg,#125d96 10%,#092e5a 44%,#061631f2);
+  border:var(--line);border-radius:.55rem;overflow:hidden;white-space:nowrap;
+  box-shadow:0 .28rem .25rem #04132866;text-align:left
+}
+.listing:focus-visible{outline-offset:-.23rem}
+.listing:hover{border-color:white}
+.listing-preview{
+  position:relative;display:block;height:100%;overflow:hidden;
+  clip-path:polygon(0 0,100% 0,87% 100%,0 100%)
+}
+.listing-preview img{width:100%;height:100%;object-fit:cover;display:block}
+.listing-preview small{
+  position:absolute;left:0;right:0;bottom:0;padding:.56em .42em .3em;
+  font-size:max(9px,1.27rem);font-weight:900;color:var(--y);
+  background:linear-gradient(transparent,#03102bd9 65%);text-shadow:0 .1em .14em #021634
+}
+.listing-info{min-width:0;display:grid;gap:.75em}
+.listing-info>span,.listing-count,.listing-go{display:flex;align-items:center;gap:.6em}
+.listing-info strong{font-size:max(14px,2.04rem);font-weight:950;transform:skew(-10deg)}
+.listing-info i{
+  padding:.26em .55em;border-radius:.24em;font-size:var(--small);font-style:normal;
+  font-weight:800;color:#022859;background:#b0edff;transform:skew(-11deg)
+}
+.listing-info bdi{overflow:hidden;text-overflow:ellipsis;color:#cbeaff;font-weight:700}
+.listing-count{gap:.3em;font-size:max(11px,1.55rem);font-family:Arial,sans-serif}
+.listing-count svg{width:1.32em;height:1.2em;color:var(--c)}
+.listing-go{
+  height:56%;transform:skew(-12deg);justify-content:center;gap:.26em;
+  font-size:max(13px,1.76rem);font-weight:950;color:#031d43;border-radius:.32rem;
+  background:linear-gradient(150deg,#8dffff,#0ad2f5);border:1px solid #9cffff
+}
+.listing-go svg{width:1.1em;transform:skew(12deg)}
 #roomDialog #roomCode{
   text-align:center;padding:0;font:900 max(17px,2.34rem)/1 Arial,sans-serif;
   letter-spacing:.12em;font-variant-numeric:tabular-nums
 }
 #roomCode::placeholder{letter-spacing:.035em}
-#roomJoin,#roomCar,#roomCancel,.room-prompt button{
+#roomJoin,#roomCar,#roomCancel,#roomExitQuick,.room-prompt button{
   transform:skew(-14deg);border:var(--rim);border-radius:.47rem;
   background:linear-gradient(160deg,#174c81,#092950);box-shadow:0 .25rem .22rem #03122c6b;
   font-size:max(13px,1.85rem);font-weight:950
 }
 #roomJoin{background:linear-gradient(150deg,#5afcff,#0bd7f6);color:#031d43;border-color:#8bfaff}
 .room-privacy{
-  position:absolute;left:6%;bottom:4%;width:88%;line-height:1.45;
+  position:absolute;left:4%;bottom:1.75%;width:92%;line-height:1.45;
   color:#b8daf4;font-size:var(--small);font-weight:600;
   text-shadow:0 1px 2px #031634
 }
 #roomMessage{
-  position:absolute;left:6%;top:78%;width:81%;line-height:1.36;font-size:var(--text);
+  position:absolute;left:4%;top:87.2%;width:92%;line-height:1.36;font-size:var(--text);
   color:#fff5af;text-shadow:0 1px .23rem #031536;pointer-events:none
 }
 #roomMessage:empty{display:none}
@@ -88,6 +180,16 @@
   font-size:max(14px,1.95rem);transform:translateY(-50%)
 }
 #roomCancel{height:var(--button);padding:0 1.8em}
+#roomDialog[data-queued] #roomMessage{top:22%}
+.match-elapsed{display:grid;justify-items:center;gap:.6em;font-size:max(12px,1.6rem);color:#c8f9ff}
+.match-elapsed b{
+  transform:skew(-12deg);font:1000 5.2rem/1 Arial,sans-serif;
+  color:var(--y);text-shadow:0 .06em .13em #01163e
+}
+.room-countdown{
+  font-size:max(16px,2.76rem);width:29%;text-align:center;transform:skew(-14deg);
+  font-weight:1000;color:var(--y);text-shadow:.05em .08em #02163c
+}
 
 /* A six digit room code can be copied separately from the invite URL. */
 .room-share{margin-left:auto;display:flex;gap:1.2rem}
@@ -111,8 +213,8 @@
   background:linear-gradient(140deg,#74faff,#14d7fb);color:#071933;border-color:#d6fffc
 }
 .room-roster{
-  list-style:none;position:absolute;left:4%;top:20%;height:60%;width:49%;
-  margin:0;padding:0;display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:1.08rem
+  list-style:none;position:absolute;left:4%;top:17%;height:64.5%;width:49%;
+  margin:0;padding:0;display:grid;grid-template-rows:repeat(6,minmax(0,1fr));gap:.62rem
 }
 .room-slot{
   position:relative;isolation:isolate;display:flex;align-items:center;
@@ -202,7 +304,7 @@
   position:absolute;bottom:4%;height:11%;left:4%;right:3.5%;
   display:flex;justify-content:space-between;align-items:center
 }
-#roomCar{display:flex;align-items:center;justify-content:center;gap:.65em;height:81%;width:19%}
+#roomCar,#roomExitQuick{display:flex;align-items:center;justify-content:center;gap:.65em;height:81%;width:19%}
 #roomCar svg{transform:skew(14deg);width:1.34em}
 #roomDialog .room-actions .show-race{
   position:static;height:100%;width:29%;font-size:max(16px,2.76rem)
@@ -225,11 +327,6 @@
 .room-prompt div:last-child{display:flex;justify-content:center;gap:1em;margin-top:1.6em}
 .room-prompt button{padding:.8em 1.2em;white-space:nowrap}
 #roomDisband{border-color:#ffb8ac;background:#b13149}
-#roomNetwork{
-  position:absolute;right:5%;bottom:26%;padding:.76em 1.4em;background:#041b40eb;border:var(--line);
-  border-radius:.44rem;transform:skew(-12deg);font-size:max(13px,1.8rem);font-weight:900
-}
-#roomNetwork span{color:var(--c);margin-left:.55em}
 #roomGuide{max-height:93%;overflow-y:auto;touch-action:pan-y}
 #roomGuide h3,#roomScan h3{font-size:1.35em;color:#61f2ff}
 #roomGuide ol{text-align:left;line-height:1.5;padding-left:1.5em;margin:1em 0}
@@ -248,13 +345,25 @@
 }
 @media(max-height:440px){
   #roomDialog .show-head{top:3%}
-  .room-entry{top:19%;height:56%}
-  #roomMessage{top:77%}
-  .room-privacy{bottom:3%}
+  #roomDialog .show-head{left:3.5%;right:3.5%}
+  .room-entry{left:3%;right:3%}
+  .room-privacy{bottom:1.3%}
+  .room-controls{padding:0;gap:3.9%}
+  .listing-info{gap:.5em}
+  #roomRefresh{height:92%}
   .room-slot{padding:.2rem 1.6rem .2rem 1.2rem}
   .room-driver small,.room-state small{margin-top:.2em}
   .room-course{gap:1.1rem}
-  #roomCar{height:100%}
+  #roomCar,#roomExitQuick{height:100%}
+}
+@media(max-width:700px){
+  .room-hosts svg,.listing-count svg{display:none}
+  .directory-head{gap:.6em}
+  .lobby-row{grid-template-columns:2.75em minmax(0,1fr)}
+  #roomRefresh{padding:0 .8em}
+  .listing-preview small{font-size:1.52rem}
+  .listing-info i{padding:.23em .4em}
+  .listing-info>span{gap:.4em}
 }
 @media(max-width:630px){
   #roomDialog .room-share button{padding:0 .7em}
@@ -273,6 +382,13 @@
   #roomDialog .room-share button{padding:0 .35em}
   .room-route{gap:1.5rem}
   .room-thumb,.room-number{display:none}
-  .room-entry{width:60%}
+  .room-entry{grid-template-columns:37% minmax(0,1fr)}
+  .room-hosts button{font-size:11px}
+  .room-mode{font-size:10px;padding:.6em}
+  #roomDialog #roomNetwork{font-size:10px;padding:0 .6em}
+  .room-privacy{font-size:9px}
+  .directory-wait,.listing-go svg{display:none}
+  #roomRefresh{margin-left:auto}
+  .listing-info strong{font-size:11px}
   #roomDialog #roomCode{letter-spacing:.04em}
 }

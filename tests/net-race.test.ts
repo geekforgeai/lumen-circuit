@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createNetRace,type NetPlayer} from '../src/net-race.ts'
-import {createDrive,type DriveInput} from '../src/drive.ts'
+import {createDrive,wallLimit,type DriveInput} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
 import {createLapDriver} from './lapDriver.ts'
 import {onShortcut} from '../src/tour.ts'
@@ -252,10 +252,10 @@ test('predicts through 200ms round trip, reconciles expired inputs, and resumes 
   assert.equal(peer.d.raceDistance,remote.distance)
 })
 
-test('four actual input streams can finish two laps and agree on times and places',()=>{
+test('six actual input streams can finish two laps and agree on times and places',()=>{
   const track=getCourse('bridge')
-  const people:NetPlayer[]=[0,3,1,2].map((id,i)=>({
-    id,name:'driver'+i,profile:'assist',car:[7,12,23,56][i]
+  const people:NetPlayer[]=[0,5,3,1,4,2].map((id,i)=>({
+    id,name:'driver'+i,profile:'assist',car:[7,12,23,56,81,53][i]
   }))
   const cars=bind(people,2,track)
   const [host,...guests]=cars
@@ -264,15 +264,15 @@ test('four actual input streams can finish two laps and agree on times and place
     return {...gas(),steer:Math.sign(corner?.k??0),drift:!!corner,nitro:!!d.mini&&!d.nitro}
   }
   const offsets=cars.map(c=>c.d.offset)
-  assert.equal(new Set(offsets).size,4)
+  assert.equal(new Set(offsets).size,6)
+  assert.ok(offsets.every(offset=>Math.abs(offset)<wallLimit(track.halfWidth,0)))
   for(let i=3;i<=220*60 && !host.r.done;i+=3){
     for(const {r,d,id} of guests){
       r.tick(ms(i),()=>run(d))
       host.r.receive(id,wire(r.inputs()))
     }
     host.r.tick(ms(i),()=>run(host.d))
-    const packet=wire(host.r.snapshot())
-    for(const {r} of guests)assert.ok(r.apply(packet),'failed to apply frame '+i)
+    for(const {r,id} of guests)assert.ok(r.apply(wire(host.r.snapshot(id))),'failed to apply frame '+i)
   }
   const result=(r:typeof host.r)=>r.standings().map(({id,times,finish,dnf})=>({id,times,finish,dnf}))
   const order=result(host.r)
@@ -282,6 +282,47 @@ test('four actual input streams can finish two laps and agree on times and place
     assert.ok(r.done)
     assert.deepEqual(result(r),order)
   }
+})
+
+test('a sixth driver can resume mid-jump and retire independently of the remaining racers',()=>{
+  const track=getCourse('skyway')
+  const people:NetPlayer[]=[7,62,35,28,53,81].map((car,id)=>({
+    id,car,name:'车手'+id,profile:'deep',kit:{decal:2,rim:4,wing:3,flame:1}
+  }))
+  const [host,...guests]=bind(people,1,track)
+  const last=guests[4]
+  for(let i=3;i<=480;i+=3){
+    for(const {r,id} of guests){
+      r.tick(ms(i),gas)
+      host.r.receive(id,wire(r.inputs()))
+    }
+    host.r.tick(ms(i),gas)
+    if(last.d.airHeight>5)break
+  }
+  assert.ok(last.d.airHeight>5)
+  const snapshot=host.r.snapshot(5)
+  assert.deepEqual(snapshot.rows.filter(r=>r.saved).map(r=>r.id),[5])
+  const payload=JSON.stringify({t:'state',round:1,data:snapshot,elapsed:ms(snapshot.frame)})
+  assert.ok(payload.length<8192,'peer state must fit comfortably within 16 KiB')
+  assert.ok(!guests[0].r.apply(wire(snapshot)),'a peer must reject a checkpoint addressed to another driver')
+  const full=host.r.snapshot()
+  assert.ok(JSON.stringify(full).length<16384)
+  const fresh=createDrive(track,'deep',81)
+  const restored=createNetRace(track,people,5,1,fresh)
+  assert.ok(restored.apply(wire(snapshot)))
+  assert.equal(fresh.airHeight,last.d.airHeight)
+  assert.equal(fresh.airReady,last.d.airReady)
+  assert.equal(fresh.raceDistance,last.d.raceDistance)
+  host.r.retire(5)
+  assert.ok(!host.r.done)
+  assert.ok(!host.r.receive(5,last.r.inputs()))
+  assert.ok(restored.apply(wire(host.r.snapshot(5))))
+  assert.deepEqual(restored.standings().filter(r=>r.dnf).map(r=>r.id),[5])
+  for(let id=0;id<5;id++)host.r.retire(id)
+  const final=wire(host.r.snapshot())
+  assert.ok([restored,...guests.map(g=>g.r)].every(r=>r.apply(final)&&r.done))
+  assert.throws(()=>bind([...people,{...people[5],id:6}]),/Invalid race grid/)
+  assert.throws(()=>bind([people[0],{...people[5],id:6}]),/Invalid race grid/)
 })
 
 test('the referee can retire, keep serving, and finalize first-finisher or hard timeouts',()=>{

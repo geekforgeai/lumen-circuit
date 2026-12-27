@@ -4,10 +4,12 @@ import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {chromium} from 'playwright-core'
-import {attachSignal} from '../signal.mjs'
+import {attachSignal,createLanDirectory} from '../signal.mjs'
 
 const html=await readFile(new URL('../dist/逐光环线.html',import.meta.url))
+const directory=createLanDirectory()
 const service=createServer((req,res)=>{
+  if(directory(req,res))return
   if(!['/?lan=1','/?lan=rtc'].includes(req.url))return res.writeHead(404).end()
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
   res.end(html)
@@ -181,7 +183,7 @@ async function retire(h,g,dropAtFinish=false){
   if(dropAtFinish){
     await g.getByText(/已退赛 · 等待结算/).waitFor({state:'attached'})
     await g.evaluate(()=>window.friendChannel.close())
-    await match(h,'#compare','好友掉线')
+    await match(h,'#compare','车手掉线')
   }
   await option(h,'退出比赛').click()
   for(const p of [h,g]){

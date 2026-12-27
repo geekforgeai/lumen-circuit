@@ -30,6 +30,8 @@ jobs:
       - run: npm run verify
       - name: Test local relay and WebRTC races
         run: npm run test:friends
+      - name: Test six-player lobby and quick match on the standalone server
+        run: npm run test:lobby
       - name: Exercise desktop and touch controls in Chrome
         run: npm run test:browser
       - name: Save the portable game

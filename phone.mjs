@@ -9,8 +9,8 @@ const require=createRequire(import.meta.url)
 const html=readFileSync(new URL('./dist/逐光环线.html',import.meta.url))
 const privateIP=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/
 const test=process.argv.includes('--check')
-let attachSignal
-try{({attachSignal}=await import('./signal.mjs'))}catch(error){
+let attachSignal,createLanDirectory
+try{({attachSignal,createLanDirectory}=await import('./signal.mjs'))}catch(error){
   if(test||error.code!=='ERR_MODULE_NOT_FOUND')throw error
   console.log('暂未安装局域网联机依赖，仍可单机试玩。')
 }
@@ -23,11 +23,13 @@ if(!routes.length){
 }
 const ipNumber=ip=>ip.split('.').reduce((n,i)=>(n<<8)|Number(i),0)
 for(const {address,netmask} of routes){
+  const directory=createLanDirectory?.()
   const service=createServer((req,res)=>{
     const ip=req.socket.remoteAddress||''
     if(!test&&(!privateIP.test(ip)||((ipNumber(ip)^ipNumber(address))&ipNumber(netmask))!==0)){
       res.writeHead(403);res.end();return
     }
+    if(directory?.(req,res))return
     if(!['GET','HEAD'].includes(req.method)||!(req.url==='/' ||
       (attachSignal && (req.url==='/?lan=1'||req.url==='/?lan=rtc')))){
       res.writeHead(404);res.end();return
@@ -48,6 +50,9 @@ for(const {address,netmask} of routes){
         const r=await fetch(url)
         if(!Buffer.from(await r.arrayBuffer()).equals(html)||(await fetch(base,{method:'HEAD'})).status!==200||
             (await fetch(base+'src/main.ts')).status!==404)throw new Error('Unexpected response')
+        const lobby=await fetch(base+'lumen/directory',{method:'POST',headers:{Origin:new URL(base).origin},
+          body:JSON.stringify({v:6,op:'watch',token:'a'.repeat(32),seq:1})})
+        if(!lobby.ok||(await lobby.json()).online!==1)throw new Error('Unexpected LAN lobby response')
         console.log('Local game served; source paths blocked.')
       }finally{service.close()}
       return

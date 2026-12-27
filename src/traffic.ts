@@ -3,6 +3,7 @@ import { createRaceCar } from './car'
 import type {Kit} from './custom'
 import {fitKit,placeShadow} from './fit-kit'
 import { gridCar } from './catalog'
+import { capacity } from './net-protocol'
 import type { Track } from './drive'
 
 const paint=[
@@ -22,10 +23,12 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
   const fleet=new Map<number,ReturnType<typeof createRaceCar>>()
   const labelRoot=document.getElementById('names')!
   labelRoot.replaceChildren()
+  // Reset the offline palette after leaving a full online grid. Online
+  // roster IDs 0..5 are mapped to 1..6 before the minimap is constructed.
+  teamColors.length=paint.length
   for(let i=1;i<teamColors.length;i++)teamColors[i]='#'+gridCar(model,i).color.toString(16).padStart(6,'0')
-  const labels=paint.map((_,i)=>{
+  const labels=Array.from({length:Math.max(paint.length,capacity+1)},()=>{
     const label=document.createElement('div')
-    label.style.setProperty('--car',teamColors[i])
     label.hidden=true
     labelRoot.append(label)
     return label

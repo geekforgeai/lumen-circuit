@@ -1,7 +1,9 @@
-// Local WebSocket relay and optional WebRTC signalling for a trusted LAN.
+// WebSocket relay and lobby shared by both hosts. PeerJS is LAN-only.
 import {randomBytes} from 'node:crypto'
 import {networkInterfaces} from 'node:os'
 import {WebSocket,WebSocketServer} from 'ws'
+import {dispatch} from './server/directory.mjs'
+import {tracks} from './src/catalog.ts'
 
 const room=/^lumen09-\d{6}$/
 const guest=/^lumen09-p-[0-9a-f]{32}$/
@@ -24,6 +26,74 @@ function localRequest(req){
     n.address===local && ((ipNumber(remote)^ipNumber(local))&ipNumber(n.netmask))===0))
 }
 
+const courses=tracks.map(t=>t.id)
+const maxBody=2048
+// Associate inbound HTTP connections with this server's relay only. In
+// particular the public service must never see rooms on the LAN helper.
+const relays=new WeakMap()
+export function createDirectoryHandler(authorize,{rtc=false}={}){
+  // Each process has its own lobby. LAN WebRTC and WS rooms cannot
+  // communicate with each other, so they must never share matchmaking.
+  const relayState={},rtcState={}
+  return function directory(req,res){
+    const direct=rtc && req.url==='/lumen/directory?rtc=1'
+    if(!direct && req.url!=='/lumen/directory')return false
+    res.setHeader('Cache-Control','no-store')
+    res.setHeader('X-Content-Type-Options','nosniff')
+    res.setHeader('Vary','Origin')
+    function reject(status){
+      res.writeHead(status,{Connection:'close'})
+      res.end()
+      return true
+    }
+    if(!authorize(req))return reject(403)
+    res.setHeader('Access-Control-Allow-Origin',req.headers.origin)
+    if(req.method==='OPTIONS'){
+      res.writeHead(204,{
+        'Access-Control-Allow-Methods':'POST',
+        'Access-Control-Allow-Headers':'Content-Type',
+        'Access-Control-Max-Age':'600'
+      })
+      res.end()
+      return true
+    }
+    if(req.method!=='POST')return reject(405)
+    if(!/^text\/plain(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')||
+      req.headers['content-encoding'])return reject(415)
+    if(Number(req.headers['content-length'])>maxBody)return reject(413)
+    let size=0
+    const chunks=[]
+    req.on('data',buf=>{
+      if(res.writableEnded)return
+      size+=buf.length
+      if(size>maxBody)return reject(413)
+      chunks.push(buf)
+    })
+    req.on('error',()=>res.destroy())
+    req.on('end',()=>{
+      if(res.writableEnded||res.destroyed)return
+      let body
+      try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return reject(400)}
+      if(!direct){
+        const relay=relays.get(req.socket)
+        if(body?.op==='publish'&&!relay?.owns(body.code,body.token))return reject(403)
+        // Don't wait for the presence lease if a host closes its socket.
+        for(const [token,p] of Object.entries(relayState.players??{})){
+          if(p.room&&!relay?.owns(p.room.code,token))delete p.room
+        }
+      }
+      const result=dispatch(direct?rtcState:relayState,body,Date.now(),courses)
+      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'})
+      res.end(JSON.stringify(result))
+    })
+    return true
+  }
+}
+
+export function createLanDirectory(){
+  return createDirectoryHandler(localRequest,{rtc:true})
+}
+
 function validPayload(type,p){
   if(p?.type!=='data'||typeof p.connectionId!=='string'||p.connectionId.length>128)return false
   if(type==='CANDIDATE')return typeof p.candidate?.candidate==='string'
@@ -34,7 +104,7 @@ function validPayload(type,p){
 
 // Only the host simulates races. This relay forwards opaque JSON game packets
 // between each guest and its own host, binding the source to the socket.
-function createRelay(){
+function createRelay(maxRooms=24){
   const rooms=new Map(),sockets=new Set()
   const send=(ws,message)=>{
     if(ws?.readyState!==WebSocket.OPEN)return
@@ -56,7 +126,7 @@ function createRelay(){
   function connect(ws){
     sockets.add(ws)
     const created=Date.now()
-    let r,id=0,alive=true,period=created,budget=120
+    let r,id=0,alive=true,period=created,packets=0,bytes=0
     ws.on('error',()=>ws.terminate())
     ws.on('pong',()=>{alive=true})
     ws.on('close',()=>{
@@ -84,7 +154,7 @@ function createRelay(){
           }
           r=existing
         }else{
-          if(rooms.size>=24)return end(ws,'busy')
+          if(rooms.size>=maxRooms)return end(ws,'busy')
           r={code,key,session:randomBytes(16).toString('hex'),guests:new Map(),next:0}
           rooms.set(code,r)
         }
@@ -103,8 +173,9 @@ function createRelay(){
     ws.on('message',(data,binary)=>{
       if(ws.readyState!==WebSocket.OPEN)return
       const now=Date.now()
-      if(now-period>=1000){period=now;budget=id?120:360}
-      if(binary||--budget<0)return ws.close(1008)
+      if(now-period>=1000){period=now;packets=bytes=0}
+      bytes+=data.length
+      if(binary || ++packets>(id?120:360) || bytes>(id?128:1024)*1024)return ws.close(1008)
       let msg
       try{msg=JSON.parse(data.toString())}catch{return ws.close(1007)}
       if(!msg||typeof msg.type!=='string')return ws.close(1008)
@@ -121,8 +192,12 @@ function createRelay(){
       if(host && msg.type==='drop')return r.guests.get(msg.id)?.close()
       const {packet}=msg
       if(msg.type!=='packet'||typeof packet?.t!=='string')return ws.close(1008)
-      if(host)send(r.guests.get(msg.id),{type:'packet',packet})
-      else send(r.host,{type:'packet',id,packet})
+      // Deeply nested, untrusted packets may exceed JSON.stringify's stack.
+      // Disconnect the sender instead of the innocent receiving peer.
+      try{
+        if(host)send(r.guests.get(msg.id),{type:'packet',packet})
+        else send(r.host,{type:'packet',id,packet})
+      }catch{ws.close(1008)}
     })
     const heartbeat=setInterval(()=>{
       if(!alive || (!r && Date.now()-created>=5000))return ws.terminate()
@@ -140,13 +215,30 @@ function createRelay(){
     for(const [code,r] of rooms)if(!r.host && Date.now()>r.expires)rooms.delete(code)
   },1000)
   sweep.unref()
-  return {connect,get size(){return sockets.size},stop(){clearInterval(sweep);rooms.clear()}}
+  return {
+    connect,get size(){return sockets.size},
+    owns(code,token){
+      const r=rooms.get(code)
+      return r?.host?.readyState===WebSocket.OPEN && r.key===token
+    },
+    stop(){clearInterval(sweep);rooms.clear()}
+  }
 }
 
 export function attachSignal(service){
+  return attach(service,localRequest,false)
+}
+
+export function attachPublicRelay(service,authorize){
+  return attach(service,authorize,true)
+}
+
+function attach(service,authorize,publicOnly){
   const hub=new WebSocketServer({noServer:true,maxPayload:32768,perMessageDeflate:false})
   const peers=new Map()
-  const relay=createRelay()
+  const relay=createRelay(publicOnly?128:24)
+  const remember=socket=>relays.set(socket,relay)
+  service.on('connection',remember)
   function send(peer,message){
     const ws=peer?.socket
     if(ws?.readyState!==WebSocket.OPEN)return
@@ -195,16 +287,21 @@ export function attachSignal(service){
     send(peer,{type:'OPEN'})
   }
   function upgrade(req,socket,head){
-    if(!localRequest(req)){
+    socket.on('error',()=>socket.destroy())
+    if(!authorize(req)){
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      return
+    }
+    if(req.url==='/lumen/relay' && relay.size<(publicOnly?256:48)){
+      hub.handleUpgrade(req,socket,head,relay.connect)
+      return
+    }
+    if(publicOnly){
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
       return
     }
     let url
     try{url=new URL(req.url,'http://localhost')}catch{return socket.destroy()}
-    if(req.url==='/lumen/relay' && relay.size<48){
-      hub.handleUpgrade(req,socket,head,relay.connect)
-      return
-    }
     const id=url.searchParams.get('id')
     if(url.pathname!=='/lumen/peerjs'||url.searchParams.get('key')!=='peerjs'||
       !(room.test(id)||guest.test(id))||peers.size>=48){
@@ -224,7 +321,11 @@ export function attachSignal(service){
     }
   },15000)
   timer.unref()
+  let stopped=false
   function stop(){
+    if(stopped)return
+    stopped=true
+    service.off('connection',remember)
     service.off('upgrade',upgrade)
     service.off('close',stop)
     clearInterval(timer)

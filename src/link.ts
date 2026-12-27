@@ -1,5 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs'
 import {object,randomKey} from './net-protocol.ts'
+import {onlineHost} from './endpoint.ts'
 import {openLan} from './lan-link.ts'
 
 export type Packet=Record<string,unknown>
@@ -13,7 +14,7 @@ export type Events={
 // The local helper can serve the bare root as well as a QR/invitation URL.
 // Ignore LAN hints on HTTPS Pages, which cannot host the relay.
 export function networkMode():'lan'|'rtc'|'online'{
-  if(location.protocol!=='http:')return 'online'
+  if(onlineHost()||location.protocol!=='http:')return 'online'
   const lan=new URLSearchParams(location.search).get('lan')
   if(lan==='rtc')return 'rtc'
   const local=/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(location.hostname)
@@ -21,9 +22,11 @@ export function networkMode():'lan'|'rtc'|'online'{
 }
 
 // Only start a connection on an explicit Create/Join.
-export function openLink(code:string,host:boolean,events:Events){
+export function openLink(code:string,host:boolean,events:Events,credential?:string){
   const mode=networkMode()
-  if(mode==='lan')return openLan(code,host,events)
+  if(mode==='lan')return openLan(code,host,events,'',credential)
+  const server=onlineHost()
+  if(server)return openLan(code,host,events,server,credential)
   const lan=mode==='rtc'
   const room='lumen09-'+code
   const ends=new Set<DataConnection>()

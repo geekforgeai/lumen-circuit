@@ -9,7 +9,7 @@ import type { Racer } from './race'
 import {tracks,type CourseId} from './catalog'
 
 type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string,keys:ReadonlySet<string> }
-type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string}
+type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string,label?:string}
 
 export const el = (id:string)=>document.getElementById(id)!
 export function clock(seconds:number){
@@ -126,7 +126,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
         position.dataset.rank=key
         position.innerHTML='<em>'+live.rank+'</em> / '+live.size
       }
-      set(el('lap'),'LAP　'+Math.min(live.laps,d.lap)+' / '+live.laps+' · 好友赛')
+      set(el('lap'),'LAP　'+Math.min(live.laps,d.lap)+' / '+live.laps+' · '+(live.label??'好友赛'))
       set(compare,course.name+'　'+live.status)
     }else if(me && pack){
       const rank=pack.indexOf(me)+1

@@ -1,5 +1,5 @@
 import {createDrive,type DriveInput,type Handling,type Track} from './drive.ts'
-
+import {capacity,object} from './net-protocol.ts'
 import type {Kit} from './custom.ts'
 
 type Drive=ReturnType<typeof createDrive>
@@ -35,7 +35,6 @@ function unpack(n:number):DriveInput{
 const finite=(n:unknown,min:number,max:number):n is number=>
   typeof n==='number' && Number.isFinite(n) && n>=min && n<=max
 const integer=(n:unknown,min:number,max:number):n is number=>finite(n,min,max)&&Number.isInteger(n)
-const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const sum=(times:number[])=>times.reduce((s,v)=>s+v,0)
 
 // A guest needs all drift/jet timers to resume, even midway through a double
@@ -133,8 +132,8 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   const host=self===0
   const codec=checkpoints(drive)
   const roster=players.slice().sort((a,b)=>a.id-b.id)
-  if(!integer(laps,1,3) || !integer(roster.length,2,4) || roster[0].id!==0 ||
-    roster.some((p,i)=>!integer(p.id,0,3) || p.id===roster[i-1]?.id) ||
+  if(!integer(laps,1,3) || !integer(roster.length,2,capacity) || roster[0].id!==0 ||
+    roster.some((p,i)=>!integer(p.id,0,capacity-1) || p.id===roster[i-1]?.id) ||
     roster.find(p=>p.id===self)?.car!==drive.carId)throw new Error('Invalid race grid')
   const grid:Driver[]=roster.map((player,i)=>{
     const d=player.id===self?drive:createDrive(track,player.profile,player.car)
@@ -210,9 +209,11 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     }
     return true
   }
-  function snapshot(){
+  // Each guest only needs its own prediction checkpoint. Other racers are
+  // drawn from poses. Omit the recipient to retain a resumable final state.
+  function snapshot(recipient?:number){
     return {serial:++serial,frame:now,rows:grid.map(r=>({...r.status,
-      saved:r.player.id?codec.save(r.drive):undefined}))}
+      saved:r.player.id && (recipient===undefined || recipient===r.player.id)?codec.save(r.drive):undefined}))}
   }
   function valid(row:unknown,r:Driver,frame:number):row is Status{
     if(!object(row) || row.id!==r.player.id || !integer(row.frame,r.status.frame,frame) ||

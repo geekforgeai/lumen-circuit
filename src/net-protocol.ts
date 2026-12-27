@@ -4,8 +4,8 @@ import type { NetPlayer } from './net-race.ts'
 
 export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number}
 export type Lobby={course:CourseId,laps:number,players:Member[]}
-export const version=5
-export const capacity=4
+export const version=6
+export const capacity=6
 export const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export const roomCode=()=>String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)
 export function invite(hash:string){return /^#room=(\d{6})$/.exec(hash)?.[1]??''}
@@ -45,5 +45,6 @@ export function parseLobby(value:unknown,self:number):Lobby|undefined{
   return {course:value.course as CourseId,laps:Number(value.laps),players:players.sort((a,b)=>a.id-b.id)}
 }
 export function canLaunch(room:Lobby){
-  return room.players.length>=2 && room.players.every(p=>p.online&&(p.id===0||p.ready))
+  return room.players.length>=2 && room.players.length<=capacity &&
+    room.players.some(p=>p.id===0) && room.players.every(p=>p.online&&(p.id===0||p.ready))
 }
