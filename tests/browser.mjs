@@ -605,8 +605,13 @@ async function training(touch){
     // Each countdown starts on performance.now(). Rebase the animation
     // clock on retries too, so slow rendering cannot consume the drift input.
     await freezeRace(p)
-    await step(p,2160)
-    assert.equal(await p.textContent('#count'),'GO!','practice input must start after the countdown')
+    await p.evaluate(()=>{
+      // A software GPU can render part of the first countdown before the
+      // test attaches. Stop at the first driving frame, even if GO has faded.
+      const watch=document.querySelector('#watch')
+      for(let i=0;i<13 && watch.disabled;i++)window.tick(200,200)
+    })
+    assert.ok(await p.isEnabled('#watch'),'practice must be recording before steering')
     assert.ok(Number(await p.textContent('#km'))>145,'practice should start at speed')
     await steer(true)
     await step(p,attempt?570:420)
