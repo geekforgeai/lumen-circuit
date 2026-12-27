@@ -8,7 +8,11 @@ const result = await build({
   legalComments:'inline'
 })
 const html = await readFile('index.html','utf8')
-let inline = html
+const relayOrigin=process.env.LUMEN_RELAY_ORIGIN||''
+if(relayOrigin && (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relayOrigin)||new URL(relayOrigin).origin!==relayOrigin)){
+  throw new Error('LUMEN_RELAY_ORIGIN must be an HTTPS origin without credentials or a path')
+}
+let inline = relayOrigin?html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relayOrigin}">`):html
 for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
@@ -40,7 +44,10 @@ const help=`逐光环线 · 局域网好友竞速
 
 无需公网。请勿做端口映射。若无法访问，检查是否使用访客网络、是否启用了设备隔离，
 以及电脑防火墙是否允许 Node.js 在专用网络使用 TCP 4177。
-公网房间和局域网房间不互通。
+局域网玩家只能加入本机转发的房间。需要在不支持 WebRTC 的电脑上玩公网好友赛时，
+使用「游戏大厅 → 手机辅助」，用同一 Wi-Fi 下支持 WebRTC 的手机扫码并确认。
+电脑创建或加入公网好友房，手机保持联网、亮屏和前台。不要分享配对码。
+辅助模式需要互联网，好友可能看到手机的网络地址。手机不占车位。
 `
 const zip=zipSync({
   'README.txt':strToU8(help),'dist/逐光环线.html':strToU8(built),

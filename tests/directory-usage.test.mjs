@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {build} from 'esbuild'
+import {createDirectory} from '../src/directory.ts'
+import {getCourse} from '../src/courses.ts'
+import {createDrive} from '../src/drive.ts'
+import {version} from '../src/net-protocol.ts'
+import {dispatch} from '../server/directory.mjs'
+
+const listing={op:'publish',code:'425108',course:'harbor',name:'海风',laps:1,count:1}
+const quick={op:'quick',course:'harbor'}
+const tracks=['harbor']
+
+// Drive the real client scheduler and server directory without a browser,
+// sleeps, credentials or any network. Time advances only on tick().
+function harness(t,{metered=true}={}){
+  const clock=t.mock.timers
+  clock.enable({apis:['Date','setTimeout','setInterval'],now:100000})
+  const origin='https://race.example.com'
+  const document=Object.assign(new EventTarget(),{
+    hidden:false,querySelector(selector){
+      if(selector.includes('lumen-host'))return metered?{content:'makers'}:null
+      if(selector.includes('lumen-lobby'))return {content:'self'}
+      return null
+    }
+  })
+  const window=Object.assign(new EventTarget(),{setTimeout,clearTimeout,setInterval,clearInterval})
+  const calls=[],server={}
+  const fixtures={
+    document,window,location:new URL(origin),performance:{now:Date.now},
+    async fetch(url,opts){
+      assert.equal(url,origin+'/lumen/directory')
+      const body=JSON.parse(opts.body)
+      calls.push(body)
+      const result=dispatch(server,body,Date.now(),tracks)
+      return Response.json(result)
+    }
+  }
+  for(const [name,value] of Object.entries(fixtures)){
+    const old=Object.getOwnPropertyDescriptor(globalThis,name)
+    Object.defineProperty(globalThis,name,{configurable:true,writable:true,value})
+    t.after(()=>old?Object.defineProperty(globalThis,name,old):delete globalThis[name])
+  }
+  async function tick(ms=1){
+    clock.tick(ms)
+    await new Promise(resolve=>setImmediate(resolve))
+  }
+  function hidden(value){
+    document.hidden=value
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  return {calls,server,tick,hidden,ops:()=>calls.map(c=>c.op)}
+}
+
+test('Makers reuses fresh listings and pauses hidden or idle browsing until interaction',async t=>{
+  const {ops,tick,hidden}=harness(t)
+  const d=createDirectory(()=>{})
+  d.open()
+  await tick()
+  assert.equal(d.state.online,1)
+  d.set({op:'live'})
+  d.set({op:'watch'})
+  d.refresh()
+  await tick(2000)
+  assert.deepEqual(ops(),['watch'])
+  await tick(1100)
+  assert.deepEqual(ops(),['watch','watch'])
+  hidden(true)
+  await tick(60000)
+  assert.equal(ops().length,2)
+  hidden(false)
+  assert.equal(d.state.online,0,'expired totals are not displayed on resume')
+  await tick()
+  assert.equal(d.state.online,1)
+  for(let i=0;i<110;i++)await tick(1000)
+  assert.equal(d.state.sleeping,true)
+  assert.equal(d.state.online,0)
+  const n=ops().length
+  assert.ok(n<=9)
+  await tick(180000)
+  assert.equal(ops().length,n)
+  d.refresh()
+  await tick()
+  assert.equal(d.state.sleeping,false)
+  assert.equal(ops().length,n+1)
+  d.close()
+  document.dispatchEvent(new Event('pointerdown'))
+  await tick(30000)
+  assert.equal(ops().at(-1),'leave')
+})
+
+test('quick queue heartbeats bypass the list cache, even when hidden, until cancellation',async t=>{
+  const {calls,server,tick,hidden,ops}=harness(t)
+  const d=createDirectory(()=>{})
+  d.open()
+  await tick()
+  d.set(quick)
+  await tick()
+  hidden(true)
+  await tick(2201)
+  assert.deepEqual(ops(),['watch','quick','quick'])
+  assert.ok(server.players[d.token].quick)
+  d.set({op:'watch'})
+  await tick()
+  assert.equal(server.players[d.token].quick,undefined)
+  await tick(25000)
+  assert.equal(calls.length,4)
+  hidden(false)
+  await tick()
+  assert.equal(calls.length,5)
+  d.set(quick)
+  await tick()
+  d.pause()
+  assert.equal(server.players[d.token],undefined)
+  await tick(30000)
+  assert.equal(ops().at(-1),'leave')
+  d.close()
+})
+
+test('hidden tabs do not loop after a failed cancellation and can refresh on return',async t=>{
+  const {tick,hidden,ops}=harness(t)
+  const d=createDirectory(()=>{})
+  hidden(true)
+  d.open()
+  await tick()
+  assert.deepEqual(ops(),[])
+  hidden(false)
+  await tick()
+  d.set(quick)
+  await tick()
+  hidden(true)
+  const original=fetch
+  let attempts=0
+  globalThis.fetch=async()=>{attempts++;throw Error('offline')}
+  d.set({op:'watch'})
+  await tick()
+  await tick(60000)
+  assert.equal(attempts,1)
+  globalThis.fetch=original
+  hidden(false)
+  await tick()
+  assert.equal(d.state.status,'online')
+  assert.equal(d.state.waiting,0)
+  d.close()
+})
+
+test('late queue replies cannot restart matching or claim a slot after race withdrawal',async t=>{
+  const {tick,server,ops}=harness(t)
+  let changes=0
+  const d=createDirectory(()=>{changes++})
+  d.open()
+  await tick()
+  const original=fetch
+  const response=Promise.withResolvers()
+  globalThis.fetch=async(...args)=>{
+    const result=await original(...args)
+    await response.promise
+    return result
+  }
+  d.set(quick)
+  await tick()
+  globalThis.fetch=original
+  d.pause()
+  response.resolve()
+  await tick()
+  await tick(30000)
+  assert.deepEqual(ops(),['watch','quick','leave'])
+  assert.equal(changes,1)
+  assert.equal(server.players[d.token],undefined)
+  d.close()
+})
+
+test('a delayed race withdrawal cannot unpublish the rematch or change its relay owner',async t=>{
+  const {calls,server,tick,ops}=harness(t)
+  const d=createDirectory(()=>{})
+  d.open()
+  d.set(listing)
+  await tick()
+  const token=d.token
+  const original=fetch
+  let release
+  globalThis.fetch=(url,options)=>new Promise(resolve=>{
+    release=()=>resolve(original(url,options))
+  })
+  d.pause()
+  globalThis.fetch=original
+  d.set(listing)
+  await tick()
+  release()
+  await tick()
+  assert.deepEqual(ops(),['publish','publish','leave'])
+  assert.ok(calls[1].seq>calls[2].seq)
+  assert.equal(d.token,token)
+  assert.equal(server.players[token].room.code,listing.code)
+  d.pause()
+  d.close()
+  assert.equal(calls.length,4,'closing a suspended room does not withdraw twice')
+})
+
+test('the unmetered directory keeps its short refresh interval',async t=>{
+  const {ops,tick}=harness(t,{metered:false})
+  const d=createDirectory(()=>{})
+  d.open()
+  await tick()
+  await tick(4501)
+  assert.deepEqual(ops(),['watch','watch'])
+  d.close()
+})
+
+// Only replace the view and transport. The actual room state machine should
+// withdraw during loading and stay silent through racing and results.
+test('public room withdraws once at load, resumes on abort or rematch, and never polls in-race',async t=>{
+  const bundle=await build({entryPoints:['src/rooms.ts'],format:'esm',bundle:true,write:false,plugins:[{
+    name:'test-room-io',setup(builder){
+      builder.onResolve({filter:/^\.\/(link|room-view)(\.ts)?$/},args=>({path:args.path,namespace:'test'}))
+      builder.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`
+        export function createRoomView(actions){window.actions=actions;return {show(){},hide(){}}}
+        export function networkMode(){return 'online'}
+        export function openLink(code,host,events){window.events=events;return ()=>{}}
+      `}))
+    }
+  }]})
+  const {createRooms}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const {calls,server,tick,ops}=harness(t)
+  const track=getCourse('harbor')
+  let finished=false
+  const rooms=createRooms({
+    selected:()=>({course:'harbor',car:7,profile:'sport'}),
+    load:async()=>({track,drive:createDrive(track,'sport',7)}),
+    begin(){},home(){},finish(){finished=true}
+  })
+  rooms.open()
+  await tick()
+  window.actions.publish('房主')
+  window.events.opened()
+  const guest={send(){},close(){}}
+  const send=packet=>window.events.packet(guest,packet)
+  window.events.connected(guest)
+  send({t:'join',v:version,key:'e'.repeat(32),p:{name:'朋友',car:23,profile:'sport'}})
+  const ready=()=>send({t:'ready',ready:true,revision:0})
+  ready()
+  await tick(250)
+  const owner=calls[0].token
+  assert.equal(server.players[owner].room.count,2)
+  window.actions.start()
+  assert.equal(server.players[owner],undefined)
+  assert.equal(ops().at(-1),'leave')
+  send({t:'failed',round:1})
+  await tick()
+  assert.equal(server.players[owner].room.count,2)
+  ready()
+  window.actions.start()
+  await tick()
+  send({t:'loaded',round:2})
+  assert.ok(rooms.race)
+  const n=calls.length
+  assert.equal(ops().at(-1),'leave')
+  await tick(30000)
+  document.dispatchEvent(new Event('keydown'))
+  await tick(30000)
+  rooms.retire()
+  send({t:'retire',round:2})
+  await tick(100)
+  assert.equal(finished,true)
+  await tick(30000)
+  assert.equal(calls.length,n)
+  rooms.back()
+  await tick()
+  assert.equal(ops().at(-1),'publish')
+  assert.equal(server.players[owner].room.count,2)
+  rooms.leave()
+})

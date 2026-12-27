@@ -74,7 +74,7 @@ export function createRoomList(section:HTMLElement,join:(code:string)=>void){
     empty.hidden=visible.length>0
     list.hidden=!empty.hidden
     if(!empty.hidden){
-      title.textContent=online?'还没有公开房间':status==='connecting'?'正在连接大厅':'暂时无法连接大厅'
+      title.textContent=directory.sleeping?'列表已暂停':online?'还没有公开房间':status==='connecting'?'正在连接大厅':'暂时无法连接大厅'
       hint.textContent=message||(online?'创建公开房，或者快速匹配其他车手':status==='connecting'?'正在获取最新房间…':'点刷新重试，或使用好友房间码')
     }
     const current=new Set(visible.map(r=>r.code))

@@ -36,9 +36,15 @@ function budget(limit){
   }
 }
 
-export function createGameServer({site,origins},html){
+export function createGameServer({site,origins},html,kind='self'){
+  if(!['self','dual','relay'].includes(kind))throw Error('Unknown server mode')
   if(!html.includes('<head>'))throw new Error('Expected a built game page')
-  const page=Buffer.from(html.replace('<head>','<head>\n<meta name="lumen-server" content="self">'))
+  if(kind==='dual'){
+    html=html.replace(/<meta name="lumen-relay" content="[^"]*">/g,'')
+      .replace(/<meta name="lumen-lobby" content="[^"]*">/g,'<meta name="lumen-lobby" content="self">')
+  }
+  const tag=kind==='dual'?'lumen-relay':'lumen-server'
+  const page=Buffer.from(html.replace('<head>',`<head>\n<meta name="${tag}" content="self">`))
   const etag='"'+createHash('sha256').update(page).digest('hex')+'"'
   const validHost=req=>req.headers.host===site.host
   const allowed=req=>validHost(req)&&origins.has(req.headers.origin)
@@ -60,6 +66,7 @@ export function createGameServer({site,origins},html){
       return res.end('ok\n')
     }
     if(!validHost(req))return reject(403)
+    if(kind==='relay')return reject(404)
     if(req.url==='/lumen/directory' && !lobbyBudget())return reject(429)
     if(directory(req,res))return
     if(!read || (req.url!=='/'&&!req.url.startsWith('/?')))return reject(404)

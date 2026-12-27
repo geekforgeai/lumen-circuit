@@ -6,7 +6,7 @@ import {directoryHost} from './endpoint.ts'
 export type RoomKind='private'|'public'|'quick'
 export type Listing={code:string,name:string,course:CourseId,laps:number,count:number}
 export type DirectoryState={
-  status:'connecting'|'online'|'offline',online:number,waiting:number,rooms:Listing[],message:string
+  status:'connecting'|'online'|'offline',online:number,waiting:number,rooms:Listing[],message:string,sleeping?:boolean
 }
 export type Pair={code:string,course:CourseId,key:string,host:boolean,size:number}
 type Intent=({op:'watch'|'live'}|{op:'quick',course:CourseId|'any',code?:string,ready?:boolean,avoid?:string}|
@@ -44,23 +44,42 @@ export function createDirectory(change:(pair?:Pair)=>void){
   const source:Record<string,string>=metered?{'X-Lumen-Origin':location.origin}:{}
   let token='',seq=0,timer=0,running=false,request:AbortController|undefined
   let intent:Intent={op:'watch'}
-  let next=0,lastAction=0,failures=0
+  let paused=false,present=false,listed=false
+  let next=0,lastAction=0,lastSync=-Infinity,failures=0
+  // Keep a short, session-local cache. The directory stores the same presence
+  // for watch and live. A connection attempt alone needn't write it again.
+  const cacheMs=metered?3000:0
+  const idleMs=90000
   const casual=()=>intent.op==='watch'||intent.op==='live'
   function cadence(){
     if(!metered)return intent.op==='quick'?1250:intent.op==='watch'?4500:6800
     // Leave slack for network latency within the 9 s and 25 s leases.
-    return (intent.op==='quick'?1800:intent.op==='watch'?11000:15500)+Math.random()*400
+    const watch=performance.now()-lastAction<30000?14500:17000
+    return (intent.op==='quick'?1800:intent.op==='watch'?watch:15500)+Math.random()*400
+  }
+  function reset(sleeping=false){
+    Object.assign(state,{status:base?'connecting':'offline',rooms:[],online:0,waiting:0,sleeping,
+      message:!base?'请从联机版网址进入公共大厅，仍可用房间码约赛':sleeping?'轻触屏幕或按键即可刷新':''})
   }
   function wake(){
-    const wasIdle=performance.now()-lastAction>=120000
-    lastAction=performance.now()
-    if(running&&!document.hidden&&casual()&&(wasIdle||!timer&&!request))schedule()
+    if(!running||paused||!base||!casual())return
+    if(document.hidden){
+      // Let a pending cancellation reach the server, then stop polling.
+      if(timer&&!listed){window.clearTimeout(timer);timer=0}
+      return
+    }
+    const now=performance.now()
+    lastAction=now
+    if(!timer&&!request){
+      if(state.sleeping||now-lastSync>=25000){reset();change()}
+      schedule(Math.max(0,lastSync+cacheMs-now))
+    }
   }
   function listen(active:boolean){
     if(!metered)return
     for(const event of ['visibilitychange','pointerdown','keydown']){
-      if(active)document.addEventListener(event,wake)
-      else document.removeEventListener(event,wake)
+      if(active)document.addEventListener(event,wake,true)
+      else document.removeEventListener(event,wake,true)
     }
   }
   const pack=(data:Intent|{op:'leave'})=>JSON.stringify({...data,token,seq:++seq,v:version})
@@ -70,14 +89,25 @@ export function createDirectory(change:(pair?:Pair)=>void){
     request=undefined
   }
   function schedule(delay=0){
-    if(!running||!base)return
+    if(!running||paused||!base)return
     clear()
-    if(metered&&delay&&casual()&&(document.hidden||performance.now()-lastAction>=120000))return
+    if(metered&&casual()&&document.hidden&&!listed)return
     timer=window.setTimeout(query,delay)
   }
   async function query(){
-    if(!running)return
     timer=0
+    if(!running||paused)return
+    if(metered&&casual()&&!listed){
+      if(document.hidden)return
+      if(performance.now()-lastAction>=idleMs){
+        reset(true);change()
+        return
+      }
+    }
+    present=true
+    // A hidden tab must attempt a pending withdrawal once, but not keep
+    // retrying ordinary presence if the service is unreachable.
+    listed=!casual()
     const own=new AbortController()
     request=own
     const deadline=window.setTimeout(()=>own.abort(),intent.op==='quick'?4800:7500)
@@ -97,9 +127,9 @@ export function createDirectory(change:(pair?:Pair)=>void){
         throw new Error(warning)
       }
       const {online,waiting,rooms,pair}=data
-      Object.assign(state,{online,waiting,rooms,status:'online',message:''})
+      Object.assign(state,{online,waiting,rooms,status:'online',message:'',sleeping:false})
       request=undefined
-      failures=0
+      failures=0;lastSync=performance.now()
       schedule(cadence())
       change(pair)
     }catch(err){
@@ -114,26 +144,51 @@ export function createDirectory(change:(pair?:Pair)=>void){
   }
   function open(){
     if(running)return
-    token=randomKey();seq=0;running=true;failures=0;lastAction=performance.now();listen(true)
+    token=randomKey();seq=0;running=true;paused=false;failures=next=0
+    lastSync=-Infinity;lastAction=performance.now();listen(true)
     intent={op:'watch'}
-    Object.assign(state,{status:base?'connecting':'offline',message:base?'':'请从联机版网址进入公共大厅，仍可用房间码约赛',
-      online:0,waiting:0,rooms:[]})
+    reset()
     schedule()
   }
   function set(value:Intent){
-    if(!running || JSON.stringify(intent)===JSON.stringify(value))return
+    if(!running||(!paused&&JSON.stringify(intent)===JSON.stringify(value)))return
+    const reuse=metered&&!paused&&casual()&&(value.op==='live'||value.op==='watch')
+    const edit=metered&&!paused&&intent.op==='publish'&&value.op==='publish'&&intent.code===value.code
     intent=value;failures=0;lastAction=performance.now()
-    schedule()
+    paused=false
+    if(state.sleeping)reset()
+    if(reuse&&request)return
+    if(reuse&&lastAction-lastSync<cacheMs){
+      schedule(cadence()-(lastAction-lastSync))
+      return
+    }
+    // Never coalesce an unpublish, cancellation, or initial match request.
+    lastSync=-Infinity
+    schedule(edit&&value.op==='publish'&&value.count<capacity?200:0)
+  }
+  // Race traffic uses the existing link. Withdraw once without invalidating
+  // the relay owner's token. A re-opened room supersedes a delayed leave by seq.
+  function pause(){
+    if(!running||paused)return
+    paused=true
+    clear()
+    reset()
+    if(present)void fetch(url,{method:'POST',headers:source,body:pack({op:'leave'}),keepalive:true,
+      credentials:'omit',referrerPolicy:'origin'}).catch(()=>{})
+    present=listed=false
   }
   function close(){
     if(!running)return
-    running=false;clear();listen(false)
-    if(base)void fetch(url,{method:'POST',headers:source,body:pack({op:'leave'}),keepalive:true,
-      credentials:'omit',referrerPolicy:'origin'}).catch(()=>{})
+    pause()
+    running=false;listen(false)
   }
-  return {state,get token(){return token},open,set,close,refresh(){
-    if(performance.now()<next||request)return
-    next=performance.now()+750
-    schedule()
+  return {state,get token(){return token},open,set,pause,close,refresh(){
+    if(!running||paused||!base)return
+    const now=performance.now()
+    lastAction=now
+    if(request||now<next)return
+    next=now+750
+    if(state.sleeping){reset();change()}
+    schedule(Math.max(0,lastSync+cacheMs-now))
   }}
 }

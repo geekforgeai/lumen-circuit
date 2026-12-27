@@ -1,4 +1,5 @@
 // WebSocket relay and lobby shared by both hosts. PeerJS is LAN-only.
+import {attachCompanion} from './server/companion.mjs'
 import {randomBytes} from 'node:crypto'
 import {networkInterfaces} from 'node:os'
 import {WebSocket,WebSocketServer} from 'ws'
@@ -139,6 +140,7 @@ function createRelay(maxRooms=24){
       }
     })
     function enter({type,code,key,session}){
+      if(type==='probe')return end(ws,'available')
       if(typeof code!=='string'||!/^\d{6}$/.test(code))return ws.close(1008)
       const existing=rooms.get(code)
       // A reconnect cannot deliver the guest's ticket to a newly created
@@ -226,7 +228,9 @@ function createRelay(maxRooms=24){
 }
 
 export function attachSignal(service){
-  return attach(service,localRequest,false)
+  const stop=attach(service,localRequest,false)
+  const detach=attachCompanion(service,localRequest)
+  return ()=>{detach();stop()}
 }
 
 export function attachPublicRelay(service,authorize){
@@ -234,7 +238,13 @@ export function attachPublicRelay(service,authorize){
 }
 
 function attach(service,authorize,publicOnly){
-  const hub=new WebSocketServer({noServer:true,maxPayload:32768,perMessageDeflate:false})
+  // Only compress sizeable public race snapshots. Keep independent zlib
+  // contexts per message and leave low-latency LAN transfers untouched.
+  const perMessageDeflate=publicOnly?{
+    serverNoContextTakeover:true,clientNoContextTakeover:true,
+    threshold:512,concurrencyLimit:6,zlibDeflateOptions:{level:1,memLevel:6}
+  }:false
+  const hub=new WebSocketServer({noServer:true,maxPayload:32768,perMessageDeflate})
   const peers=new Map()
   const relay=createRelay(publicOnly?128:24)
   const remember=socket=>relays.set(socket,relay)
@@ -287,6 +297,7 @@ function attach(service,authorize,publicOnly){
     send(peer,{type:'OPEN'})
   }
   function upgrade(req,socket,head){
+    if(!publicOnly&&req.url==='/lumen/companion')return
     socket.on('error',()=>socket.destroy())
     if(!authorize(req)){
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')

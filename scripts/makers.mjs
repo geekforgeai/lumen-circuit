@@ -27,8 +27,9 @@ const blocked=await module.onRequest({request:new Request('https://example.inval
 assert.equal(blocked.status,403)
 const files={
   'index.html':strToU8(html),
+  'lumen-lan.zip':await readFile('dist/lumen-lan.zip'),
   'cloud-functions/lumen/directory.js':strToU8(source),
-  'healthz.json':strToU8(JSON.stringify({ok:true,protocol:6}))
+  'healthz.json':strToU8(JSON.stringify({ok:true,protocol:6,version:JSON.parse(await readFile('package.json','utf8')).version}))
 }
 const bytes=zipSync(files,{level:6})
 await writeFile('dist/lumen-makers.zip',bytes)

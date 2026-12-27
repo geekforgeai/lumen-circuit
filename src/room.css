@@ -329,6 +329,9 @@
 #roomDisband{border-color:#ffb8ac;background:#b13149}
 #roomGuide{max-height:93%;overflow-y:auto;touch-action:pan-y}
 #roomGuide h3,#roomScan h3{font-size:1.35em;color:#61f2ff}
+.network-check{display:grid;grid-template-columns:auto 1fr;gap:.35em 1em;text-align:left;padding:.8em 1em;background:#031735a8;border:1px solid #41beec70;border-radius:.5em;margin:.7em auto}
+.network-check dd{margin:0;color:#71ffdc;text-align:right;font-weight:800}
+#roomGuide #roomRecheck{padding:.5em 1.2em;margin:.65em auto 1em;font-size:.9em}
 #roomGuide ol{text-align:left;line-height:1.5;padding-left:1.5em;margin:1em 0}
 #roomGuide li+li{margin-top:.4em}
 #roomGuide p{font-size:.86em;color:#ffdf86;text-align:left}
@@ -391,4 +394,45 @@
   #roomRefresh{margin-left:auto}
   .listing-info strong{font-size:11px}
   #roomDialog #roomCode{letter-spacing:.04em}
+}
+/* One-time LAN pairing. The phone remains useful in portrait orientation. */
+#roomDialog #roomPair{
+  background:#092c5b;border:var(--line);padding:0 1em;color:#78f6ff;
+  font-size:var(--text);font-weight:900;transform:skew(-13deg)
+}
+#pairPanel{width:min(90vw,520px);max-height:92vh;overflow:auto;touch-action:pan-y}
+#pairPanel p{font-size:.87em;line-height:1.4;margin:.6em auto}
+#pairPanel img{display:block;width:min(32vh,220px);margin:auto;border-radius:.4em}
+#pairPanel h3,#pairStatus{color:#64eadf}
+#pairPanel #pairClose,#phoneAssist #companionConfirm{background:#ffdf37;color:#032146}
+#roomDialog[data-assisted] .room-mode i{color:#55ffd7}
+#roomDialog[data-assisted] :is(label[for=roomQuickCourse],#roomQuick,#roomPublic){display:none}
+#roomDialog[data-assisted] .room-controls{grid-template-rows:1fr 1.2fr 1fr;align-self:center;height:76%;gap:9%}
+#roomDialog[data-assisted] .room-hosts{grid-template-columns:1fr}
+.companion-card{
+  align-self:center;background:linear-gradient(120deg,#072750fa,#051639e8);
+  border:var(--line);border-left:.45em solid var(--c);border-radius:.6em;padding:1.4em 1.7em;
+  max-height:100%;overflow-y:auto;line-height:1.55
+}
+.companion-card h3{color:#79ffef;font-size:1.4em}
+.companion-card p{font-size:.96em;margin-top:.85em}
+#phoneAssist{
+  box-sizing:border-box;inset:0;margin:auto;width:min(90vw,480px);padding:22px;
+  max-height:94dvh;overflow-y:auto;touch-action:pan-y;border:1px solid #41cdff;
+  background:linear-gradient(135deg,#103561,#031332);border-radius:18px;
+  color:white;text-align:left;font:16px/1.55 system-ui,sans-serif
+}
+#phoneAssist::backdrop{background:#001327ed}
+#phoneAssist small{font:bold 13px system-ui;color:#61f2ff;letter-spacing:2px}
+#phoneAssist h2{margin:6px 0 10px;font:bold italic 24px system-ui}
+#phoneAssist p{margin:8px 0;color:#d8edff}
+#phoneAssist .device-state{font-weight:700;color:#5ffddc}
+#phoneAssist button{
+  color:#eafcff;background:#0b3161;border:1px solid #74ddff;border-radius:7px;
+  font:bold 16px system-ui;padding:11px 16px;margin:8px 6px 0 0;transform:none
+}
+@media(max-height:520px),(max-width:850px){
+  #roomDialog #roomPair{font-size:10px;padding:0 .65em}
+  #pairPanel{font-size:12px}
+  #pairPanel div:last-child{margin-top:.55em}
 }

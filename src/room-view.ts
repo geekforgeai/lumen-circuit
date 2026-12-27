@@ -1,8 +1,12 @@
 import {tracks,vehicles,type CourseId} from './catalog'
-import {canLaunch,capacity,cleanName,type Lobby,type Member} from './net-protocol'
+import {canLaunch,capacity,cleanName,randomKey,type Lobby,type Member} from './net-protocol'
 import {carThumbnail} from './showroom-model'
 import {scenes} from './showroom'
-import {networkMode} from './link'
+import {networkMode,openDirect} from './link'
+import {mountPhone,assisted,startPair,unpair} from './companion'
+import {directSupport} from './transport'
+import {relayHost,onlineHost} from './endpoint'
+import {probeRelay} from './relay-probe'
 import type {DirectoryState,RoomKind} from './directory'
 import {createRoomList} from './lobby-view'
 import qrcode from 'qrcode-generator'
@@ -23,8 +27,12 @@ export type RoomViewState=Lobby & {
   queued:number
   quickCourse:CourseId|'any'
   relay?:boolean
+  network?:string
+  companion?:boolean
+  sealed?:boolean
 }
 type RoomActions={
+  assist:(active:boolean)=>void
   host:(name:string)=>void
   publish:(name:string)=>void
   quick:(name:string,course:CourseId|'any')=>void
@@ -95,6 +103,9 @@ function rosterSlot(){
 export function createRoomView(actions:RoomActions){
   const mode=networkMode()
   const lan=mode!=='online'
+  const download=document.querySelector('meta[name=lumen-host][content=makers]')?
+    '/lumen-lan.zip':'https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip'
+  if(mode==='lan')mountPhone(openDirect)
   const shareURL=location.protocol==='https:'||location.protocol==='http:'
   const dialog=document.createElement('dialog')
   dialog.id='roomDialog'
@@ -107,7 +118,8 @@ export function createRoomView(actions:RoomActions){
         <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/></svg></button>
         <h2 id="roomTitle">游戏大厅</h2>
         <div class="room-mode"><i></i><span></span></div>
-        <button id="roomNetwork">${lan?'局域网帮助':'局域网联机'} <span>›</span></button>
+        <button id="roomPair" hidden>手机辅助</button>
+        <button id="roomNetwork">${lan?'局域网帮助':'网络诊断'} <span>›</span></button>
         <div class="room-share" hidden>
           <button id="roomCopy" aria-label="复制房间码" title="复制房间码">房间码 <strong></strong>${copyIcon}</button>
           <button id="roomQR" ${shareURL?'':'hidden'}>扫码邀请</button>
@@ -138,6 +150,11 @@ export function createRoomView(actions:RoomActions){
             <button id="roomJoin">加入房间</button>
           </div>
         </div>
+        <section class="companion-card" hidden>
+          <h3>手机辅助已连接</h3>
+          <p>在电脑上建好友房，或填入异地好友发来的房间码。手机负责公网直连，不占车位。</p>
+          <p>比赛期间保持手机页面在前台。断开配对后将恢复局域网大厅。</p>
+        </section>
         <section class="room-directory" aria-label="公开房间"></section>
       </div>
       <div class="room-privacy"></div>
@@ -171,15 +188,30 @@ export function createRoomView(actions:RoomActions){
       <div id="roomMessage" role="status"></div>
     </div>
     <div class="show-portrait">请横屏进入游戏大厅</div>
-    <dialog class="room-prompt" id="roomGuide" aria-label="局域网联机">
+    <dialog class="room-prompt" id="pairPanel" aria-label="手机辅助">
+      <h3>手机辅助联机</h3>
+      <p id="pairStatus" role="status"></p>
+      <a id="companionLink" target="_blank" rel="noopener noreferrer"><img alt="手机配对二维码"></a>
+      <p>仅限本人手机与可信 Wi-Fi。配对码两分钟有效，请勿转发。配对后手机会与异地车手直连。</p>
+      <div><button id="pairStop">断开配对</button><button id="pairClose">返回大厅</button></div>
+    </dialog>
+    <dialog class="room-prompt" id="roomGuide" aria-label="网络诊断与局域网">
+      <h3>网络诊断</h3>
+      <dl class="network-check">
+        <dt>房间大厅</dt><dd id="netDirectory"></dd>
+        <dt>WebRTC 直连</dt><dd id="netDirect"></dd>
+        <dt>WebSocket 中转</dt><dd id="netRelay"></dd>
+      </dl>
+      <p id="netAdvice"></p>
+      <button id="roomRecheck">重新检测</button>
       <h3>局域网联机</h3>
       <ol>
         <li>电脑和手机连同一个 Wi-Fi，避免使用访客网络。</li>
         <li>电脑安装 Node.js 24。解压联机包，双击「手机试玩.cmd」，或运行 <code>node phone.mjs</code>。</li>
         <li>所有人打开电脑显示的本地地址。房主建房后点「扫码邀请」，好友扫码即可填入房间码。</li>
       </ol>
-      <p>比赛期间请保持电脑服务和房主页面开启。公网和局域网房间码不互通。</p>
-      <div><button id="roomUnderstood">关闭</button>${lan?'':'<a href="https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip" download>下载电脑联机包</a>'}</div>
+      <p>纯局域网无需 WebRTC。电脑要和异地好友竞速时，可在局域网大厅点「手机辅助」，用支持 WebRTC 的手机扫码配对，再创建或加入公网好友房。</p>
+      <div><button id="roomUnderstood">关闭</button>${lan?'':`<a href="${download}" download>下载电脑联机包</a>`}</div>
     </dialog>
     <dialog class="room-prompt" id="roomScan" aria-label="扫码邀请">
       <h3>${lan?'同一 Wi-Fi 扫码入房':'好友扫码入房'}</h3>
@@ -208,6 +240,34 @@ export function createRoomView(actions:RoomActions){
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
   const prompt=get<HTMLDialogElement>('dialog[aria-labelledby="roomPromptText"]')
   const guide=get<HTMLDialogElement>('#roomGuide')
+  const pair=get<HTMLDialogElement>('#pairPanel')
+  const statusLine=get('#pairStatus')
+  const qrLink=get<HTMLAnchorElement>('#companionLink')
+  function markPair(ok:boolean){
+    qrLink.hidden=true
+    qrLink.removeAttribute('href')
+    qrLink.querySelector('img')!.removeAttribute('src')
+    get('#pairStop').hidden=!ok
+    statusLine.textContent=ok?'已连接 · 返回大厅即可使用好友房':'配对已结束，请关闭后重试'
+    actions.assist(ok)
+  }
+  button('Pair').onclick=()=>{
+    if(mode!=='lan')return
+    pair.showModal()
+    if(assisted()){markPair(true);return}
+    const key=randomKey()
+    qrLink.href=location.origin+'/?lan=1#companion='+key
+    const qr=qrcode(0,'M')
+    qr.addData(qrLink.href);qr.make()
+    qrLink.querySelector('img')!.src=qr.createDataURL(7,28)
+    qrLink.hidden=false;get('#pairStop').hidden=true
+    statusLine.textContent='同一 Wi-Fi 下，用手机浏览器扫码并确认'
+    try{startPair(key,markPair)}catch{markPair(false)}
+  }
+  get('#pairClose').onclick=()=>pair.close()
+  get('#pairStop').onclick=()=>{unpair();pair.close()}
+  pair.onclose=()=>{if(!assisted())unpair()}
+  window.addEventListener('pagehide',unpair)
   const scan=get<HTMLDialogElement>('#roomScan')
   const fallback=get<HTMLInputElement>('.room-prompt input')
   let state:RoomViewState|undefined
@@ -233,7 +293,7 @@ export function createRoomView(actions:RoomActions){
     if((listed||s.queued>=0) && s.directory.status==='offline'){
       hint=s.directory.message||'大厅连接中断，正在重试'
     }
-    const text=s.message||hint
+    const text=s.sealed?'房号冲突，已暂停邀请，现有车手可继续比赛':s.message||hint
     if(message.textContent!==text)message.textContent=text
   }
   function clearNotice(){
@@ -261,23 +321,48 @@ export function createRoomView(actions:RoomActions){
   button('Keep').onclick=()=>prompt.close()
   button('Disband').onclick=()=>{prompt.close();actions.leave()}
   function invitation(id:string){
+    if(assisted())return 'https://race.zjxlink.cn/#room='+id
     const version=new URLSearchParams(location.search).get('v')
     const query=lan?(mode==='rtc'?'?lan=rtc':'?lan=1'):version && /^\d+\.\d+\.\d+$/.test(version)?'?v='+version:''
     return location.origin+location.pathname+query+'#room='+id
   }
-  button('Network').onclick=()=>guide.showModal()
+  let diagnostic:AbortController|undefined
+  async function diagnose(){
+    diagnostic?.abort()
+    const test=new AbortController()
+    diagnostic=test
+    const d=state?.directory
+    const server=lan?(mode==='lan'?location.origin:''):onlineHost()||relayHost()
+    const issue=directSupport()
+    get('#netDirectory').textContent=d?.sleeping?'已暂停':d?.status==='online'?'在线':d?.status==='connecting'?'连接中':'暂不可用'
+    get('#netDirect').textContent=issue||'本机可用'
+    get('#netAdvice').textContent=issue?'本机直连受限，正在检查中转。':'检测本机接口和中转延迟，实际比赛延迟以房间为准。'
+    const relay=get('#netRelay')
+    relay.textContent=server?'检测中…':'此入口未配置'
+    const ms=server?await probeRelay(server,test.signal):undefined
+    if(test.signal.aborted)return
+    if(server)relay.textContent=ms===undefined?'暂无响应':'可用 · '+ms+' ms'
+    get('#netAdvice').textContent=ms!==undefined?
+      (lan?'所有人请使用同一台电脑分享的地址。':onlineHost()||issue?'此环境会使用服务器中转。':'优先直连，连接失败时自动尝试中转。'):
+      issue?'本机直连受限。可下载联机包，同网用电脑转发，异地好友赛用手机辅助。':
+      '可以尝试直连。若跨网络连接失败，请检查中转或使用局域网电脑转发。'
+  }
+  guide.onclose=()=>diagnostic?.abort()
+  button('Network').onclick=()=>{guide.showModal();void diagnose()}
+  button('Recheck').onclick=()=>void diagnose()
   button('Understood').onclick=()=>guide.close()
   button('ScanClose').onclick=()=>scan.close()
   button('QR').onclick=()=>{
-    if(!shareURL || state?.screen!=='room')return
+    if(!shareURL || state?.screen!=='room'||state.sealed)return
     const qr=qrcode(0,'M')
     qr.addData(invitation(state.code))
     qr.make()
+    scan.querySelector('h3')!.textContent=assisted()?'公网好友扫码入房':lan?'同一 Wi-Fi 扫码入房':'好友扫码入房'
     scan.querySelector('img')!.src=qr.createDataURL(8,32)
     scan.showModal()
   }
   async function copy(link:boolean){
-    if(state?.screen!=='room')return
+    if(state?.screen!=='room'||state.sealed)return
     const id=state.code
     if(link && !shareURL){
       notice('离线文件无法分享链接，请复制房间码')
@@ -325,6 +410,11 @@ export function createRoomView(actions:RoomActions){
       code.focus()
       return
     }
+    if(!lan&&!onlineHost()&&!relayHost()&&directSupport()){
+      guide.showModal()
+      void diagnose()
+      return
+    }
     if(action==='join')actions.join(code.value,name.value)
     else if(action==='private')actions.host(name.value)
     else if(state.directory.status==='online'){
@@ -368,6 +458,9 @@ export function createRoomView(actions:RoomActions){
 
   function renderRoom(s:RoomViewState){
     const quick=s.kind==='quick'
+    get('.room-share').hidden=quick||!!s.sealed
+    if(s.sealed&&scan.open)scan.close()
+    if(s.sealed&&prompt.open&&!fallback.hidden)prompt.close()
     const host=s.self===0 && !quick
     const isReady=!host && !!s.players.find(p=>p.id===s.self)?.ready
     const current=tracks.find(t=>t.id===s.course)??tracks[0]
@@ -396,7 +489,7 @@ export function createRoomView(actions:RoomActions){
       const text=s.countdown?s.countdown+' 秒后发车':s.players.length+' / '+capacity+' 等待中'
       if(countdown.textContent!==text)countdown.textContent=text
     }
-    const network=lan?'局域网 · '+(mode==='rtc'?'设备直连':'电脑转发'):s.relay?'服务器中转':'玩家直连'
+    const network=s.companion?'手机辅助':lan?'局域网 · '+(mode==='rtc'?'设备直连':'电脑转发'):s.network||(s.relay?'服务器中转':'玩家直连')
     get('.room-lan').textContent=network+'　'+s.players.length+' / '+capacity+' 人'
     button('Ready').setAttribute('aria-pressed',String(isReady))
     const label=isReady?'取消准备':'准备'
@@ -415,7 +508,7 @@ export function createRoomView(actions:RoomActions){
     const changed=s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
-      for(const modal of [prompt,scan,guide])if(modal.open)modal.close()
+      for(const modal of [prompt,scan,guide,pair])if(modal.open)modal.close()
       dialog.dataset.screen=busy?'busy':s.screen
       dialog.toggleAttribute('data-queued',matching)
       get('#roomTitle').textContent=matching||room&&s.kind==='quick'?'快速匹配':
@@ -426,9 +519,10 @@ export function createRoomView(actions:RoomActions){
       back.hidden=busy
       get('.room-mode').hidden=room||busy
       button('Network').hidden=room||busy
+      button('Pair').hidden=room||busy||mode!=='lan'
       get('.room-entry').hidden=room||busy
       get('.room-privacy').hidden=room||busy
-      get('.room-share').hidden=!room||s.kind==='quick'
+      get('.room-share').hidden=!room||s.kind==='quick'||!!s.sealed
       get('.room-grid').hidden=get('.room-actions').hidden=!room
       get('.room-busy').hidden=!busy
       button('Cancel').textContent=matching?'取消匹配':'取消连接'
@@ -455,13 +549,18 @@ export function createRoomView(actions:RoomActions){
     }else if(!busy){
       const d=s.directory,online=d.status==='online'
       dialog.dataset.status=d.status
+      dialog.toggleAttribute('data-assisted',!!s.companion)
+      button('Pair').textContent=s.companion?'配对设置':'手机辅助'
+      get('.companion-card').hidden=!s.companion
+      get('.room-directory').hidden=!!s.companion
       const modeLabel=lan?'局域网':'联机竞速'
-      const population=online?d.online+' 人在线':d.status==='connecting'?'大厅连接中':'大厅离线'
-      get('.room-mode span').textContent=modeLabel+' · '+population
+      const population=d.sleeping?'大厅已暂停':online?'大厅 '+d.online+' 人':d.status==='connecting'?'大厅连接中':'大厅离线'
+      get('.room-mode span').textContent=s.companion?'公网好友房':modeLabel+' · '+population
       get('.room-privacy').textContent='公开房间会展示房主昵称。'+(lan?'仅与同一 Wi-Fi 的可信好友联机，局域网使用明文连接。':
-        s.relay?'当前由服务器中转比赛数据。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
-      button('Public').disabled=button('Quick').disabled=!online
-      button('Refresh').disabled=d.status==='connecting'
+        s.relay?'当前由服务器中转比赛数据。':relayHost()?'优先直连，失败时尝试中转。直连玩家可见彼此的网络地址。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
+      if(s.companion)get('.room-privacy').textContent='公网直连时好友可见辅助手机的网络地址。只向可信好友发送游戏邀请。'
+      button('Public').disabled=button('Quick').disabled=!online||!!s.companion
+      button('Refresh').disabled=d.status==='connecting'&&!d.sleeping
       renderList(d)
     }
     if(timer===undefined)status()
@@ -471,9 +570,10 @@ export function createRoomView(actions:RoomActions){
     }
     if(changed && busy)button('Cancel').focus({preventScroll:true})
   }
-  function hide(){
+  function hide(leaving=false){
     clearNotice()
-    for(const modal of [prompt,scan,guide])if(modal.open)modal.close()
+    if(leaving&&mode==='lan')unpair()
+    for(const modal of [prompt,scan,guide,pair])if(modal.open)modal.close()
     dialog.close()
     dialog.remove()
     state=undefined

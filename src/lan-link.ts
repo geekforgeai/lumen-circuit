@@ -3,13 +3,15 @@ import {object,randomKey} from './net-protocol.ts'
 
 // One WebSocket per browser, one virtual Link per opponent on the host.
 // Nothing on this path imports PeerJS at runtime or needs an ICE server.
-export function openLan(code:string,host:boolean,events:Events,server='',credential?:string){
+export function openLan(code:string,host:boolean,events:Events,server='',credential?:string,dual=false){
   const url=(server||location.protocol+'//'+location.host).replace(/^http/,'ws')+'/lumen/relay'
   const key=host?(credential??randomKey()):undefined
   const links=new Map<number,Link>()
   let session:string|undefined,socket:WebSocket|undefined
   let stopped=false,retryAt=0,last=0,waiting:number|undefined=performance.now()
 
+  const started=performance.now()
+  let slow=false
   function send(msg:Packet){
     if(stopped||socket?.readyState!==WebSocket.OPEN)return
     if(socket.bufferedAmount>512*1024){lost(socket);return}
@@ -28,7 +30,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
   }
   function add(id:number){
     if(links.has(id))return
-    const link:Link={
+    const link:Link={route:'relay',
       send(packet){if(links.get(id)===link)send({type:'packet',id,packet})},
       close(){
         if(links.get(id)!==link)return
@@ -57,7 +59,10 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
       }
       case 'taken':return events.fail('该房间号已被使用，请重试',host&&!session)
       case 'ended':return events.fail('房间已关闭，请重新建房')
-      case 'missing':return events.fail(server?'未找到房间，请核对房间码':'未找到房间，请核对房间码和电脑分享地址')
+      case 'missing':
+        // A direct host can announce its code before the relay has woken up.
+        if(dual&&!session&&performance.now()-started<5500)return lost(ws)
+        return events.fail(server?'未找到房间，请核对房间码':'未找到房间，请核对房间码和电脑分享地址')
       case 'busy':return events.fail('当前连接较多，请稍后重试')
       case 'retry':return lost(ws)
       case 'pulse':return
@@ -95,10 +100,14 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
   }
   const pulse=setInterval(()=>{
     const now=performance.now()
-    if(waiting!==undefined && now-waiting>(session?16500:8500)){
+    if(dual&&!session&&!slow&&now-started>6500){
+      slow=true
+      events.status('正在等待中转服务启动，可取消后重试')
+    }
+    if(waiting!==undefined && now-waiting>(session?16500:dual?75000:8500)){
       events.fail(server?'比赛服务器连接超时，请检查网络':'局域网连接超时，请检查分享窗口和 Wi-Fi')
     }else if(!socket && now>retryAt)dial()
-    else if(socket && now-last>9000)lost(socket)
+    else if(socket && now-last>(dual&&!session?70000:9000))lost(socket)
   },400)
   queueMicrotask(()=>{if(!stopped)dial()})
   return ()=>{

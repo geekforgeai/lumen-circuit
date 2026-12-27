@@ -4,7 +4,7 @@ import { createNetRace, type NetPlayer, type NetStanding } from './net-race'
 import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, version, type Lobby } from './net-protocol'
 import { openLink, type Link, type Packet } from './link'
 import { createDirectory, type Pair, type RoomKind } from './directory'
-import { onlineHost } from './endpoint'
+import { onlineHost,relayHost } from './endpoint'
 import { createRoomView } from './room-view'
 
 type Hooks={
@@ -35,6 +35,8 @@ export function createRooms(hooks:Hooks){
   let pair:Pair|undefined,queuedSince=0,avoid='',deadline=0,countdown=0
   let queueClock:number|undefined,failedPairs=0
   const directory=createDirectory(assignment)
+  let companion=false,sealed=false
+  const routes=new Set<'direct'|'relay'>()
   let retiring=false
   let ticket='',lastPing=0,revision=0
   const loaded=new Set<number>(),guests=new Map<number,Slot>()
@@ -42,6 +44,10 @@ export function createRooms(hooks:Hooks){
   const me=()=>member(self)
   const pending=new Set<Link>()
   const view=createRoomView({
+    assist(active){
+      companion=active
+      if(phase==='home'){message=active?'手机已连接，现在可以使用公网好友房间码':'';show()}
+    },
     host:n=>connect(n),join:(c,n)=>connect(n,c),leave:()=>leave(),
     publish:n=>connect(n,undefined,0,'public'),
     quick(n,course){
@@ -88,7 +94,9 @@ export function createRooms(hooks:Hooks){
     return {id:self,name,car,paint,kit,profile}
   }
   function announce(){
-    if(kind==='quick' && (phase==='home'||phase==='connecting'||phase==='lobby')){
+    if(companion||sealed||phase==='loading'||phase==='race'||phase==='results'){
+      directory.pause()
+    }else if(kind==='quick'){
       directory.set({op:'quick',course:quickCourse,code:pair?.code,ready:!!pair?.host&&phase==='lobby',avoid:avoid||undefined})
     }else if(phase==='home')directory.set({op:'watch'})
     else if(phase==='lobby'&&host&&kind==='public'){
@@ -116,14 +124,18 @@ export function createRooms(hooks:Hooks){
     announce()
     if(phase==='race'||phase==='results'||phase==='loading')return
     const queued=kind==='quick'&&phase!=='lobby'?(now()-queuedSince)/1000:-1
-    view.show({...lobby,code,self,name,message,kind,quickCourse,countdown,queued,
+    const active=new Set([...guests.values()].flatMap(g=>g.link?.route?[g.link.route]:[]))
+    const network=host?(active.size>1?'混合联机':active.has('relay')?'服务器中转':active.has('direct')?'玩家直连':
+      routes.size===2?'双通道':routes.has('relay')?'服务器中转':routes.has('direct')?'玩家直连':''):
+      upstream?.route==='relay'?'服务器中转':upstream?.route==='direct'?'玩家直连':''
+    view.show({...lobby,companion,sealed,network,code,self,name,message,kind,quickCourse,countdown,queued,
       directory:directory.state,relay:!!onlineHost(),screen:phase==='lobby'?'room':phase==='home'?'home':'busy'})
   }
   function broadcast(p:Packet){
     for(const g of guests.values())g.link?.send(p)
   }
   function publish(){
-    if(host)broadcast({t:'lobby',lobby,revision,countdown})
+    if(host)broadcast({t:'lobby',lobby,revision,countdown,sealed})
     show()
   }
   function resetReady(){
@@ -133,7 +145,7 @@ export function createRooms(hooks:Hooks){
     stop?.();stop=undefined
     clearInterval(watch)
     upstream=undefined
-    loaded.clear();guests.clear();pending.clear()
+    loaded.clear();guests.clear();pending.clear();routes.clear();sealed=false
     game=undefined;finalState=undefined;round=go=lastBroadcast=waitingSince=lastPing=revision=0
     lobby={players:[],course:hooks.selected().course,laps:1}
     self=0;host=false;deadline=countdown=0;pair=undefined
@@ -150,7 +162,7 @@ export function createRooms(hooks:Hooks){
   function leave(){
     if(host)broadcast({t:'reject',reason:'closed'})
     else upstream?.send({t:'bye'})
-    clear();endQueue();directory.close();phase='off';view.hide()
+    clear();endQueue();directory.close();phase='off';view.hide(true)
     hooks.home()
     if(invite(location.hash)||location.hash==='#lobby')try{history.replaceState(null,'',location.pathname+location.search)}catch{}
   }
@@ -192,6 +204,16 @@ export function createRooms(hooks:Hooks){
     message=match?'已匹配，正在连接…':host?'正在创建房间…':'正在连接房主…'
     show()
     stop=openLink(code,host,{
+      seal(){
+        if(!guests.size&&phase!=='loading'&&phase!=='race'&&phase!=='results')return false
+        sealed=true;publish()
+        return true
+      },
+      route(type,available){
+        if(available)routes.add(type)
+        else routes.delete(type)
+        if(phase==='lobby')show()
+      },
       opened(){
         if(!host)return
         phase='lobby';message='';waitingSince=0
@@ -240,6 +262,7 @@ export function createRooms(hooks:Hooks){
     if(typeof p.key!=='string'||!/^[a-f0-9]{32}$/.test(p.key))return reject(link,'invalid')
     if(kind==='quick'?(!pair||p.match!==pair.key):p.match!==undefined)return reject(link,'invalid')
     const known=[...guests.entries()].find(([,g])=>g.key===p.key)
+    if(!known&&sealed)return reject(link,'closed')
     if(!known && phase!=='lobby' && phase!=='results')return reject(link,'started')
     if(!known && lobby.players.length>=capacity)return reject(link,'full')
     const id=known?.[0]??Array.from({length:capacity-1},(_,i)=>i+1).find(i=>!member(i))!
@@ -260,7 +283,7 @@ export function createRooms(hooks:Hooks){
     }
     else lobby.players.push({...person,ready:kind==='quick',online:true,ping:0})
     lobby.players.sort((a,b)=>a.id-b.id)
-    link.send({t:'welcome',id,lobby,revision,kind,countdown,time:now(),round,playing:phase==='race',go,
+    link.send({t:'welcome',id,lobby,revision,kind,sealed,countdown,time:now(),round,playing:phase==='race',go,
       result:known?finalState:undefined})
     if(phase==='race'&&game)link.send({t:'state',round,data:game.snapshot(id)})
     message=''
@@ -325,6 +348,7 @@ export function createRooms(hooks:Hooks){
       if(!room||typeof p.time!=='number'||!Number.isFinite(p.time))return fail('房间信息异常')
       if((p.kind==='quick')!==!!pair || pair&&room.course!==pair.course)return fail('房间不匹配')
       kind=pair?'quick':p.kind==='public'?'public':'private'
+      sealed=p.sealed===true
       lobby=room;waitingSince=0;message=''
       revision=Number(p.revision)||0
       if(phase==='race' && game && round===p.round && p.result && game.apply(p.result) && game.done){
@@ -349,6 +373,7 @@ export function createRooms(hooks:Hooks){
     if(p.t==='lobby'){
       const room=parseLobby(p.lobby,self)
       if(room){
+        sealed=p.sealed===true
         lobby=room;revision=Number(p.revision)||0
         if(typeof p.countdown==='number'&&Number.isInteger(p.countdown)&&p.countdown>=0&&p.countdown<=12)countdown=p.countdown
         show()
@@ -437,7 +462,7 @@ export function createRooms(hooks:Hooks){
   }
   function pulse(){
     const time=now()
-    if(!host&&waitingSince&&time-waitingSince>20000){
+    if(!host&&waitingSince&&time-waitingSince>(!self&&relayHost()?82000:20000)){
       fail(self?'房主连接已断开，请重新加入':'没有连到房主，请核对房间码或更换网络')
       return
     }
@@ -491,7 +516,7 @@ export function createRooms(hooks:Hooks){
     get status(){
       if(!host&&!upstream)return '正在重连…'
       if(lobby.players.some(p=>!p.online))return '车手掉线'
-      return host?'房主':(me()?.ping??0)+' ms'
+      return host?'房主':(upstream?.route==='relay'&&relayHost()?'中转 ':'')+(me()?.ping??0)+' ms'
     }
   }
 }

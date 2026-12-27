@@ -1,6 +1,6 @@
 # 逐光环线 · Lumen Circuit
 
-**[在线试玩 · Play now](https://geekforgeai.github.io/lumen-circuit/?v=0.13.0)**　·　[下载电脑局域网联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)
+**[大陆试玩](https://race.zjxlink.cn/?v=0.14.0#lobby)**　·　[GitHub Pages · Play now](https://geekforgeai.github.io/lumen-circuit/?v=0.14.0)　·　[下载电脑联机包](https://race.zjxlink.cn/lumen-lan.zip)
 
 15 辆赛车，14 条赛道，1 个漂移训练场。电脑用键盘，手机横屏触控。支持 2–6 人好友赛、公开房、快速匹配、六车竞速和计时挑战。
 
@@ -10,7 +10,7 @@
 
 ## 🌐 About (English)
 
-**Lumen Circuit** is an HTML5 arcade racer with 15 cars and 14 circuits. Race with 2–4 friends online via WebRTC or over local Wi-Fi using a computer as a relay. Race five AI drivers or chase your own ghost offline. Keyboard and touch controls are supported.
+**Lumen Circuit** is an HTML5 arcade racer with 15 cars and 14 circuits. Race with up to five friends online via WebRTC or over local Wi-Fi using a computer as a relay. Race five AI drivers or chase your own ghost offline. Keyboard and touch controls are supported.
 
 - 🚀 Quick start: Node.js 24 — `npm ci && npm run dev` (see below)
 - 📱 To host a LAN game, extract the [LAN package](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip) and run `node phone.mjs` with Node.js 24 or later. Everyone opens the same local URL.
@@ -41,7 +41,7 @@
 
 ## 游戏大厅
 
-v0.13 将联机人数上限提升到 6 人。请全员刷新到相同版本，使用同一入口。
+v0.14 的「网络诊断」可检查大厅、WebRTC 和已配置的中转服务。大陆版与 GitHub Pages 版使用不同的大厅，请全员刷新到相同版本，使用同一入口。两个公开入口目前都采用 WebRTC，未启用公网中转。
 
 - **快速匹配**　选择一条赛道或「不限赛道」，匹配到至少两名真人后自动组房。默认一圈，集结倒计时 8 秒，必要时再等待 3 秒让已匹配的玩家连接。没有其他车手时可以取消，不用 AI 补位。
 - **公开房间**　点击房卡直接加入。创建公开房会展示房主昵称、赛道、圈数和可用名额。开赛和满员的房间从列表隐藏。
@@ -49,7 +49,7 @@ v0.13 将联机人数上限提升到 6 人。请全员刷新到相同版本，�
 
 ### 创建和加入房间
 
-1. 打开[在线游戏](https://geekforgeai.github.io/lumen-circuit/?v=0.13.0)，选择「游戏大厅」，填写昵称并创建房间。
+1. 打开[在线游戏](https://race.zjxlink.cn/?v=0.14.0)，选择「游戏大厅」，填写昵称并创建房间。
 2. 点「扫码邀请」让好友扫描二维码，也可私下发送邀请链接或六位房间码。打开邀请链接会填好房间码，好友确认昵称后点「加入房间」。每人可独立换车。
 3. 房主选好赛道和 1–3 圈。所有客人点「准备」后，房主即可开始。换图或改圈数需重新准备。
 4. 大家加载完才同步倒计时。好友赛无车身碰撞，打开联机菜单仍计时。首车到达后还有 30 秒，单场上限 10 分钟。「退出比赛」可留在房间等待结算，结算后点「返回房间」再赛。
@@ -58,11 +58,19 @@ v0.13 将联机人数上限提升到 6 人。请全员刷新到相同版本，�
 
 打开公共大厅后会定时向目录服务报告在线状态。GitHub Pages 版通过 [PeerJS](https://peerjs.com/) 公共信令与 WebRTC 建立玩家间连接，交换昵称、赛车信息、输入和比赛状态。房间码没有密码保护，直连可能暴露网络地址，请仅与信任的好友分享邀请。直连受限时可使用局域网包，或部署[独立 WebSocket 中转服务](docs/hosting.md)。
 
+### 电脑没有 WebRTC，想和异地好友玩
+
+1. 按下方步骤启动局域网联机包。在电脑上打开窗口显示的 Wi-Fi 地址，选择「游戏大厅 → 手机辅助」。
+2. 用同一可信 Wi-Fi 下支持 WebRTC 的手机扫码，在浏览器中点「确认连接电脑」。二维码两分钟有效，只给自己的手机扫。
+3. 电脑返回大厅，创建或加入**公网好友房**。把六位房间码发给异地好友，好友可用[大陆版](https://race.zjxlink.cn/?v=0.14.0#lobby)加入。手机不占车位。
+
+辅助手机需要联网并保持亮屏、前台，切换应用或锁屏可能导致比赛中断。手机会接触比赛数据，好友可能看到手机的网络地址。辅助模式仅用于好友房，断开配对即可恢复局域网匹配。若手机和好友也无法直连，可在同一局域网使用电脑转发，或自行部署中转服务。
+
 ### 同一 Wi-Fi 下联机
 
 公网房间连不上，或想在没有外网时比赛，可以让一台电脑转发比赛数据。手机只需浏览器。
 
-1. 电脑安装 Node.js 24 或更高版本，完整解压[联机包](https://geekforgeai.github.io/lumen-circuit/lumen-lan.zip)。游戏内也可从「游戏大厅 → 局域网联机」下载。包内已包含游戏和转发服务，无需安装 npm 依赖。
+1. 电脑安装 Node.js 24 或更高版本，完整解压[联机包](https://race.zjxlink.cn/lumen-lan.zip)。游戏内也可从「游戏大厅 → 网络诊断」下载。包内已包含游戏和转发服务，无需安装 npm 依赖。
 2. 电脑和手机接入同一可信局域网。Windows 双击「手机试玩.cmd」，其他系统在解压目录运行 `node phone.mjs`。从源码运行时，先执行 `npm ci` 和 `npm run build`。
 3. **所有玩家，包括房主，都打开电脑窗口显示的同一个本地地址**，一般以 `/?lan=1` 结尾。任选一人建房，看到「局域网 · 电脑转发」后，邀请其他人扫码或输入房间码加入。
 4. 比赛期间保持电脑服务和房主页面开启。结束后关闭终端或按 Ctrl+C 即可停止分享。
@@ -78,7 +86,7 @@ v0.13 将联机人数上限提升到 6 人。请全员刷新到相同版本，�
 
 ## 开始试玩
 
-打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/?v=0.13.0) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布游戏和局域网联机包。纪录、键位和幽灵车保存在当前浏览器，在线版与本地版各自保存。
+打开 [GitHub Pages 在线版](https://geekforgeai.github.io/lumen-circuit/?v=0.14.0) 即可开跑。主分支每次推送通过构建、驾驶测试和浏览器验证后，自动发布游戏和局域网联机包。纪录、键位和幽灵车保存在当前浏览器，在线版与本地版各自保存。
 
 已下载离线版时，用支持 WebGL 2 的浏览器打开 `逐光环线.html` 即可。键盘按 **T** 进入计时挑战，按 **Enter** 进入六车竞速。支持手机横屏、自动油门和左右手触控布局。
 
@@ -123,7 +131,7 @@ npm run dev
 
 ## 在手机上玩
 
-用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/?v=0.13.0)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
+用浏览器打开[在线试玩](https://geekforgeai.github.io/lumen-circuit/?v=0.14.0)，将手机横过来。油门自动开启，按住方向和漂移入弯。保持漂移手指不动，另一指从右转滑到左转就能反打，滑回即可再次换向。松漂后点小喷，攒好双喷时连点两次。
 
 在大厅或暂停菜单打开 **按键设置 → 手机触控**。可以切换左手或右手转向，选择手动或自动小喷。进入 **自定义按键布局**，拖动任一按键，点 **− / +** 调整大小，再点 **保存设置**。空间不足时先移开旁边的按键。编辑器的 **恢复默认** 只重置位置和大小，保留手位。布局保存在当前浏览器中。
 
@@ -135,6 +143,9 @@ npm run dev
 | `npm test` | 驾驶、AI、计时、回放和按键回归测试 |
 | `npm run test:friends` | 构建后用两个独立 Chrome 环境分别测试 WebSocket 转发和本地 WebRTC，验证邀请、换图、开赛、断线恢复、退赛结算与再赛 |
 | `npm run test:lobby` | 用独立服务器验证六人房、手机加入、指定赛道、取消匹配、自动开赛和结算 |
+| `npm run test:transport` | 验证 WebRTC 直连、单端或双端禁用时的中转、信令失败和空闲暂停 |
+| `npm run test:companion` | 验证禁用 WebRTC 的电脑通过模拟手机与独立浏览器竞速 |
+| `npm run test:stress` | 以 30 个模拟车手在本地进行 5 场并行六人赛，含掉线、恢复和清场 |
 | `npm run test:browser` | 构建后用本机 Chrome 检查桌面与模拟触屏流程 |
 
 开发预览下打开 `/?roadTest=side`，使用白帆港、海风 07 和「自由操控」进入计时挑战，可观察两次高速侧身和提前双喷。试车不会写入成绩和幽灵。更多测试入口和复现要求见[贡献指南](CONTRIBUTING.md)。

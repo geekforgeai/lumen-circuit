@@ -58,7 +58,7 @@ for(const {address,netmask} of routes){
       return
     }
     console.log('逐光环线 · 手机横屏试玩\n请在同一局域网内扫码或输入以下地址\n'+url)
-    if(attachSignal)console.log('局域网比赛由这台电脑转发，无需外网。请在房主和好友的设备上都打开上面的网址，再点「好友联机」。')
+    if(attachSignal)console.log('局域网比赛由这台电脑转发，无需外网。请在房主和好友的设备上都打开上面的网址，再点「游戏大厅」。\n电脑玩公网好友赛也可在游戏大厅选「手机辅助」，用同一 Wi-Fi 下支持 WebRTC 的手机扫码确认。')
     try{require(join(dirname(process.execPath),'node_modules','npm','node_modules','qrcode-terminal')).generate(url,{small:true})}catch{}
     console.log('同一子网内的设备可以打开此游戏。请仅在可信网络中使用。关闭本窗口即可停止分享。')
   })

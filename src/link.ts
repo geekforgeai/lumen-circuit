@@ -1,11 +1,15 @@
 import type { DataConnection, Peer } from 'peerjs'
 import {object,randomKey} from './net-protocol.ts'
-import {onlineHost} from './endpoint.ts'
+import {onlineHost,relayHost} from './endpoint.ts'
+import {directSupport,openDual} from './transport.ts'
+import {assisted,assistedLink} from './companion.ts'
 import {openLan} from './lan-link.ts'
 
 export type Packet=Record<string,unknown>
-export type Link={send:(p:Packet)=>void,close:()=>void}
+export type Link={route?:'relay'|'direct',send:(p:Packet)=>void,close:()=>void}
 export type Events={
+  seal?:()=>boolean
+  route?:(type:'relay'|'direct',available:boolean)=>void
   opened:()=>void, connected:(link:Link)=>void, closed:(link:Link)=>void
   packet:(link:Link,p:Packet)=>void, fail:(message:string,collision?:boolean)=>void
   status:(message:string)=>void
@@ -24,10 +28,19 @@ export function networkMode():'lan'|'rtc'|'online'{
 // Only start a connection on an explicit Create/Join.
 export function openLink(code:string,host:boolean,events:Events,credential?:string){
   const mode=networkMode()
+  if(mode==='lan'&&assisted())return assistedLink(code,host,events)
   if(mode==='lan')return openLan(code,host,events,'',credential)
   const server=onlineHost()
   if(server)return openLan(code,host,events,server,credential)
-  const lan=mode==='rtc'
+  const relay=mode==='online'?relayHost():''
+  if(relay){
+    const rtc=directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false)
+    return openDual(host,events,rtc,e=>openLan(code,host,e,relay,credential,true))
+  }
+  return openDirect(code,host,events,mode==='rtc')
+}
+
+export function openDirect(code:string,host:boolean,events:Events,lan:boolean){
   const room='lumen09-'+code
   const ends=new Set<DataConnection>()
   let cancelDial:(()=>void)|undefined
@@ -142,7 +155,7 @@ export function openLink(code:string,host:boolean,events:Events,credential?:stri
           if(!ends.size)reconnectAt=performance.now()+1500
           events.status('未找到房主，正在重试。请核对房间码和联机方式')
         }else if(error.type==='browser-incompatible'){
-          events.fail('浏览器不支持 WebRTC，请用新版浏览器或局域网转发')
+          events.fail('直连不可用，请从网络诊断检查中转或使用局域网转发')
         }else if(peer?.destroyed||!registered){
           events.fail(lan?'请从同一局域网的分享地址进入':'公网信令连接失败，请检查网络或使用局域网转发')
         }
