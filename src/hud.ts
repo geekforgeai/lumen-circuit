@@ -153,10 +153,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       mark.style.display=''
     }
     const speed=instruments(d,live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed),practice?d.s/track.length:d.progress)
-    const ready=active && (d.shots>0 || d.canLinkSpray)
+    const flight=d.airborne||d.landReady||d.landFlash>0
+    const ready=active && (flight?d.airReady||d.landReady:d.shots>0||d.canLinkSpray)
     sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
     pop.classList.toggle('timed',ready)
-    if(ready)pop.style.setProperty('--window',String(d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
+    if(ready)pop.style.setProperty('--window',String(d.landReady?d.landWindow:d.airReady?1:d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
     if(!active){set(tip,live?.notice??'');set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
@@ -216,6 +217,13 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
         hint=remain>65?'近道　·　'+Math.ceil(remain)+' m':'即将汇合　·　前方'+((next?.k??0)>0?'右':'左')+'弯'
       }
     }
+    const tap=touch?'点小喷':'回按 '+key
+    const jump=track.launch
+    if(jump && !d.wrongWay && d.s>=jump.start-95 && d.s<jump.start)
+      hint=auto?'前方跳台 · 自动接喷':'前方跳台 · 离地后'+tap
+    if(d.airborne)hint=d.airReady?tap+' 触发腾空喷':auto?'落地自动接喷':'落地再'+tap
+    else if(d.landReady)hint=tap+' 触发落地喷'
+    else if(d.landFlash)hint='准备入弯'
     set(tip,live?.notice||hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
     if(sport){
@@ -259,8 +267,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       const action=d.canLinkSpray&&!auto?carryHint:d.shotIndex===2?'双喷成功':d.shotIndex>0?'接喷成功':'漂移换向'
       message=(d.drift<0?'← ':'')+action+(d.drift>0?' →':'')
     }
-    pop.dataset.kind=d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''
-    pop.classList.toggle('link',!auto && (d.linkReady || (d.linkJet && !!pop.dataset.kind)))
+    if(d.landFlash)message='落地喷'
+    else if(d.landReady)message='落地喷就绪'
+    else if(d.airborne)message=(d.airFlash||(!d.airReady&&d.airBoost)?'腾空喷':'腾空')+'　'+d.airHeight.toFixed(1)+' m'
+    pop.dataset.kind=flight?(d.airborne?'flight':'double'):d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''
+    pop.classList.toggle('link',!flight && !auto && (d.linkReady || (d.linkJet && !!pop.dataset.kind)))
     set(pop,message)
   }
   return {display,controls,playback}

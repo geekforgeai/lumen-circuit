@@ -1,7 +1,7 @@
-import type { createDrive, Track } from './drive.ts'
+import { LAND_CLEARANCE, RAMP_RESET, type createDrive, type Track } from './drive.ts'
 
 type Drive = ReturnType<typeof createDrive>
-type Pose = Pick<Drive, 's' | 'offset' | 'heading' | 'speed' | 'steer' | 'drift' | 'boost'>
+type Pose = Pick<Drive, 's' | 'offset' | 'heading' | 'speed' | 'steer' | 'drift' | 'boost'> & Partial<Pick<Drive,'airHeight'|'airPitch'>>
 
 const HZ = 60
 const STRIDE = 7
@@ -24,12 +24,16 @@ export type GhostRun = {
   length: number
   halfWidth: number
   frames: Float32Array
+  // Sparse [tick, height, pitch] triples preserve the ground-only recording format.
+  air?:number[]
+  launch?:Track['launch']
 }
 
 /** Sample at physics ticks, independent of render frame rate and pause duration. */
 export function createRecorder(track: Track, profile: Profile = 'assist') {
   const slot = slots[profile]
   const frames = new Float32Array(MAX_FLOATS)
+  const air:number[]=[]
   let used = 0, distance = 0, previous = 0, finishTime = 0
   const { length, halfWidth } = track
 
@@ -39,6 +43,7 @@ export function createRecorder(track: Track, profile: Profile = 'assist') {
     const ds = d.s - previous
     distance += ds - Math.round(ds / length) * length
     previous = d.s
+    if (d.airHeight || d.airPitch) air.push(used / STRIDE, d.airHeight, d.airPitch)
     frames[used++] = distance
     frames[used++] = d.offset
     frames[used++] = d.heading
@@ -59,7 +64,7 @@ export function createRecorder(track: Track, profile: Profile = 'assist') {
     for (let i = last + 1; i < used; i++) {
       data[i] = data[i - STRIDE] + (data[i] - data[i - STRIDE]) * amount
     }
-    const run = {version: slot.version, time: seconds, length, halfWidth, frames: data}
+    const run = {version: slot.version, time: seconds, length, halfWidth, frames: data, ...(air.length ? {air,launch:track.launch} : {})}
     return valid(run, track, slot) ? run : null
   }
   return { capture, finish }
@@ -74,13 +79,29 @@ export function sampleGhost(run: GhostRun, seconds: number): Pose | null {
   const { frames, length } = run
   const index = Math.min(Math.floor(seconds * HZ), frames.length / STRIDE - 2)
   const dt = frameTime(run, index + 1) - index / HZ
-  const alpha = dt > 0 ? (seconds - index / HZ) / dt : 1
+  // A jump reset teleports to the ramp. Do not interpolate across the gap.
+  const reset=frames[(index+1)*STRIDE]-frames[index*STRIDE]<-2.5
+  const alpha = reset?0:dt > 0 ? (seconds - index / HZ) / dt : 1
   const at = (column: number) => {
     const i = index * STRIDE + column
     return frames[i] + (frames[i + STRIDE] - frames[i]) * alpha
   }
   const s = seconds === run.time ? 0 : (at(0) % length + length) % length
-  return { s, offset: at(1), heading: at(2), speed: at(3), steer: at(4), drift: at(5), boost: at(6) }
+  const pose:Pose={ s, offset: at(1), heading: at(2), speed: at(3), steer: at(4), drift: at(5), boost: at(6) }
+  const air=run.air
+  if (air) {
+    let lo=0, hi=air.length/3
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1
+      if (air[mid*3]<index) lo=mid+1
+      else hi=mid
+    }
+    const i=lo*3, j=air[i]===index?i+3:i
+    const mix=(k:number)=>(air[i]===index?air[i+k]*(1-alpha):0)+(air[j]===index+1?air[j+k]*alpha:0)
+    pose.airHeight=mix(1)
+    pose.airPitch=mix(2)
+  }
+  return pose
 }
 
 // First arrival at each position wins, including laps with reversing or stops.
@@ -109,21 +130,41 @@ export function ghostDelta(run: GhostRun, d: Drive): number | null {
   return d.elapsed - (lo / HZ + alpha * (frameTime(run, hi) - lo / HZ))
 }
 
-type Course = Pick<Track, 'length' | 'halfWidth'>
+type Course = Pick<Track, 'length' | 'halfWidth' | 'launch'>
 function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
   if (!data || typeof data !== 'object') return false
-  const {version, time, length, halfWidth, frames} = data as GhostRun
+  const {version, time, length, halfWidth, frames, air} = data as GhostRun
   if (version !== slot.version || length !== track.length || halfWidth !== track.halfWidth ||
       !Number.isFinite(time) || !(time > 0 && time <= MAX_TIME) ||
       !(frames instanceof Float32Array) || frames.length > MAX_FLOATS ||
       frames.length < 2 * STRIDE || frames.length % STRIDE !== 0) return false
   const ticks = frames.length / STRIDE - 1
+  if (air!==undefined) {
+    if (!Array.isArray(air) || air.length%3 || air.length>3*(ticks+1)) return false
+    for (let i=0;i<air.length;i+=3) {
+      if (!Number.isInteger(air[i]) || air[i]>ticks || air[i]<0 || (i>0&&air[i]<=air[i-3]) ||
+          !Number.isFinite(air[i+1]) || air[i+1]<0 || air[i+1]>50 || !(Math.abs(air[i+2])<=1) ||
+          !Number.isFinite(air[i+2])) return false
+    }
+  }
   if (time * HZ < ticks - 1 - 1e-6 || time * HZ > ticks + 1e-6 ||
       frames[0] !== 0 || frames[frames.length - STRIDE] !== Math.fround(length)) return false
+  let airIndex=0
+  const ramp=track.launch
   for (let i = 0; i < frames.length; i += STRIDE) {
     const ds = i ? frames[i] - frames[i - STRIDE] : 0
-    if (!(Math.abs(ds) <= 2.5 && Math.abs(frames[i + 1]) <= halfWidth &&
-        Math.abs(frames[i + 2]) <= Math.PI && Math.abs(frames[i + 3]) <= slot.maxSpeed &&
+    if (Math.abs(ds)>2.5) {
+      const prev=i/STRIDE-1
+      while(air && air[airIndex]<prev)airIndex+=3
+      // Allow only a recorded airborne reset to the designated safe spot.
+      if(!air || !ramp || !Number.isFinite(ramp.start) || !Number.isFinite(ramp.end) ||
+         air[airIndex]!==prev || !air[airIndex+1] || ds>=0 ||
+         frames[i-STRIDE]<ramp.start || frames[i-STRIDE]>ramp.end+LAND_CLEARANCE ||
+         Math.abs(frames[i]-Math.max(0,ramp.start-RAMP_RESET))>.03 ||
+         Math.abs(frames[i+3])>1.5) return false
+    }
+    if (!(Number.isFinite(ds) && Math.abs(frames[i + 1]) <= halfWidth &&
+        Math.abs(frames[i + 2]) <= Math.PI && Math.abs(frames[i + 3]) <= (air?.length?96:slot.maxSpeed) &&
         Math.abs(frames[i + 4]) <= 1 && Math.abs(frames[i + 5]) <= 1 &&
         frames[i + 6] >= 0 && frames[i + 6] <= 1)) return false
   }

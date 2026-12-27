@@ -5,6 +5,7 @@ import { createRooms } from './rooms'
 import { invite } from './net-protocol'
 import type { NetStanding } from './net-race'
 import { getCourse } from './courses'
+import {kitId,loadBuilds,stock} from './custom'
 import { drawGarageCar, openGarage, openTracks } from './showroom'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
@@ -77,6 +78,11 @@ function mergeRecords(){
 }
 const opts=read(optionKey)
 let chosen=selection(opts)
+const builds=loadBuilds(opts.builds)
+// v0.11 stored only the active car's paint. Migrate it before switching cars.
+if(chosen.paint!==undefined && !builds[chosen.car.id])
+  builds[chosen.car.id]={paint:chosen.paint,kit:{...stock}}
+const currentKit=()=>builds[chosen.car.id]?.kit??stock
 let length=getCourse(chosen.course.id).length
 const distance=(laps=1)=>(length*laps/1000).toFixed(2)+' km'
 function updateLobby(){
@@ -87,9 +93,9 @@ function updateLobby(){
   el('loadingCourse').textContent=course.name
   const view=el('lobbyCar') as HTMLCanvasElement
   const cover=el('backdrop') as HTMLImageElement
-  const custom=car.id!==7||paint!==undefined
+  const custom=car.id!==7||paint!==undefined||kitId(currentKit())!==0
   view.hidden=!custom
-  if(custom && !drawGarageCar(view,car.id,paint))view.hidden=true
+  if(custom && !drawGarageCar(view,car.id,paint,currentKit()))view.hidden=true
   cover.src=view.hidden?garageURL:stageURL
 }
 updateLobby()
@@ -119,7 +125,7 @@ showGhost=opts.ghost!==false
 function save(key=optionKey){
   try{
     const value=key===storeKey?record:key===raceKey?standingsRecord:{
-      muted,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,
+      muted,builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,
     }
     localStorage.setItem(key,JSON.stringify(value))
     storageOK=true
@@ -155,7 +161,8 @@ function settings(){
 }
 function chooseCar(){openCar()}
 function openCar(picked?:()=>void){
-  openGarage(chosen.car.id,chosen.paint,(car,paint)=>{
+  openGarage(chosen.car.id,chosen.paint,builds,(car,paint,kit)=>{
+    builds[car]={paint,kit}
     chosen=selection({course:chosen.course.id,car,paint})
     selectHandling(profile)
     updateLobby()
@@ -224,6 +231,7 @@ function guide(){
     ['断位漂移','反打松漂后，0.35 秒内再点 '+slide],
     ['氮气双喷',autoSpray()?'松漂前开 '+nitro+'，接自动双喷':nitro+' → '+jet+' → '+jet+'　或　'+jet+' → '+nitro+' → '+jet])
   if(!autoSpray())data.push(['Link 喷','双喷就绪后稍等，看到 Link 就连点两次'+jet])
+  data.push(['云海天梯 · 腾空喷',autoSpray()?'飞越跳台和落地时自动接喷':touch?'离地后点小喷，落地再点一次':'离地后松开再按油门，落地再松按一次'])
   panel('驾驶指南 · '+handlingLabel(),data.map(([a,b])=>row(a,b)).join('')+'<p>'+guideText+'</p>',[['计时练习',trial],['返回',hide]])
   el('panel').classList.add('guide')
 }
@@ -257,7 +265,7 @@ function selectRace(){
 }
 const rooms=createRooms({
   home:garage,
-  selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,profile}),
+  selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,kit:currentKit(),profile}),
   garage:openCar,
   async load(course){
     mode='loading';clear();hide();audio.unlock();audio.silence()
@@ -305,7 +313,7 @@ function syncRace(active:boolean){
     const order=live.standings(),me=order.find(p=>p.id===rooms.id)!
     order.forEach((p,i)=>{
       if(p!==me && !p.finish && !p.dnf && rooms.roster.find(m=>m.id===p.id)?.online){
-        contenders.push({id:p.id+1,name:p.name,car:p.car,paint:p.paint,state:p.state,place:i+1})
+        contenders.push({id:p.id+1,name:p.name,car:p.car,paint:p.paint,kit:p.kit,state:p.state,place:i+1})
       }
     })
     const wait=Number.isFinite(live.left)?'　剩余 '+Math.ceil(live.left)+' 秒':''
@@ -334,10 +342,10 @@ function syncRace(active:boolean){
 let onlineWorld=false
 async function prepareWorld(course:CourseId|'practice',online=false){
   canvas.hidden=false
-  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint){
+  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint || world.kit!==kitId(currentKit())){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,chosen.car.id,chosen.paint)
+    world=await createWorld(canvas,course,chosen.car.id,chosen.paint,currentKit())
     world.setScale(scale)
     onlineWorld=online
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:chosen.course)
@@ -569,7 +577,7 @@ function finish(){
   panel(isBest?'刷新个人纪录':'冲线成功',
     row(chosen.course.name+'　/　单圈计时',chosen.label)+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
     row('个人最佳',clock(record.best))+(prior?row('对比上次幽灵',(prior>d.lastLap?'快 ':'慢 ')+Math.abs(d.lastLap-prior).toFixed(2)+' 秒'):'')+
-    row('极速 / 出弯小喷',Math.round(d.topSpeed*3.6)+' km/h　/　'+d.miniCount+' 次')+
+    row('极速 / 小喷次数',Math.round(d.topSpeed*3.6)+' km/h　/　'+d.miniCount+' 次')+
     '<p id="ghostMessage">'+(showGhost?note:'幽灵显示已关闭，可在暂停界面开启。')+'</p>'+
     (!storageOK?'<p>成绩仅在当前页面保留。</p>':''),
     [['再跑一圈',start],['返回大厅',garage],['慢动作回放',review]],garage)
@@ -724,7 +732,7 @@ function frame(now:number){
       spray:isDown('spray'),
       autoSpray:autoSpray()
     }
-    const {nitro,miniCount,glow,hit,contact,cutFlash}=d
+    const {nitro,miniCount,glow,hit,contact,cutFlash,airFlash,landFlash}=d
     const readInput=()=>{
       if(live && (!overlay.hidden || document.hidden || portrait.matches)){
         return {throttle:false,steer:0,brake:false,drift:false,nitro:false}
@@ -762,7 +770,9 @@ function frame(now:number){
     if(d.hit>hit || d.contact>contact)audio.cue('hit')
     if(d.glow>glow)audio.cue('glow')
     if(d.cutFlash>cutFlash)audio.cue('cut')
-    if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
+    if(d.landFlash>landFlash)audio.cue('double')
+    else if(d.airFlash>airFlash)audio.cue('combo')
+    else if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
     else if(d.nitro>nitro)audio.cue('boost')
     if(overlay.hidden)audio.update(d.speed,d.drift,d.boost)
   }

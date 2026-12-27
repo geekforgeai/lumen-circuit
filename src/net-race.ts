@@ -1,8 +1,10 @@
 import {createDrive,type DriveInput,type Handling,type Track} from './drive.ts'
 
+import type {Kit} from './custom.ts'
+
 type Drive=ReturnType<typeof createDrive>
-type Pose=Pick<Drive,'s'|'offset'|'speed'|'heading'|'steer'|'drift'|'boost'>
-export type NetPlayer={id:number,name:string,car:number,paint?:number,profile:Handling}
+type Pose=Pick<Drive,'s'|'offset'|'speed'|'heading'|'steer'|'drift'|'boost'|'airHeight'|'airPitch'>
+export type NetPlayer={id:number,name:string,car:number,paint?:number,kit?:Kit,profile:Handling}
 export type NetStanding=NetPlayer & {
   state:Pose,lap:number,times:number[],total:number,finish:number,dnf:boolean,distance:number
 }
@@ -77,8 +79,8 @@ type Driver={
   status:Status,trail:Sample[]
 }
 function pose(d:Drive):Pose{
-  const {s,offset,speed,heading,steer,drift,boost}=d
-  return {s,offset,speed,heading,steer,drift,boost}
+  const {s,offset,speed,heading,steer,drift,boost,airHeight,airPitch}=d
+  return {s,offset,speed,heading,steer,drift,boost,airHeight,airPitch}
 }
 function sample(r:Driver,status:Status){
   r.status=status
@@ -92,6 +94,7 @@ function smooth(trail:Sample[],frame:number,length:number):Pose{
   if(i<0){
     const b=trail[trail.length-1],a=trail[trail.length-2]
     const dt=b.frame-a.frame
+    if(a.state.airHeight && a.distance-b.distance>2.5)return {...b.state}
     if(dt>GRACE || dt<=0 || Math.abs(b.state.offset-a.state.offset)>4)return {...b.state}
     // Bridge a late packet for at most 100 ms, in road coordinates. Never
     // predict a change of lane or write the projected pose into race timing.
@@ -103,13 +106,15 @@ function smooth(trail:Sample[],frame:number,length:number):Pose{
   const a=trail[i-1],b=trail[i]
   const t=(frame-a.frame)/(b.frame-a.frame)
   // A restore or a reset is a cut. Never slide across a divider or a whole lap.
+  if(a.state.airHeight && a.distance-b.distance>2.5)return {...b.state}
   if(b.frame-a.frame>GRACE || Math.abs(b.state.offset-a.state.offset)>4)return {...b.state}
   const lerp=(x:number,y:number)=>x+(y-x)*t
   const pos=lerp(a.distance,b.distance)
   const x=a.state,y=b.state,angle=y.heading-x.heading
   return {s:((pos%length)+length)%length,offset:lerp(x.offset,y.offset),
     speed:lerp(x.speed,y.speed),heading:x.heading+Math.atan2(Math.sin(angle),Math.cos(angle))*t,
-    steer:lerp(x.steer,y.steer),drift:lerp(x.drift,y.drift),boost:lerp(x.boost,y.boost)}
+    steer:lerp(x.steer,y.steer),drift:lerp(x.drift,y.drift),boost:lerp(x.boost,y.boost),
+    airHeight:lerp(x.airHeight,y.airHeight),airPitch:lerp(x.airPitch,y.airPitch)}
 }
 function advance(r:Driver,word:number){
   const d=r.drive,lap=d.lap
@@ -217,7 +222,8 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     const p=row.state
     return object(p) && finite(p.s,0,track.length) && finite(p.speed,-100,100) &&
       finite(p.offset,-track.halfWidth,track.halfWidth) && finite(p.heading,-1e5,1e5) &&
-      finite(p.steer,-1,1) && finite(p.drift,-1,1) && finite(p.boost,0,1)
+      finite(p.steer,-1,1) && finite(p.drift,-1,1) && finite(p.boost,0,1) &&
+      finite(p.airHeight,0,50) && finite(p.airPitch,-1,1)
   }
   function apply(payload:unknown){
     if(host || !object(payload))return false

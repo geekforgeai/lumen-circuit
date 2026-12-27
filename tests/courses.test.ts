@@ -13,7 +13,7 @@ test('original harbor keeps the same centreline and ghost coordinates',()=>{
   }
 })
 
-for(const id of ['cape','port','bridge','sakura','citrus','bazaar','frost','neon'] as const){
+for(const id of ['cape','port','bridge','sakura','citrus','bazaar','frost','neon','hanami','aurora','skyway','caldera','spine'] as const){
   const track=getCourse(id)
   test(id+' joins every straight and arc tangentially, including the finish',()=>{
     const turns=new Set<number>()
@@ -47,7 +47,9 @@ for(const id of ['cape','port','bridge','sakura','citrus','bazaar','frost','neon
       }
       path.push({...p,s})
     }
-    if(id==='cape'||id==='sakura'||id==='frost'||id==='neon')assert.ok(high-low>30)
+    if(id==='hanami'||id==='aurora')assert.ok(high-low>18)
+    else if(id==='spine')assert.ok(high-low>175)
+    else if(id==='cape'||id==='sakura'||id==='frost'||id==='neon'||id==='skyway'||id==='caldera')assert.ok(high-low>30)
     else assert.equal(high-low,0)
   })
 }

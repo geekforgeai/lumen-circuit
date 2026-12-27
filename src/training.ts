@@ -163,7 +163,7 @@ export function createStudio(reel:TrainingReplay,drill:Drill|undefined,exit:()=>
     const angleSide=angle<2?'直行':frame.slipAngle>0?'右滑':'左滑'
     set('slipRead',angle+'°')
     set('turnRead',angleSide)
-    set('sprayRead',frame.linkJet?'Link 喷':frame.doubleActive?'双喷':frame.mini>0?'小喷':frame.nitro>0?'氮气':'喷射 ×'+frame.miniCount)
+    set('sprayRead',frame.landFlash?'落地喷':frame.airFlash?'腾空喷':frame.airHeight?'腾空':frame.linkJet?'Link 喷':frame.doubleActive?'双喷':frame.mini>0?'小喷':frame.nitro>0?'氮气':'喷射 ×'+frame.miniCount)
     meter.style.transform='scaleX('+Math.max(-1,Math.min(1,frame.slipAngle/1.22))+')'
     set('prior',reel.baseline.length?'━ 上次':drill?'再练后可对比':'')
     let diff=''

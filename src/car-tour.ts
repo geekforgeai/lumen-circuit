@@ -19,7 +19,7 @@ const red=0xff1533,white=0xfffaff,ice=0xc7efff,orange=0xff8c18,cream=0xfff3cd
 const blue=0x1544d6,lime=0xcaff15,copper=0xcb5e18,wine=0x8c2321,crimson=0xd60a2c,gold=0xfdb448
 
 // Curved ribbons keep the paintwork in the same meshes as its sheet metal.
-function fascia(c:TouringSkin,aft:boolean){
+export function fascia(c:TouringSkin,aft:boolean){
   const face=aft?1:-1,z=aft?c.rear:c.nose
   return (p:Parts,ink:number,depth:number,s:number,bottom:XY[],top:XY[])=>{
     for(let i=1;i<bottom.length;i++){
@@ -34,14 +34,14 @@ function fascia(c:TouringSkin,aft:boolean){
   }
 }
 
-function door(c:TouringSkin,s:number):Surface{
+export function door(c:TouringSkin,s:number):Surface{
   return (z,y,lift=0)=>{
     const x=c.sideX(z,y)
     return [s*(x+lift),y,c.taper(x,z)]
   }
 }
 
-function fittings(c:TouringSkin,mirror:number,belt:number,ink:number,z:number,y:number,scale=1){
+export function fittings(c:TouringSkin,mirror:number,belt:number,ink:number,z:number,y:number,scale=1){
   const {frontAxle,trim,body}=c
   const start=frontAxle+.413,end=.952
   for(const s of sides){
@@ -56,7 +56,7 @@ function fittings(c:TouringSkin,mirror:number,belt:number,ink:number,z:number,y:
   }
 }
 
-function diffuser(c:TouringSkin,height:number,accent:number){
+export function diffuser(c:TouringSkin,height:number,accent:number){
   const tail=fascia(c,true)
   for(const s of sides){
     tail(c.trim,carbon,.016,s,[[0,.141],[.857,.15]],[[0,height+.042],[.743,height-.007]])

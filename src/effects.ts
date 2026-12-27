@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import {colors as flames} from './custom'
 import type { createDrive } from './drive'
 
 const burstColors={single:0x00deff,double:0xff8515,combo:0xc74cff}
@@ -6,7 +7,7 @@ type Burst=keyof typeof burstColors
 
 /** Two short shock rings and swept flame edges share one static mesh.
  * The ordinary blue plumes underneath continue to show sustained engine boost. */
-function exhaustPulse(car:THREE.Group) {
+function exhaustPulse(car:THREE.Group,flame:number) {
   const vertices:number[]=[], colors:number[]=[], indices:number[]=[]
   function strip(x:number,y:number,z:number,dx:number,dy:number,alpha:number,start:boolean) {
     const i=vertices.length/3
@@ -43,7 +44,7 @@ function exhaustPulse(car:THREE.Group) {
     if(!pulse.visible||!kind) return
     const length=kind==='combo'?2.65:kind==='double'?2.15:1.65
     pulse.scale.z=length*(.56+.44*flash)
-    material.color.setHex(burstColors[kind])
+    material.color.setHex(flames[flame] && flame?flames[flame]:burstColors[kind])
     material.opacity=Math.sqrt(flash)
   }
 }
@@ -69,32 +70,53 @@ function skidMarks(scene: THREE.Scene) {
   marks.visible=false
   marks.renderOrder=-2
   scene.add(marks)
+  // Only the fresh outer edge of each skid catches light. Reuse the rear
+  // axle samples so the glow follows the rubber through a direction change.
+  const hot=new THREE.BufferAttribute(new Float32Array(count*8*4),4).setUsage(THREE.DynamicDrawUsage)
+  const ribbon=new THREE.Mesh(geometry.clone(),new THREE.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    blending:THREE.AdditiveBlending,forceSinglePass:true,
+  }))
+  ribbon.geometry.setAttribute('position',vertices)
+  ribbon.geometry.setAttribute('color',hot)
+  ribbon.frustumCulled=ribbon.visible=false
+  ribbon.renderOrder=-1
+  scene.add(ribbon)
+  const heat=new Float32Array(count)
   let x0=0,z0=0,s0=0,c0=0,y0=0,bank0=0,active=false,slot=0
 
-  function update(dt:number,x:number,z:number,s:number,c:number,amount:number,y:number,bank:number) {
+  function update(dt:number,x:number,z:number,s:number,c:number,amount:number,y:number,bank:number,load:number) {
     const dist=(x-x0)**2+(z-z0)**2
     if(active && amount>.04 && dist>.001 && dist<100){
       for(let k=0;k<4;k++){
-        const w=(k<2?-.862:.862)+(k%2===0?-.125:.125)
+        const w=(k<2?-.862:.862)+(k%2===0?-.162:.162)
         const at=slot*8+Math.floor(k/2)*4+k%2
         vertices.setXYZ(at,x0+c0*w,y0+bank0*w+.018,z0-s0*w)
         vertices.setXYZ(at+2,x+c*w,y+bank*w+.018,z-s*w)
       }
       life[slot]=5.5
-      strength[slot]=.49*amount
+      strength[slot]=.61*amount
+      heat[slot]=load
       slot=(slot+1)%count
       vertices.needsUpdate=true
     }
     x0=x; z0=z; s0=s; c0=c; y0=y;bank0=bank
     active=amount>.04
-    let visible=false
+    let visible=false,lit=false
     for(let i=0;i<count;i++) {
       if(life[i]<=0) continue
       visible=true
       life[i]=Math.max(0,life[i]-dt)
       const alpha=strength[i]*Math.min(1,life[i]*.67)
-      for(let k=0;k<8;k++) colors.setXYZW(i*8+k,.011,.015,.023,alpha)
+      const energy=heat[i]*Math.max(0,1-(5.5-life[i])*4.5)**2
+      if(energy>.005)lit=true
+      for(let k=0;k<8;k++){
+        colors.setXYZW(i*8+k,.011,.015,.023,alpha)
+        hot.setXYZW(i*8+k,.05,.78,1,(k%2===+(k>=4))?energy:0)
+      }
     }
+    ribbon.visible=lit
+    if(lit)hot.needsUpdate=true
     marks.visible=visible
     if(visible) colors.needsUpdate=true
   }
@@ -102,7 +124,8 @@ function skidMarks(scene: THREE.Scene) {
     life.fill(0)
     colors.array.fill(0)
     colors.needsUpdate=true
-    marks.visible=active=false
+    ribbon.visible=marks.visible=active=false
+    hot.array.fill(0)
     slot=0
   }}
 }
@@ -148,7 +171,7 @@ function particles(scene:THREE.Scene,smoke:boolean) {
           sparkColor=tint;
           vec2 v=(modelViewMatrix*vec4(velocity,0.)).xy;
           vec2 line=normalize(v+vec2(.0001));
-          view.xy+=line*loc.x*clamp(length(v)*.014,.043,.36)+vec2(-line.y,line.x)*loc.y*shape.x;
+          view.xy+=line*loc.x*clamp(length(v)*.014,.043,.52)+vec2(-line.y,line.x)*loc.y*shape.x;
         #endif
         gl_Position=projectionMatrix*view;
       }`,
@@ -160,8 +183,10 @@ function particles(scene:THREE.Scene,smoke:boolean) {
       #endif
       void main() {
         #if SMOKE
-          float radial=1.-smoothstep(.03,1.,length(loc));
-          gl_FragColor=vec4(.94,.975,1.,radial*life*.41);
+          vec2 p=loc+vec2(.0,.09*sin(10.*loc.x+5.*life));
+          float curl=sin(11.*p.y+life*6.)*sin(9.*p.x-life*5.);
+          float radial=1.-smoothstep(.04,1.,length(p)+.064*curl);
+          gl_FragColor=vec4(mix(vec3(.44,.6,.88),vec3(1.),life),radial*life*(.44+.08*curl));
         #else
           float core=max(0.,1.-abs(loc.y));
           float a=core*sqrt(max(0.,1.-abs(loc.x)))*min(1.,life*3.);
@@ -215,25 +240,35 @@ function particles(scene:THREE.Scene,smoke:boolean) {
   }}
 }
 
-export function createEffects(scene:THREE.Scene,car:THREE.Group) {
+export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0) {
   const marks=skidMarks(scene), smoke=particles(scene,true), sparks=particles(scene,false)
-  const pulse=exhaustPulse(car)
+  const pulse=exhaustPulse(car,flame)
+  let lastHeight=0,lastFlight=0
   let haze=0, flashes=0, lastHit=0, lastBurst=0, lastCut=0
   function update(dt:number,d:Pick<ReturnType<typeof createDrive>,
-    'speed'|'drift'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'>) {
+    'speed'|'drift'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'|'airHeight'|'airFlash'|'landFlash'|'slipAngle'>) {
     if(dt<=0) return
     const {speed,drift,glow,burstKind,burstFlash,cutFlash}=d
     const hit=Math.max(d.hit,d.contact)
-    pulse(burstKind,burstFlash)
+    const flight=Math.max(d.airFlash,d.landFlash)
+    if(flight)pulse(d.landFlash?'double':'combo',flight)
+    else pulse(burstKind,burstFlash)
     const c=Math.cos(car.rotation.y), s=Math.sin(car.rotation.y)
-    const strength=Math.min(1,Math.abs(drift)*1.3)*Math.min(1,Math.abs(speed)/13)
+    const slip=Math.min(1,Math.abs(d.slipAngle)*1.6)
+    const strength=d.airHeight?0:Math.min(1,Math.abs(drift)*1.3+slip*.5)*Math.min(1,Math.abs(speed)/13)
+    const heat=strength*slip*Math.min(1,Math.max(0,(speed-28)/29))
     const x=car.position.x+s*1.36, z=car.position.z+c*1.36
     const y=car.position.y+1.36*car.matrix.elements[9]
     const bank=car.matrix.elements[1]
-    marks.update(dt,x,z,s,c,strength,y,bank)
+    marks.update(dt,x,z,s,c,strength,y,bank,heat)
     const step=Math.min(dt,.1)
     haze+=step*strength*(24+Math.min(25,Math.abs(speed)*.5))
-    flashes+=step*(44*strength+glow*164)
+    if(!d.airHeight){
+      haze+=step*heat*22
+      flashes+=step*(27*strength+heat*94+glow*164)
+      if(lastHeight>0){haze+=4;flashes+=15}
+    }
+    lastHeight=d.airHeight
     const impact=hit>lastHit+.04
     lastHit=hit
     for(let i=Math.floor(haze);i>0;i--){
@@ -242,8 +277,8 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
     }
     haze%=1
     for(let i=Math.floor(flashes);i>0;i--){
-      const side=Math.random()>.5?1:-1
-      sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false,y+bank*side*.95)
+      const side=Math.random()>.5+heat*.28*Math.sign(d.slipAngle)?1:-1
+      sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false,y+bank*side*.95,i%3?0xff9714:0xffe875)
     }
     flashes%=1
     if(impact) for(let i=0;i<Math.ceil(32*hit);i++){
@@ -251,17 +286,23 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
       const d=1.2+Math.random()*1.8
       sparks.emit(x+side*c*1.02-s*d,z-side*s*1.02-c*d,s,c,side,true,y)
     }
-    if(burstKind&&burstFlash>lastBurst){
+    if(flight>lastFlight){
+      for(let i=0;i<26;i++){
+        const side=i%2?1:-1
+        sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:d.landFlash?0xffb846:0x2edfff)
+      }
+    }else if(burstKind&&burstFlash>lastBurst){
       const count=burstKind==='combo'?22:burstKind==='double'?16:10
       for(let i=0;i<count;i++){
         const side=i%2?1:-1
-        sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,burstColors[burstKind])
+        sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:burstColors[burstKind])
       }
     }
     if(cutFlash>lastCut) for(let i=0;i<16;i++){
       const side=i%2?1:-1
       sparks.emit(x+side*c*.86,z-side*s*.86,s,c,side,false,y,0x49ffee)
     }
+    lastFlight=flight
     lastBurst=burstFlash
     lastCut=cutFlash
     smoke.update(dt)
@@ -270,6 +311,6 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group) {
   return { update, reset(){
     marks.reset(); smoke.reset(); sparks.reset()
     pulse('',0)
-    haze=flashes=lastHit=lastBurst=lastCut=0
+    lastHeight=lastFlight=haze=flashes=lastHit=lastBurst=lastCut=0
   }}
 }

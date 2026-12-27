@@ -6,7 +6,7 @@ export type TrainingFrame = Readonly<Pick<Drive,
   's' | 'offset' | 'speed' | 'heading' | 'travelYaw' | 'slipAngle' | 'steer' | 'drift' |
   'boost' | 'nitro' | 'mini' | 'gas' | 'hit' | 'miniCount' | 'shotIndex' | 'doubleActive' |
   'linkJet' | 'sliding' | 'driftReady' | 'doubleReady' | 'burstKind' | 'burstFlash' |
-  'cutFlash' | 'contact' | 'glow' | 'free'
+  'airHeight' | 'airPitch' | 'airFlash' | 'landFlash' | 'cutFlash' | 'contact' | 'glow' | 'free'
 > & {
   time: number
   distance: number
@@ -28,6 +28,7 @@ function wrap(s:number, length:number) {
 function between(a:TrainingFrame, b:TrainingFrame, t:number, length:number):TrainingFrame {
   if(t<=0)return a
   if(t>=1)return b
+  if(a.airHeight && a.distance-b.distance>2.5)return a
   const mix=(x:number,y:number)=>x+(y-x)*t
   const angle=(x:number,y:number)=>x+Math.atan2(Math.sin(y-x),Math.cos(y-x))*t
   const distance=mix(a.distance,b.distance)
@@ -36,6 +37,7 @@ function between(a:TrainingFrame, b:TrainingFrame, t:number, length:number):Trai
     offset:mix(a.offset,b.offset), speed:mix(a.speed,b.speed),
     heading:angle(a.heading,b.heading), travelYaw:angle(a.travelYaw,b.travelYaw),
     slipAngle:angle(a.slipAngle,b.slipAngle), steer:mix(a.steer,b.steer),
+    airHeight:mix(a.airHeight,b.airHeight),airPitch:mix(a.airPitch,b.airPitch),
     drift:mix(a.drift,b.drift), boost:mix(a.boost,b.boost)
   }
 }
@@ -78,6 +80,7 @@ export class TrainingReplay {
       miniCount:d.miniCount, shotIndex:d.shotIndex, doubleActive:d.doubleActive,
       linkJet:d.linkJet, sliding:d.sliding, driftReady:d.driftReady, doubleReady:d.doubleReady,
       burstKind:d.burstKind, burstFlash:d.burstFlash, cutFlash:d.cutFlash, contact:d.contact,
+      airHeight:d.airHeight,airPitch:d.airPitch,airFlash:d.airFlash,landFlash:d.landFlash,
       glow:d.glow, free:d.free, input:{...input}, keys:[...keys]
     })
     this.running=false

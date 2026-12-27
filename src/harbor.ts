@@ -213,23 +213,35 @@ function ocean(scene:THREE.Scene) {
 }
 
 const white=0xf5faff, blue=0x1568ed, navy=0x0a2354, gold=0xffae16
-export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut}, theme:CourseId='harbor') {
+export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,launch?:{start:number,end:number}}, theme:CourseId='harbor') {
   const title={harbor:'WHITE SAIL',cape:'WIND CAPE',port:'SUNSET PORT',bridge:'STAR TIDE',sakura:'SAKURA PASS',
-    citrus:'CITRUS BAY',bazaar:'GOLDEN SOUK',frost:'FROST RIDGE',neon:'NEON LOOP'}[theme]
-  const night=theme==='bridge'||theme==='neon', sunset=theme==='port'||theme==='bazaar', spring=theme==='sakura'
-  const kerb=spring?0xf1417f:theme==='citrus'?0xff8424:theme==='bazaar'?0x208cad:blue
-  const rail=spring?0xe94070:kerb, cap=spring?0xff759f:theme==='citrus'?0xffaf40:0x498afe
+    citrus:'CITRUS BAY',bazaar:'GOLDEN SOUK',frost:'FROST RIDGE',neon:'NEON LOOP',
+    hanami:'HANAMI LAKE',aurora:'POLAR CITY',skyway:'CLOUD ASCENT',caldera:'SUN FORGE',spine:'DRAGON SPINE'}[theme]
+  const night=theme==='bridge'||theme==='neon'||theme==='aurora'
+  const sunset=theme==='port'||theme==='bazaar'||theme==='hanami'||theme==='caldera'
+  const spring=theme==='sakura'||theme==='hanami'
+  const kerb=theme==='spine'?0xea392c:theme==='caldera'?0xff9608:spring?0xf1417f:
+    theme==='citrus'?0xff8424:theme==='bazaar'?0x208cad:blue
+  const rail=theme==='hanami'?0x834338:spring?0xe94070:kerb
+  const cap=theme==='skyway'?0xffbc10:spring?0xff759f:theme==='citrus'?0xffaf40:0x498afe
   const ground=new Batch(), b=new Batch(), panels=new Batch()
   const {length,sample}=course
   const n=Math.ceil(length/3.3/2)*2
   const repeats=Math.round(length/20)
-  const fork=course.shortcut
+  const fork=course.shortcut, gap=course.launch
   const steps=Array.from({length:n+1},(_,i)=>length*i/n)
   if(fork)steps.push(fork.start,fork.end)
+  if(gap)steps.push(gap.start,gap.end)
   steps.sort((a,b)=>a-b)
   let prev=sample(0)
   for(let i=0;i<steps.length-1;i++) {
     const s=steps[i],next=steps[i+1],curr=sample(next)
+    if(gap && s>=gap.start && next<=gap.end){
+      // Keep only a flight reference in this span. All road geometry,
+      // including the shoulders and both guard rails, stops at the lip.
+      prev=curr
+      continue
+    }
     const island=fork && s>=fork.start && next<=fork.end?fork:undefined
     const road=night?0x96adf0:sunset?0xffdbd5:white
     const left=island?.side===-1?island.right:-W,right=island?.side===1?island.left:W
@@ -275,16 +287,25 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut},
         ribbon(Math.abs(fork.center)-.21,.023,Math.abs(fork.center)+.21,.023,0x3beefb)
       ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:kerb)
       ribbon(9.89,.075,10.4,.075,0x52667e)
-      ribbon(10.4,.075,10.4,-5.5,0x7f97b3)
-      ribbon(10,0,10,.68,night?0x283472:i%2?0xe2eeff:rail)
+      ribbon(10.4,.075,10.4,theme==='skyway'?-1.65:-5.5,theme==='skyway'?0xe4f6ff:0x7f97b3)
+      const wall=theme==='spine'?0x893d1f:theme==='caldera'?0x635160:theme==='hanami'?rail:
+        night?0x283472:i%2?0xe2eeff:rail
+      ribbon(10,0,10,.68,wall)
       if(theme==='neon'){
         ribbon(9.98,.27,9.98,.48,0xd720a9)
         ribbon(9.97,.36,9.97,.44,0xffb5f1)
+      }else if(theme==='aurora'){
+        ribbon(9.98,.24,9.98,.49,0x00a5ff)
+        ribbon(9.97,.32,9.97,.42,0x64ffef)
+      }else if(theme==='caldera'){
+        ribbon(9.98,.06,9.98,.21,0xfc5123)
+        if(i%3===0)ribbon(8.48,.02,8.78,.02,0xffc520)
       }
-      ribbon(10,.68,10.4,.68,night?0x5484eb:i%2?white:cap)
+      ribbon(10,.68,10.4,.68,theme==='spine'?0xf7b846:night?0x5484eb:i%2?white:cap)
       ribbon(10.4,.68,10.4,.075,0x617794)
-      ribbon(10.13,.965,10.13,1.085,night?0x53dbff:0x526585)
-      ribbon(10.13,1.085,10.28,1.085,night?0xc6fbff:0xc7e3ff)
+      const goldRail=theme==='spine'||theme==='skyway'
+      ribbon(10.13,.965,10.13,1.085,goldRail?0xe69831:night?0x53dbff:0x526585)
+      ribbon(10.13,1.085,10.28,1.085,goldRail?0xffda75:night?0xc6fbff:0xc7e3ff)
       b.box(prev,10.2*side,.67,0,.12,.35,.108,0x536680)
       if(i%5===1) b.box(prev,9.982*side,.41,0,.052,.145,.54,0xffd98f)
       const split=theme==='port' && s>108 && s<280 || !!island
@@ -371,7 +392,16 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut},
         float reach=1.-smoothstep(.03,.2,edge);
         diffuseColor.rgb+=grain*reach*(vec3(.018,.033,.115)+vec3(.21,.10,.031)*lamp*lamp);
         diffuseColor.rgb+=grain*vec3(.045,.015,.055)*(1.-smoothstep(.03,.33,edge));
-        ${theme==='neon'?`
+        ${theme==='aurora'?`
+          float glitter=sin(roadPoint.z*36.+roadPoint.x*24.)*.008;
+          float u=fract(vMapUv.x+ray.x*.056+glitter);
+          vec3 polar=vec3(.0,.34,.5)*pow(max(0.,1.-abs(u-.13)*4.),3.);
+          polar+=vec3(.0,.27,.54)*pow(max(0.,1.-abs(u-.87)*4.),3.);
+          float pearl=pow(max(0.,sin(roadPoint.x*.15+roadPoint.z*.19)),5.);
+          float flare=pow(max(0.,1.-abs(min(u,1.-u)-.13)*7.),3.);
+          polar+=vec3(.87,.05,.56)*flare*pearl;
+          diffuseColor.rgb+=grain*polar*(.39+.75*pearl+.14*lamp);
+        `:theme==='neon'?`
           float ripple = .02*sin(roadPoint.x*22.+roadPoint.z*41.);
           float strip=fract(vMapUv.x+ripple+ray.x*.028);
           float pink=pow(max(0.,1.-abs(strip-.155)*4.),3.);

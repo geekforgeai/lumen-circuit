@@ -48,7 +48,7 @@ function rosterSlot(){
   const model=item('.room-driver small span'),swatch=item('.room-driver i')
   const status=item('.room-state b'),signal=item('.room-state small')
   const number=item('.room-number')
-  let car:number|undefined
+  let car=''
   function update(p:Member|undefined,self:number,i:number){
     const mine=p?.id===self
     slot.classList.toggle('empty',!p)
@@ -56,10 +56,13 @@ function rosterSlot(){
     number.textContent='0'+(i+1)
     if(!p)return
     const v=vehicles.find(v=>v.id===p.car)??vehicles[0]
-    if(car!==v.id){
-      car=v.id
+    const key=JSON.stringify([v.id,p.paint,p.kit])
+    if(car!==key){
+      // While the garage owns the renderer only a stock tile is available.
+      // Keep the slot dirty for the first lobby refresh after the dialog closes.
+      car=document.getElementById('showroom')?'':key
       model.textContent=v.name+' '+String(v.id).padStart(2,'0')
-      try{thumb.replaceChildren(carThumbnail(v.id))}
+      try{thumb.replaceChildren(carThumbnail(v.id,p.paint,p.kit))}
       catch{thumb.textContent=v.name}
     }
     swatch.style.background='#'+(p.paint??v.color).toString(16).padStart(6,'0')
@@ -326,8 +329,8 @@ export function createRoomView(actions:RoomActions){
     if(get('.room-route h3').textContent!==current.name){
       get('.room-route h3').textContent=current.name
       const stars=get('.course-stars')
-      stars.setAttribute('aria-label','赛道难度 '+current.stars+' / 5')
-      stars.innerHTML=Array.from({length:5},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
+      stars.setAttribute('aria-label','赛道难度 '+current.stars+' / 6')
+      stars.innerHTML=Array.from({length:6},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
     }
     button('Start').hidden=!host
     button('Start').disabled=!canLaunch(s)

@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { createRaceCar } from './car'
+import type {Kit} from './custom'
+import {fitKit,placeShadow} from './fit-kit'
 import { gridCar } from './catalog'
 import type { Track } from './drive'
 
@@ -12,8 +14,8 @@ const paint=[
   [0xff74bc,0xffecfa,0x912078]
 ] as const
 export const teamColors=paint.map(c=>'#'+c[0].toString(16).padStart(6,'0'))
-export type Pose={s:number,offset:number,heading:number,speed:number,steer:number,drift:number,boost:number}
-export type Traffic={id:number,name:string,state:Pose,place?:number,car?:number,paint?:number}
+export type Pose={s:number,offset:number,heading:number,speed:number,steer:number,drift:number,boost:number,airHeight?:number,airPitch?:number}
+export type Traffic={id:number,name:string,state:Pose,place?:number,car?:number,paint?:number,kit?:Kit}
 
 // id 0 is used for the translucent non-contact rival in time trial mode only.
 export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:number,paintColor?:number) {
@@ -34,7 +36,7 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
     for(const model of fleet.values())model.root.visible=false
     for(const label of labels)label.hidden=true
     boxes.length=0
-    for(const {id,name,state:q,place,car:remote,paint:colour} of others) {
+    for(const {id,name,state:q,place,car:remote,paint:colour,kit} of others) {
       const dist=T.MathUtils.euclideanModulo(q.s-player.s+track.length/2,track.length)-track.length/2
       if(dist < -6 || dist > 250) continue
       // Hide overlapping cars in non-contact events, including friend races.
@@ -43,14 +45,16 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
          ((!id||remote!==undefined)&&reach<1.8))continue
       if(!fleet.has(id)){
         const vehicle=createRaceCar(remote??gridCar(model,id).id,remote?colour:id?undefined:paintColor,true,!id)
+        if(id && kit)fitKit(vehicle.root,kit,true)
         fleet.set(id,vehicle);scene.add(vehicle.root)
       }
       const car=fleet.get(id)!
       const p=track.sample(q.s,q.offset)
       const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
       car.root.visible=true
-      const y=p.y??0
-      const pitch=Math.atan(p.grade??0)
+      const y=(p.y??0)+(q.airHeight??0)
+      const pitch=Math.atan(p.grade??0)+(q.airPitch??0)
+      placeShadow(car.root,q.airHeight??0)
       car.root.position.set(x,y,z)
       car.root.rotation.set(pitch,Math.atan2(-p.tx,-p.tz),0,'YXZ')
       car.root.rotateY(-q.heading)

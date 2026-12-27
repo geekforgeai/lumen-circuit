@@ -7,6 +7,8 @@ export type Track = {
   halfWidth: number
   divider?:{start:number,end:number,left:number,right:number}
   shortcut?:Shortcut
+  /** Metres along a straight, with a powered takeoff lip and a landing deck. */
+  launch?:{start:number,end:number,height:number}
   height?(s:number):number
   sample(s: number,offset?:number): { x: number, z: number, tx: number, tz: number, y?:number,grade?:number }
   glowSide?(s: number): number
@@ -39,6 +41,10 @@ const PULL = 3 // 50 ms of deliberate countersteer with Shift still down
 const RETURN = 4 // up to 3 neutral ticks between steering presses
 const SIDE_TAP = 6 // allow 100 ms to return after an early high-speed feint
 const BUFFER = 8
+const LAND_TICKS = 27 // 450 ms to reapply throttle after touching down
+export const RAMP_RESET = 18
+export const LAND_CLEARANCE = 2.3 // keep the rear axle over the deck even in reverse
+const AIR_GRAVITY = 52 // exaggerated vertical arc at racing speed, m/s²
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step)
 const neutralDrift = {bite:.5,radiusTrim:0,inertia:1,efficiency:1}
@@ -112,6 +118,20 @@ class Drive {
   private rewardClaimed = false
   private distance = 0 // signed, never wraps when reversing over the line
   private furthest = 0
+  private airY = 0
+  private verticalSpeed = 0
+  private landTicks = 0
+  private airBuffer = 0
+  private autoJet = false
+  airHeight = 0
+  airPitch = 0
+  airReady = false
+  airBoost = 0
+  airFlash = 0
+  landFlash = 0
+  get airborne() { return this.airHeight>0 }
+  get landReady() { return this.landTicks>0 }
+  get landWindow() { return this.landTicks/LAND_TICKS }
 
   s = 0
   offset = 0
@@ -227,6 +247,17 @@ class Drive {
 
   /** Place the car on the centre line at the same distance. No free progress or gas. */
   respawn() {
+    const ramp=this.track.launch
+    if(ramp && this.s>=ramp.start && this.s<ramp.end+LAND_CLEARANCE){
+      // A reset over the gap must put all four tires back on the ramp,
+      // never advance a timing checkpoint or award the landing jet.
+      const safe=Math.max(0,ramp.start-RAMP_RESET)
+      this.distance-=this.s-safe
+      this.s=safe
+    }
+    this.airHeight=this.airY=this.verticalSpeed=this.airPitch=0
+    this.airReady=this.autoJet=false
+    this.landTicks=this.airBuffer=this.airBoost=this.airFlash=this.landFlash=0
     const c=this.track.shortcut,short=onShortcut(c,this.s,this.offset)
     this.offset = this.speed = this.travelAngle = this.heading = this.steer = 0
     const fork=this.track.divider
@@ -254,6 +285,9 @@ class Drive {
   }
 
   private cancelJets() {
+    this.airBoost=this.airBuffer=this.airFlash=this.landFlash=0
+    this.landTicks=0
+    this.airReady=false
     this.linkFirst=this.linkJet=false
     this.pullSide=this.reverseHold=this.exitSide=this.switchFlash=0
     // Braking cancels jets immediately. Leave tire recovery to updateSlip.
@@ -382,6 +416,90 @@ class Drive {
     this.burstFlash=1
   }
 
+  private airJet(landing:boolean) {
+    this.airBuffer=0
+    if(landing){
+      this.landTicks=0
+      this.landFlash=1
+    }else{
+      this.airReady=false
+      this.airFlash=1
+    }
+    this.airBoost=landing ? .72 : .85
+    this.miniCount++
+  }
+
+  // Reuse actual spray edges. One tap cannot spend both a drift jet and
+  // a launch jet. Holding a key through touchdown is not a second press.
+  private flightControls(input:DriveInput,press:boolean,auto:boolean) {
+    const lip=this.track.launch!.start
+    this.autoJet=auto && !input.brake
+    this.airBoost=Math.max(0,this.airBoost-DT)
+    this.airFlash=Math.max(0,this.airFlash-DT/.42)
+    this.landFlash=Math.max(0,this.landFlash-DT/.42)
+    if(this.airBuffer)this.airBuffer--
+    if(input.brake){
+      this.airBuffer=this.airBoost=this.landTicks=0
+      return false
+    }
+    if(this.airReady && (press || this.autoJet)){
+      this.airJet(false)
+      return false
+    }
+    if(this.landTicks){
+      if(press || this.autoJet){
+        this.airJet(true)
+        return false
+      }
+      this.landTicks--
+    }
+    const beforeLip=this.s<lip && this.speed>0 && lip-this.s<=this.speed*DT*BUFFER
+    const beforeDeck=this.airborne && this.verticalSpeed<0 && this.airHeight<4
+    if(press && (beforeDeck || beforeLip && !this.shots && !this.carryTicks && !this.slideSide)){
+      this.airBuffer=BUFFER
+      return false
+    }
+    return press
+  }
+
+  private fly(ds:number) {
+    const ramp=this.track.launch!
+    let dt=DT
+    if(!this.airborne){
+      if(this.s>=ramp.start || this.s+ds<ramp.start || ds<=0)return
+      // The launch pad supplies a minimum impulse for a standing restart.
+      // The faster the approach, the higher and further the car flies.
+      this.speed=Math.max(52,this.speed)
+      const height=ramp.height*(1+.25*clamp((this.speed-52)/40,0,1))
+      this.verticalSpeed=Math.sqrt(2*AIR_GRAVITY*height)
+      this.airY=this.track.height?.(ramp.start)??0
+      dt*=clamp((this.s+ds-ramp.start)/ds,.001,1)
+      this.airReady=true
+      if(this.slideSide)this.bankSlide()
+      this.dropSlide()
+      this.angleLoad=0
+      if(this.autoJet || this.airBuffer)this.airJet(false)
+    }
+    this.airY+=(this.verticalSpeed-.5*AIR_GRAVITY*dt)*dt
+    this.verticalSpeed-=AIR_GRAVITY*dt
+    const end=this.s+ds
+    this.airHeight=this.airY-(this.track.height?.(end)??0)
+    const pitch=clamp(this.verticalSpeed/Math.max(this.speed,20)*.36,-.16,.16)
+    this.airPitch=approach(this.airPitch,pitch,.023)
+    if(this.airHeight>0)return
+    if(end<ramp.end+LAND_CLEARANCE){
+      // A sudden pack contact or grazing the far side must not put the
+      // chassis below the landing ledge. Keep the remainder of the gap safe.
+      this.airHeight=.05
+      return
+    }
+    this.airReady=false
+    this.airHeight=this.verticalSpeed=this.airY=0
+    if(this.hit)return
+    this.landTicks=LAND_TICKS
+    if(this.autoJet || this.airBuffer)this.airJet(true)
+  }
+
   private controls(input: DriveInput) {
     this.hit = Math.max(0, this.hit - DT * 2.1)
     this.glow = Math.max(0, this.glow - DT * 1.25)
@@ -438,6 +556,11 @@ class Drive {
       }
     }
     this.wasNitro = input.nitro
+    if(this.track.launch){
+      press=this.flightControls(input,!!press,!!auto)
+      if(this.airborne)return
+      this.airPitch=approach(this.airPitch,0,.016)
+    }
 
     // In the last ~160 ms of a collision, allow an escape drift away from
     // the wall. The original slowdown and charge lockout still apply.
@@ -583,7 +706,9 @@ class Drive {
     // At cruising speed let the tail pass through centre progressively,
     // even when the driver lifts the throttle just before the reversal.
     const load=this.profile==='deep' ? .20+.12*fast : .32*fast
-    return -(this.slideSide||this.exitSide)*load*clamp((this.reverseHold-7)/4,0,1)
+    const u=clamp((this.reverseHold-7)/4,0,1)
+    const transfer=this.profile==='deep' ? u*u*(3-2*u) : u
+    return -(this.slideSide||this.exitSide)*load*transfer
   }
 
   // Chassis rotation is independent of the velocity vector. Limit angular
@@ -679,16 +804,23 @@ class Drive {
     // over a longer interval, independently of the velocity direction.
     const load=slide && !swapping ? (resuming?Math.max(this.angleLoad,lock):lock) : 0
     this.angleLoad=approach(this.angleLoad,load,DT*(load>this.angleLoad?2:slide?2.9:4.2))
-    // Give a loaded rear axle about 100 ms to catch a steering correction.
+    // Keep a loaded rear axle recoverable through a short steering trim.
     // Starting a fresh deep slide still requires sustained full lock.
-    const loaded=this.angleLoad>=.98 || (this.deepLock>.32 && this.angleLoad>.68)
+    const loaded=this.angleLoad>=.98 || (this.deepLock>.32 && this.angleLoad>.46)
     const deep=this.profile==='deep' && lock>.95 && inward>0 && !pulling && !swapping && loaded
     this.deepLock=approach(this.deepLock,deep?1:0,DT*(deep?2:pulling?9:turn?4:3))
     if(!this.drift)this.angleLoad=0
   }
 
   private accelerate(input: DriveInput, curve: number) {
-    if (input.brake) {
+    if(this.airborne || this.airBoost>0){
+      // No tire thrust, braking or drift drag while airborne. A deliberately
+      // timed air spray stacks with nitro without extending its duration.
+      const target=this.airBoost>0 ? (this.nitro>0?92:78) : this.nitro>0?83:0
+      const gain=target>this.speed ? (this.airBoost>0?39:30) : input.brake?5:1.5
+      this.speed=approach(this.speed,target,gain*DT)
+      if(this.airborne && this.s<this.track.launch!.end+LAND_CLEARANCE)this.speed=Math.max(50,this.speed)
+    }else if (input.brake) {
       if (this.speed > 0) {
         this.speed = Math.max(0, this.speed - 31 * DT)
         this.reverseDelay = .24
@@ -703,7 +835,12 @@ class Drive {
       const target=this.technical && linked ? (second?92:88) : this.nitro>0 ? 83 : second ? 76 : 69
       // A timed Link blends the second pulse into the first with a longer
       // push. The maximum speed and cost are the same as an ordinary double.
-      const pulse=this.mini>0 ? Math.max(0,1-this.sinceShot/(this.linkJet?13:9))*(this.linkJet?46:34) : 0
+      // Avoid a sudden second kick while unwinding the wheel on a Link.
+      // Crossfade over three ticks, retaining the 13-tick thrust envelope.
+      const age=this.sinceShot
+      const envelope=this.linkJet && this.profile==='deep'
+        ? Math.min((age+1)/3,(13-age)/11) : 1-age/(this.linkJet?13:9)
+      const pulse=this.mini>0 ? Math.max(0,envelope)*(this.linkJet?46:34) : 0
       let thrust=30
       // Carry the tail of a nitro boost through a fresh jet instead of
       // slowing towards the lower, unlinked spray target on the press.
@@ -722,6 +859,10 @@ class Drive {
     } else {
       const coast=this.free?5+10*this.pace**2:(this.speed>56?15:6)
       this.speed = approach(this.speed, 0, coast * DT)
+    }
+    const ramp=this.track.launch
+    if(ramp && !input.brake && !this.airborne && this.s>=ramp.start-21 && this.s<ramp.start && this.speed>0){
+      if(this.speed<60)this.speed=approach(this.speed,60,45*DT)
     }
     this.wrongWay = this.speed < -1
     this.topSpeed = Math.max(this.topSpeed, this.speed)
@@ -787,7 +928,10 @@ class Drive {
     const loadLoss=this.slideSide && !pulling ? .03*slip*(1-this.angleLoad) : 0
     // With a jet still pushing, the front tires can bite sooner on the next
     // bend. Blend out as the rear loads so full-lock radius stays unchanged.
-    const entryGrip=1+.25*this.jetControl*(1-grip)*fast
+    // A deliberate feint catches the entry earlier as the wheel comes
+    // back through centre. No added steering on an ordinary point drift.
+    const feint=this.profile==='deep' && this.slideSide*turn>0 ? this.sideFlash : 0
+    const entryGrip=1+(.25*this.jetControl+.36*feint)*(1-grip)*fast
     let targetRate=lock*entryGrip*(1-loadLoss)*this.speed/turnRadius
     // Tire force takes time to unwind. A larger sideslip prolongs the
     // existing turn, but cannot start a turn on its own. Keep the extra
@@ -813,6 +957,23 @@ class Drive {
       this.steer*.03*Math.min(1,v/15)
     const trim=(this.coastingDrift || this.sliding && !turn) && !pulling && previousSlip*this.drift>0
     this.heading=this.travelAngle+this.rotateBody(previousSlip,targetSlip,pulling,trim)
+    return this.displace(a)
+  }
+
+  private glide() {
+    // Aerodynamic corrections are much gentler than steering on asphalt.
+    // Preserve takeoff momentum, damp spin and let the driver trim the nose.
+    this.yawRate=approach(this.yawRate,.15*this.steer,.11)
+    const yaw=this.yawRate*DT
+    const a=this.travelAngle+.5*yaw
+    const slip=this.slipAngle
+    this.travelAngle+=yaw
+    this.drift=approach(this.drift,0,DT*3)
+    this.heading=this.travelAngle+this.rotateBody(slip,.095*this.steer,false,true)
+    return this.displace(a)
+  }
+
+  private displace(a:number) {
     const along=this.speed*DT*Math.cos(a)
     const across=this.offset+this.speed*DT*Math.sin(a)
     // The short road is the straight chord between two parallel tangents.
@@ -854,6 +1015,17 @@ class Drive {
     if(!this.wallNormal)return
     const sign=this.wallNormal*Math.sign(this.speed||1)
     const impact=sign*Math.sin(this.travelAngle)
+    // There is no railing across the open gap. Keep the landing reachable
+    // without registering a collision or clearing the driver's air spray.
+    if(this.airborne && (this.airHeight>1 || this.s<this.track.launch!.end)){
+      if(impact>0){
+        this.heading-=this.travelAngle
+        this.travelAngle=0
+        if(this.yawRate*sign>0)this.yawRate=0
+      }
+      this.wallNormal=0
+      return
+    }
     if(impact>0 && impact<.04 && !this.grazeTicks && !this.hit && this.speed>0){
       // An isolated brush along the barrier should not consume a stored spray.
       // Repeated contact is a collision, so leaning on a rail is still costly.
@@ -928,6 +1100,7 @@ class Drive {
   }
 
   private collect() {
+    if(this.airborne)return
     const c=this.track.shortcut
     const stripe = onShortcut(c,this.s,this.offset)?0:this.track.glowSide?.(this.s) ?? 0
     if (!stripe) this.rewardClaimed = false
@@ -982,7 +1155,13 @@ class Drive {
     this.contact = Math.max(0, this.contact - 4*DT)
     this.controls(input)
     this.accelerate(input, curve)
-    const ds=free?this.freeTurn(input.steer):this.turn(curve)
+    const ds=this.airborne?this.glide():free?this.freeTurn(input.steer):this.turn(curve)
+    const ramp=this.track.launch
+    if(ramp && !this.airborne && ds<0 && this.s>=ramp.end && this.s+ds<ramp.end+LAND_CLEARANCE){
+      // Do not reverse off the lip into the void.
+      this.speed=0
+      return 0
+    }
     if(!c)return ds
     if(!inside){
       if(!onShortcut(c,this.s+ds,this.offset))return ds
@@ -1026,9 +1205,10 @@ class Drive {
 
   commitStep(ds:number) {
     if(this.track.divider)this.separateLanes(ds)
-    if(this.free)this.orientAfterMove(ds)
+    if(this.free || this.airborne)this.orientAfterMove(ds)
+    if(this.track.launch)this.fly(ds)
     this.advanceCourse(ds)
-    this.boost = approach(this.boost, this.nitro > 0 ? 1 : this.mini > 0 ? .72 : 0, DT * 9)
+    this.boost = approach(this.boost, this.nitro > 0 || this.airBoost>0 ? 1 : this.mini > 0 ? .72 : 0, DT * 9)
   }
 
   step(input: DriveInput) {

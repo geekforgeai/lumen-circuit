@@ -2,6 +2,7 @@ import type {Parts} from './car'
 import {vehicles} from './catalog.ts'
 import {sakuraCabin,sakuraLights,sakuraLivery,sakuraWing} from './car-sakura.ts'
 import {citrus,fennec,owl,dragon,openDeck,type TouringSkin} from './car-tour.ts'
+import {kingfisher,moon,ray,bear} from './car-frontier.ts'
 
 type XYZ=[number,number,number]
 type Profile=[number,number,number,number,number]
@@ -61,7 +62,19 @@ const designs:Form[]=[
     shoulder:[.846,1.01,1.001,1.063,1.054],canopy:[-1.256,-.291,1.564,2.088],roof:1.536,radius:.855},
   {id:99,nose:-2.366,frontAxle:-1.506,tailHeight:.696,coachwork:dragon,
     width:[.956,1.039,.882,1.055,.971],crown:[.405,.542,.656,.818,.826],
-    shoulder:[.701,.933,.798,.982,.879],canopy:[-1.192,-.249,.43,1.562],roof:1.393,radius:.673}
+    shoulder:[.701,.933,.798,.982,.879],canopy:[-1.192,-.249,.43,1.562],roof:1.393,radius:.673},
+  {id:28,nose:-1.685,frontAxle:-.981,tailHeight:.84,taillightX:.758,coachwork:kingfisher,
+    width:[.866,.971,.889,.998,.838],crown:[.822,1.021,1.046,1.052,.994],
+    shoulder:[.921,1.017,1.009,1.063,.971],canopy:[-.908,-.275,1.39,2.066],roof:1.691,radius:.817},
+  {id:53,nose:-2.294,frontAxle:-1.446,tailHeight:.711,taillightX:.569,coachwork:moon,
+    width:[.919,.995,.936,.99,.933],crown:[.686,.879,.949,.937,.91],
+    shoulder:[.762,.946,.936,1.003,.911],canopy:[-.785,.092,.708,1.72],roof:1.412,radius:.819},
+  {id:81,nose:-2.418,frontAxle:-1.496,tailHeight:.663,taillightX:.632,coachwork:ray,
+    width:[.977,1.065,.936,1.082,.969],crown:[.411,.574,.619,.738,.611],
+    shoulder:[.653,.993,.79,.982,.728],canopy:[-1.543,-.26,.244,1.69],roof:1.237,radius:.567},
+  {id:35,nose:-2.406,frontAxle:-1.561,tailHeight:.779,taillightX:.819,coachwork:bear,
+    width:[.967,.981,.929,.998,.948],crown:[.966,1.072,1.038,1.018,1.01],
+    shoulder:[.947,1.021,1.024,1.035,1.022],canopy:[-1.26,-.624,.284,.46],roof:1.671,radius:.858}
 ]
 
 const {abs,max,min,cos,sin,sqrt,PI}=Math
@@ -86,6 +99,7 @@ export function shapeCar(id:number):Model {
 function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number,factory:boolean,driver:boolean){
   const {nose,frontAxle,id}=d
   const proto=id===88,wedge=id===56,hatch=id===23,targa=id===31,gt=id===12,sakura=id===39
+  const flared=sakura||id===46||id===53||id===35
   const stations=[nose,frontAxle,0,axle,rear]
   const section=(z:number,v:Profile)=>{
     const i=z<frontAxle?0:z<0?1:z<axle?2:3
@@ -110,7 +124,7 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
   }
   const sideX=(z:number,y:number)=>width(z)-.073*clamp((.722-y)/.51)**2*
     clamp(min(z-frontAxle,axle-z)/.37)
-  const n=proto?28:18
+  const n=proto||id===81?28:18
   if(id===16)openDeck(body,paint,nose,rear,band,surface)
   else body.patch(paint,n,72,(u,v)=>{
     const z=mix(nose,rear,v)
@@ -143,19 +157,21 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
     for(const center of [frontAxle,axle]){
       const edge=(u:number,v:number):XYZ=>{
         const a=mix(-.435,PI+.435,v)
-        const r=.401+u*(sakura||id===46?.124:hatch?.103:.065)
-        const y=hub+r*sin(a),z=center+r*cos(a)
-        return [s*mix(sakura||id===46?1.082:hatch?1.057:1.036,sideX(z,y)-.009,u*u),y,z]
+        const r=.401+u*(flared?.124:hatch?.103:.065)
+        // Square the pick-up's outer lip without changing the wheel clearance.
+        const component=(t:number)=>id===35?Math.sign(t)*abs(t)**(1-.387*u):t
+        const y=hub+r*component(sin(a)),z=center+r*component(cos(a))
+        return [s*mix(flared||id===81?1.082:hatch?1.057:1.036,sideX(z,y)-.009,u*u),y,z]
       }
-      body.patch(hatch?graphite:panel,4,36,edge,s>0)
-      if((sakura||id===46)&&!trim.compact){
+      body.patch(id===35?carbon:hatch?graphite:panel,4,36,edge,s>0)
+      if(flared&&!trim.compact){
         trim.patch(carbon,1,36,(u,v)=>{
           const [x,y,z]=edge(.864+.057*u,v)
           return [x+s*.004,y,z]
         },s>0)
         for(let i=0;i<7;i++){
           const [x,y,z]=edge(.74,.074+.142*i)
-          trim.cyl(graphite,[x,y,z],.013,.017,true)
+          trim.cyl(id===35||id===53?silver:graphite,[x,y,z],.013,.017,true)
         }
       }
       trim.patch(black,2,36,(u,v)=>{
@@ -226,7 +242,7 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
         const rise=clamp(1-(h-y)/roll)
         return mix(edge,width(z),sqrt(1-rise*rise))
       },
-      stamp:(ink,at)=>stamp(body,factory||id===16?ink:contrast(paint),id,at)})
+      stamp:(ink,at)=>stamp(body,factory||id===16||id===35||id===81?ink:contrast(paint),id,at)})
   }else if(sakura){
     sakuraLivery(body,trim,sideX,surface)
     sakuraCabin(body,trim,glass,paint,d.canopy,d.roof,d.radius,hood)

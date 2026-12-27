@@ -1,4 +1,4 @@
-export type CourseId='harbor'|'cape'|'port'|'bridge'|'sakura'|'citrus'|'bazaar'|'frost'|'neon'
+export type CourseId='harbor'|'cape'|'port'|'bridge'|'sakura'|'citrus'|'bazaar'|'frost'|'neon'|'hanami'|'aurora'|'skyway'|'caldera'|'spine'
 export const tracks:{id:CourseId,name:string,stars:number,tag:string}[]=[
   {id:'harbor',name:'白帆港',stars:2,tag:'海岸组合弯'},
   {id:'cape',name:'风机岬',stars:4,tag:'连续发夹弯'},
@@ -9,6 +9,11 @@ export const tracks:{id:CourseId,name:string,stars:number,tag:string}[]=[
   {id:'bazaar',name:'金沙古城',stars:3,tag:'左切石门 · 连续直角'},
   {id:'frost',name:'霜峰天路',stars:4,tag:'右入雪棚 · 桥尾急左'},
   {id:'neon',name:'雾都叠环',stars:5,tag:'左进匝道 · 反向发夹'},
+  {id:'hanami',name:'樱花山道',stars:3,tag:'湖畔电车 · 右进近道'},
+  {id:'aurora',name:'极夜都市',stars:4,tag:'极光隧道 · 左切内线'},
+  {id:'skyway',name:'云海天梯',stars:5,tag:'云端飞跃 · 右入岩洞'},
+  {id:'caldera',name:'熔岩遗迹',stars:5,tag:'日轮石门 · 左入捷径'},
+  {id:'spine',name:'九曲龙脊',stars:6,tag:'连续发夹 · 右入捷径'},
 ]
 
 // Display ratings in the order top speed, acceleration, steering and drift stability.
@@ -24,6 +29,10 @@ export const vehicles:{id:number,name:string,style:string,stats:number[],color:n
   {id:46,name:'砂狐',style:'均衡型',stats:[86,91,84,85],color:0xffe4b8},
   {id:62,name:'雪鸮',style:'漂移型',stats:[83,81,90,97],color:0xf1f4ff},
   {id:99,name:'烛龙',style:'高速型',stats:[99,80,75,79],color:0x252337},
+  {id:28,name:'翠鸟',style:'灵活型',stats:[76,91,100,85],color:0x008c96},
+  {id:53,name:'绛月',style:'漂移型',stats:[82,85,89,100],color:0xa60e38},
+  {id:81,name:'星鳐',style:'高速型',stats:[100,82,72,80],color:0x194bdf},
+  {id:35,name:'岩熊',style:'均衡型',stats:[86,90,83,88],color:0xf47123},
 ]
 
 export function selection(raw:{course?:unknown,car?:unknown,paint?:unknown}){

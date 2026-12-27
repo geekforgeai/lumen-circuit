@@ -9,7 +9,7 @@ const result = await build({
 })
 const html = await readFile('index.html','utf8')
 let inline = html
-for(const name of ['style','bindings','touch-editor','showroom','room','training']){
+for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }

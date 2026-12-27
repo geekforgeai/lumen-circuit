@@ -4,6 +4,8 @@ import { createTrainingCourse, trainingScenery } from './training-course'
 import { createTraces } from './training-traces'
 import type { TrainingFrame } from './training-replay'
 import type { CourseId } from './catalog'
+import {kitId,stock,type Kit} from './custom'
+import {fitKit,placeShadow} from './fit-kit'
 import { createRaceCar } from './car'
 import { createDrive } from './drive'
 import { createEffects } from './effects'
@@ -16,7 +18,8 @@ function angleGap(from:number,to:number) {
 }
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
-  const sunset=course==='port'||course==='bazaar',night=course==='bridge'||course==='neon'
+  const sunset=course==='port'||course==='bazaar'||course==='hanami'||course==='caldera'
+  const night=course==='bridge'||course==='neon'||course==='aurora'
   const skyGeo = new T.SphereGeometry(1050,96,48)
   const pos=skyGeo.getAttribute('position'), uv=skyGeo.getAttribute('uv')
   for(let i=0;i<pos.count;i++) {
@@ -52,7 +55,19 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
           vec3 cell=floor(ray*560.);
           float star=fract(sin(dot(cell,vec3(37.113,7.127,17.89)))*2237.3);
           color+=step(.998,star)*smoothstep(.11,.42,h)*vec3(.33,.47,.86);
+          ${course==='aurora'?`
+          color*=vec3(.12,.52,.73);
+          float wave=ray.x*6.+ray.z*3.4;
+          float band=h-.19-.07*sin(wave*1.82)-.048*cos(3.*wave+.28);
+          float linen=.78+.13*sin(wave*37.+h*9.)+.09*sin(131.*wave);
+          color+=linen*vec3(.015,1.,.53)*exp(-abs(band)*23.);
+          color+=linen*vec3(.05,.39,.68)*exp(-abs(band-.09)*9.);
+          `:''}
         `}
+        ${course==='hanami'?`
+          color=mix(color,vec3(.45,.54,1.),smoothstep(.14,.43,h)*.64);
+          color=mix(color,vec3(1.,.7,.8),cloud*.36);`:''}
+        ${course==='caldera'?'color*=vec3(1.16,.62,.51);':''}
         diffuseColor.rgb=color;
       `)
     }
@@ -82,6 +97,13 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
     rim.position.set(60,32,-60)
     scene.add(rim)
   }
+  if(course==='hanami')scene.fog=new T.Fog(0xffd4d2,160,790)
+  if(course==='caldera')scene.fog=new T.Fog(0xde7e68,220,1130)
+  if(course==='aurora')scene.fog=new T.Fog(0x235588,320,1090)
+  if(course==='spine'){
+    scene.fog=new T.Fog(0xa5cecd,305,1090)
+    sun.color.setHex(0xffd89c);sun.intensity=2.78
+  }
   scene.add(sun,fill)
   const canvas=document.createElement('canvas')
   canvas.width=512;canvas.height=256
@@ -100,7 +122,7 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number) {
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
@@ -110,8 +132,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
   const car=createRaceCar(model,paint)
+  fitKit(car.root,kit)
   scene.add(car.root)
-  const fx=createEffects(scene,car.root)
+  const fx=createEffects(scene,car.root,kit.flame)
   const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
   const traffic=(value:Traffic[])=>{others=value}
@@ -134,8 +157,10 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
     const ground=p.y??0
     const grade=Math.atan(p.grade??0)
-    car.root.position.set(x,ground,z)
-    car.root.rotation.set(grade,yaw,0,'YXZ')
+    const altitude=state.airHeight
+    car.root.position.set(x,ground+altitude,z)
+    car.root.rotation.set(grade+state.airPitch,yaw,0,'YXZ')
+    placeShadow(car.root,altitude)
     car.root.rotateY(-heading)
     car.update(dt,speed,steer,boost,drift)
     car.root.updateMatrix()
@@ -145,7 +170,8 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const surge=burstFlash*(burstKind==='combo'?2.4:burstKind==='double'?1.9:1.35)
     const slip=angleGap(state.travelYaw,heading)
     const load=state.free?Math.min(1,Math.abs(slip))*Math.min(1,Math.abs(speed)/42):0
-    const target=48+Math.min(5,Math.abs(speed)*.085)+boost*6.4+surge+load*2.8
+    const flight=Math.min(1,altitude*.3)
+    const target=48+flight*4+Math.min(5,Math.abs(speed)*.085)+boost*6.4+surge+load*2.8
     const t=dt===0?1:1-Math.exp(-dt*9)
     fov+=(target-fov)*t
     lean+=(-drift*(.012+.019*load)-lean)*t
@@ -163,11 +189,13 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     }
     camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
-    const back=6.58+Math.abs(speed)*.002+boost*.14+load*.48
+    const back=6.58+Math.abs(speed)*.002+boost*.14+load*.48+flight*1.55
     const kick=Math.sin(visualTime*110)*.042*hit
     const c=track.shortcut
-    const lift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
-    camera.position.set(x+Math.sin(a)*back,ground+2.18+lift+kick+boost*.04-grade*back+load*.28,z+Math.cos(a)*back)
+    const forkLift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
+    // Look one switchback ahead during the long mountain descent.
+    const lift=forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
+    camera.position.set(x+Math.sin(a)*back,ground+altitude+2.18+flight*.95+lift+kick+boost*.04-grade*back+load*.28,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
       const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
@@ -178,9 +206,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    camera.rotation.set(grade-.163-lift*.066+boost*.014-.023*load,a,lean+kick*.14,'YXZ')
+    camera.rotation.set(grade-.163-flight*.09-lift*.066+boost*.014-.023*load,a,lean+kick*.14,'YXZ')
     if(overhead){
-      camera.position.set(x+Math.sin(yaw)*5,ground+32,z+Math.cos(yaw)*5)
+      camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
     }
     sky.position.copy(camera.position)
@@ -223,5 +251,5 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     renderer.resetState()
     renderer.dispose()
   }
-  return {drive:d,track,render,resize,setScale,reset,resetView,traces,traffic,course,model,paint,dispose}
+  return {drive:d,track,render,resize,setScale,reset,resetView,traces,traffic,course,model,paint,kit:kitId(kit),dispose}
 }

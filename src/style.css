@@ -122,6 +122,7 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
 #pop.timed,#pop[data-kind]:not([data-kind=""]){padding:.12em .7em .17em;background:linear-gradient(90deg,transparent,#081b42e8 15%,#081b42e8 85%,transparent);line-height:1.05}
 #pop.timed:before,#pop.timed:after{content:"";position:absolute;bottom:-.12em;height:.13em;left:9%;width:82%;background:#05214cc7}
 #pop.timed:after{background:currentColor;box-shadow:0 0 .32em currentColor;transform-origin:left;transform:scaleX(var(--window,1))}
+#pop[data-kind="flight"]{color:#dcffff;text-shadow:0 0 .3em #01cfff,.06em .06em #00367a}
 #pop[data-kind="single"]{color:#68fcff}
 #pop[data-kind="double"]{color:#ffcb49}
 #pop[data-kind="combo"]{color:#fac2ff}

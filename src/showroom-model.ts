@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {createRaceCar} from './car'
+import {fitKit} from './fit-kit'
+import type {Kit} from './custom'
 import {vehicles} from './catalog'
 
 // Sky, garage floor and rectangular strip lights reflected in the car's clear coat.
@@ -84,12 +86,19 @@ function createStudio(){
     model.position.x=-.14*Math.sin(2*angle)
     renderer.render(scene,camera)
   }
-  function display(id:number,color?:number,reset=true,compact=false){
+  function display(id:number,color?:number,reset=true,compact=false,kit?:Kit,view=''){
     const old=model
-    model=createRaceCar(id,color,compact,false,'showroom').root
+    const car=createRaceCar(id,color,compact,false,'showroom')
+    model=car.root
+    if(kit)fitKit(model,kit,compact)
+    if(view==='flame'){
+      car.update(0,20,0,.44,0)
+      const jet=model.getObjectByName('jets')
+      if(jet)jet.scale.z=.85
+    }
     old?.removeFromParent()
     scene.add(model)
-    if(reset)angle=previewAngle
+    if(reset)angle=view==='flame'||view==='wing'||(!view&&id===53)?.66:view==='decal'?2.8:previewAngle
     render()
     if(old)release(old)
   }
@@ -122,7 +131,7 @@ function getStudio(){
 // The lobby needs only a still. Do not leave another active renderer or render loop there.
 let lobbyResize:ResizeObserver|undefined
 let redrawLobby:(()=>void)|undefined
-export function drawGarageCar(target:HTMLCanvasElement,id:number,paint?:number){
+export function drawGarageCar(target:HTMLCanvasElement,id:number,paint?:number,kit?:Kit){
   lobbyResize?.disconnect()
   redrawLobby=undefined
   let w=0,h=0
@@ -131,7 +140,7 @@ export function drawGarageCar(target:HTMLCanvasElement,id:number,paint?:number){
     if(!width || !height || (w===width && h===height) || shared?.canvas.isConnected)return
     const stage=getStudio()
     stage.resize(width,height)
-    stage.display(id,paint)
+    stage.display(id,paint,true,false,kit)
     stage.snapshot(target)
     stage.clear()
     w=width
@@ -165,7 +174,16 @@ function prepareThumbnails(requested=vehicles){
 }
 
 // Several friends can pick the same car. Never move a live garage tile into the roster.
-export function carThumbnail(id:number){
+export function carThumbnail(id:number,paint?:number,kit?:Kit){
+  if((paint!==undefined||kit)&&!shared?.canvas.isConnected){
+    const stage=getStudio()
+    stage.resize(236,120,true)
+    stage.display(id,paint,true,true,kit)
+    const canvas=document.createElement('canvas')
+    stage.snapshot(canvas)
+    stage.clear()
+    return canvas
+  }
   // Opening a room needs just its members, not a render of the whole grid.
   const vehicle=vehicles.find(v=>v.id===id)??vehicles[0]
   prepareThumbnails([vehicle])

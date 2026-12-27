@@ -122,6 +122,7 @@ function contacts(pack:Racer[], ds:number[], track:Course) {
     for(let i=0;i<pack.length;i++) for(let j=i+1;j<pack.length;j++) {
       if(pack[i].finish || pack[j].finish)continue
       const a=pack[i].d,b=pack[j].d
+      if(Math.abs(a.airHeight-b.airHeight)>1.25)continue
       if(short && short[i]!==short[j])continue
       const ratio=c && short?.[i]?c.ratio:1
       const dz=gap(a,b,track.length)+ds[j]-ds[i]

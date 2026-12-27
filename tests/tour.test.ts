@@ -19,7 +19,7 @@ test('the four tour routes increase the challenge and the reward for a clean sho
     length=t.length;bends=n;gain=delta;width=c.width
   }
 })
-for(const id of ids){
+for(const id of [...ids,'hanami','aurora','skyway','caldera','spine'] as const){
   const t=getCourse(id),c=t.shortcut!
   test(id+' connects the alternate deck at both ends with no jump or heading change',()=>{
     for(const [s,u] of [[c.start,0],[c.end,c.length]]){

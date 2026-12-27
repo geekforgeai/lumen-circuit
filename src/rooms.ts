@@ -7,7 +7,7 @@ import { createRoomView } from './room-view'
 
 type Hooks={
   home:()=>void
-  selected:()=>Pick<NetPlayer,'car'|'paint'|'profile'> & {course:CourseId}
+  selected:()=>Pick<NetPlayer,'car'|'paint'|'kit'|'profile'> & {course:CourseId}
   garage:(picked:()=>void)=>void
   load:(course:CourseId)=>Promise<{drive:ReturnType<typeof createDrive>,track:Track}>
   begin:()=>void
@@ -42,8 +42,8 @@ export function createRooms(hooks:Hooks){
       hooks.garage(()=>{
         if(phase!=='lobby')return
         if(host){
-          const {car,paint}=hooks.selected()
-          Object.assign(me()!,{car,paint})
+          const {car,paint,kit}=hooks.selected()
+          Object.assign(me()!,{car,paint,kit})
           publish()
         }else upstream?.send({t:'car',p:myInfo()})
       })
@@ -65,8 +65,8 @@ export function createRooms(hooks:Hooks){
     }
   })
   function myInfo():NetPlayer{
-    const {car,paint,profile}=hooks.selected()
-    return {id:self,name,car,paint,profile}
+    const {car,paint,kit,profile}=hooks.selected()
+    return {id:self,name,car,paint,kit,profile}
   }
   function show(){
     if(phase==='off'||phase==='race'||phase==='results'||phase==='loading')return
@@ -183,6 +183,7 @@ export function createRooms(hooks:Hooks){
       if(phase!=='race'&&phase!=='loading'&&!returning.ready){
         returning.car=person.car
         returning.paint=person.paint
+        returning.kit=person.kit
       }
     }
     else lobby.players.push({...person,ready:false,online:true,ping:0})
@@ -223,7 +224,7 @@ export function createRooms(hooks:Hooks){
         m.ready=p.ready;publish()
       }else if(p.t==='car'&&!m.ready){
         const next=player(p.p,id)
-        if(next){m.car=next.car;m.paint=next.paint;publish()}
+        if(next){m.car=next.car;m.paint=next.paint;m.kit=next.kit;publish()}
       }
       return
     }

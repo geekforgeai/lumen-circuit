@@ -11,12 +11,19 @@ import citrus from './assets/citrus.webp'
 import bazaar from './assets/bazaar.webp'
 import frost from './assets/frost.webp'
 import neon from './assets/neon.webp'
+import hanami from './assets/hanami.webp'
+import aurora from './assets/aurora.webp'
+import skyway from './assets/skyway.webp'
+import caldera from './assets/caldera.webp'
+import spine from './assets/spine.webp'
+import {workshop} from './workshop'
+import {stock,type Builds,type Kit} from './custom'
 
 export {drawGarageCar} from './showroom-model'
 
-export const scenes:Record<CourseId,string>={harbor,cape,port,bridge,sakura,citrus,bazaar,frost,neon}
+export const scenes:Record<CourseId,string>={harbor,cape,port,bridge,sakura,citrus,bazaar,frost,neon,hanami,aurora,skyway,caldera,spine}
 const chevrons='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
-const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫',39:'绯樱粉',16:'薄荷绿',46:'沙丘米',62:'冰川白',99:'曜石黑'}
+const swatchNames:Record<number,string>={7:'珍珠白',12:'珊瑚红',23:'柠檬黄',31:'海湾青',56:'日落橙',88:'星夜紫',39:'绯樱粉',16:'薄荷绿',46:'沙丘米',62:'冰川白',99:'曜石黑',28:'翠鸟青',53:'绛月红',81:'钴星蓝',35:'熔铜橙'}
 const plate=(id:number)=>String(id).padStart(2,'0')
 const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0')
 
@@ -54,8 +61,9 @@ function mark(buttons:HTMLButtonElement[],index:number){
   buttons[index].scrollIntoView({block:'nearest',inline:'nearest'})
 }
 
-export function openGarage(id:number,paint:number|undefined,select:(id:number,paint?:number)=>void,settings:()=>void){
+export function openGarage(id:number,paint:number|undefined,builds:Builds,select:(id:number,paint:number|undefined,kit:Kit)=>void,settings:()=>void){
   const ui=screen('showroom','我的车库',`
+    <button id="customize"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M23 3a7 7 0 0 0-9 9L4 21a2.6 2.6 0 0 0 4 4l9-10a7 7 0 0 0 9-9l-5 5-3-3Z"/></svg>改装车库</button>
     <div class="show-stage">
       <svg class="spin-arrow" viewBox="0 0 144 22" aria-hidden="true">
         <path d="M5 8Q72 20 139 8" stroke="white" stroke-width="4" fill="none"/>
@@ -73,7 +81,7 @@ export function openGarage(id:number,paint:number|undefined,select:(id:number,pa
     <div class="car-lineup" role="group" aria-label="选择赛车">
       ${vehicles.map(v=>`<button data-car="${v.id}" aria-label="${v.name} ${plate(v.id)}" title="${v.name} ${plate(v.id)}">${v.name}</button>`).join('')}
     </div>
-    <button class="show-race" id="carConfirm">${chevrons}选择出战</button>`,()=>finish(false),settings)
+    <button class="show-race" id="carConfirm">${chevrons}选择出战</button>`,()=>{if(tuner.active())tuner.cancel();else finish(false)},settings)
   const {dialog,get}=ui
   ui.art.src=garageImage
   const tiles=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-car]'))
@@ -92,6 +100,10 @@ export function openGarage(id:number,paint:number|undefined,select:(id:number,pa
     get('.show-stage').textContent='需要 WebGL 2 才能预览赛车'
   }
   const choices=new Map<number,number>()
+  for(const v of vehicles){
+    const saved=builds[v.id]?.paint
+    if(saved!==undefined)choices.set(v.id,saved)
+  }
   if(paint!==undefined)choices.set(id,paint)
   let current=0
   let palette:typeof vehicles=[]
@@ -100,7 +112,7 @@ export function openGarage(id:number,paint:number|undefined,select:(id:number,pa
     if(i===0)choices.delete(v.id)
     else choices.set(v.id,palette[i].color)
     mark(paints,i)
-    model?.display(v.id,choices.get(v.id),reset)
+    model?.display(v.id,choices.get(v.id),reset,false,builds[v.id]?.kit)
   }
   function show(index:number){
     current=(index+vehicles.length)%vehicles.length
@@ -122,16 +134,24 @@ export function openGarage(id:number,paint:number|undefined,select:(id:number,pa
     })
     applyPaint(Math.max(0,palette.findIndex(c=>c.color===choices.get(v.id))),true)
   }
-  function finish(confirm:boolean){
+  const tuner=workshop(dialog,ui.art,(paint,kit,view,reset)=>{
+    model?.display(vehicles[current].id,paint,reset,false,kit,view)
+  },(paint,kit)=>finish(true,kit,paint),()=>show(current))
+  get('#customize').onclick=()=>{
+    const car=vehicles[current]
+    tuner.enter(palette,choices.get(car.id),builds[car.id]?.kit??stock)
+  }
+  function finish(confirm:boolean,kit?:Kit,customPaint?:number){
     model?.close()
     ui.close()
     const v=vehicles[current]
-    if(confirm)select(v.id,choices.get(v.id))
+    if(confirm)select(v.id,kit?customPaint:choices.get(v.id),kit??builds[v.id]?.kit??stock)
   }
   tiles.forEach((tile,i)=>tile.onclick=()=>show(i))
   get('#carConfirm').onclick=()=>finish(true)
   dialog.onkeydown=e=>{
     e.stopPropagation()
+    if(tuner.active()){tuner.key(e);return}
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault()
       const step=e.key==='ArrowLeft'?-1:1
@@ -205,8 +225,8 @@ export function openTracks(id:CourseId,race:boolean,start:(id:CourseId,race:bool
     ui.art.src=scenes[t.id]
     get('.course-route').innerHTML=courseDiagram(t.id)
     get('.course-description h3').textContent=t.name
-    get('.course-stars').setAttribute('aria-label','赛道难度 '+t.stars+' / 5')
-    get('.course-stars').innerHTML=Array.from({length:5},(_,i)=>i<t.stars?'<i></i>':'<i class="empty"></i>').join('')
+    get('.course-stars').setAttribute('aria-label','赛道难度 '+t.stars+' / 6')
+    get('.course-stars').innerHTML=Array.from({length:6},(_,i)=>i<t.stars?'<i></i>':'<i class="empty"></i>').join('')
     get('.course-tag').textContent=t.tag
   }
   function eventMode(isRace:boolean){

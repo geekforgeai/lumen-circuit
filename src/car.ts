@@ -270,7 +270,59 @@ function details(body:Parts, trim:Parts, light:Parts){
   body.box(deepBlue,[0,1.347,1.975],[2.025,.046,.024],.01)
 }
 
+/** Interchangeable wheel assemblies. +X faces out; all variants retain the
+ * stock tyre datum so steering, smoke and contact shadows stay aligned. */
+export function createRimGeometry(style:number,compact=false) {
+  const wheel=new Parts(compact)
+  const turbine=style===4,fork=style===2||style===3
+  const spokes=style===3?10:turbine?9:style===2||style===5?5:6
+  const trim=style===1?0x454e62:style===3?0xf3a937:turbine?ivory:style===6?0x1a253a:0xd7e0ec
+  const lip=style===6?0xffde11:style===1?0x818797:trim
+  wheel.cyl(0x0e1320,[0,0,0],.366,.244,true)
+  wheel.ring(0x191e2c,[.102,0,0],.32,.051,true)
+  wheel.cyl(0x141828,[.128,0,0],.275,.019,true)
+  wheel.ring(lip,[.155,0,0],.268,.014,true)
+  if(!compact){
+    wheel.ring(alloy,[.159,0,0],.282,.004,true)
+    // Vent holes rotate with the brake disc, never with a static caliper.
+    wheel.cyl(0x687282,[.139,0,0],.205,.009,true)
+    for(let i=0;i<20;i++){
+      const a=i*PI/10
+      wheel.patch(0x273754,1,1,(u,v)=>{
+        const r=.174+.014*v,t=a+.078*u
+        return [.144,r*cos(t),r*sin(t)]
+      },true)
+    }
+  }
+  for(let i=0;i<spokes;i++){
+    const a=i*PI*2/spokes
+    if(turbine){
+      wheel.patch(trim,3,7,(u,v)=>{
+        const angle=a+.532*(1-v)+(.562-.183*v)*(u-.5),r=.051+.218*v
+        return [.155+.033*(1-u)+.009*sin(v*PI),r*cos(angle),r*sin(angle)]
+      },true)
+    }else if(fork){
+      const fine=style===3
+      wheel.box(trim,[.159,.096*cos(a),.096*sin(a)],[.027,.111,fine?.018:.045],0,[a,0,0])
+      for(const s of sides){
+        const t=a+s*(fine?.112:.169)
+        wheel.box(trim,[.159,.198*cos(t),.198*sin(t)],[.022,.154,fine?.013:.023],0,[a+s*(fine?.37:.501),0,0])
+      }
+    }else{
+      wheel.box(trim,[.159,.148*cos(a),.148*sin(a)],[.025,.227,style===6?.113:.06],0,[a,0,0])
+    }
+  }
+  wheel.cyl(trim,[.162,0,0],.078,.044,true)
+  wheel.cyl(style===1||style===6?ink:amber,[.181,0,0],.044,.014,true)
+  wheel.cyl(style===6?lip:0x5c6067,[.19,0,0],.019,.006,true)
+  for(let i=0;!compact&&i<5;i++)
+    wheel.cyl(ink,[.187,.059*cos(i*PI*.4),.059*sin(i*PI*.4)],.009,.008,true)
+  return wheel.bake()
+}
+
 function rims(compact:boolean,id:number) {
+  const style=id===28?4:id===35?1:id===53?5:id===81?6:0
+  if(style)return createRimGeometry(style,compact)
   const wheel = new Parts(compact)
   const dark=id===12||id===56||id===88||id===99||id===46
   const finish=id===46?0xeaa039:id===99?0xc28137:dark?0x4a526b:ivory
@@ -336,6 +388,7 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   const shadow=new THREE.Mesh(new THREE.PlaneGeometry(3.18,5.73),new THREE.MeshBasicMaterial({
     color:0x080e24, map:falloff(true), transparent:true,depthWrite:false,
   }))
+  shadow.name='shadow'
   shadow.rotation.x=-PI/2
   shadow.position.y=.018
   root.add(shadow)
@@ -345,6 +398,7 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   })
   const rear=spriteMaterial(0xff2715,.94), blue=spriteMaterial(0x00eeff,.7)
   const jets=new THREE.Group()
+  jets.name='jets'
   jets.position.set(0,.313,2.313)
   body.add(jets)
   const pos:number[]=[],rgba:number[]=[],index:number[]=[]
@@ -356,6 +410,7 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
       body.add(light)
     }
     const halo=new THREE.Sprite(blue)
+    halo.name='jetHalo'
     halo.position.set(side*.29,.313,2.36)
     halo.scale.setScalar(.64)
     body.add(halo)
@@ -407,6 +462,17 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
                   palette?:readonly[number,number,number], number=7, driver=true) {
   const root=new THREE.Group(), chassis=new THREE.Group()
   root.name=model.name
+  chassis.name='chassis'
+  // Deck or stock aero attachment plane, in chassis space [y,z,span].
+  const mounts:Record<number,[number,number,number]>={
+    7:[1.363,1.828,2.04],12:[1.356,1.872,2.01],23:[1.651,1.833,1.75],
+    31:[.981,2.016,1.62],39:[1.267,1.94,2.17],56:[1.26,1.872,2.01],
+    88:[1.445,1.872,2.124],16:[.801,1.948,1.57],46:[1.316,1.909,1.899],
+    62:[1.592,1.744,1.44],99:[1.315,1.809,2.115],28:[1.625,1.475,1.46],
+    53:[1.052,2.142,1.8],81:[.72,1.734,1.968],35:[1.02,1.896,1.892],
+  }
+  const [y,z,width]=mounts[model.id]
+  chassis.userData.wingMount={y,z,width}
   root.add(chassis)
   const paint=new Parts(compact),blackwork=new Parts(compact),windows=new Parts(compact),lighting=new Parts(compact)
   if(model.build)model.build(paint,blackwork,windows,lighting,color,driver)
@@ -420,21 +486,23 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   })
   const bare=finish(.51,.16)
   const glass=finish(.155,.38)
-  if(model.id===16){
+  if(model.id===16||model.id===28||model.id===35||model.id===53){
     glass.transparent=true
-    glass.opacity=.42
-    glass.depthWrite=false
+    glass.opacity=model.id===16?.42:.81
+    glass.depthWrite=model.id!==16
   }
   chassis.add(
-    new THREE.Mesh(paint.bake(palette),model.id===39?finish(.206,.156):finish(.26,.08)),
+    new THREE.Mesh(paint.bake(palette),[39,28,35,53,81].includes(model.id)?finish(.206,.156):finish(.26,.08)),
     new THREE.Mesh(blackwork.bake(),bare),
     new THREE.Mesh(windows.bake(),glass),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),
   )
+  chassis.children.forEach((mesh,i)=>mesh.name=['paint','trim','glass','lamps'][i])
   const wheels:THREE.Mesh[]=[]
   const wheelGeo=rims(compact,model.id)
   for(const axis of sides)for(const side of sides) {
     const wheel=new THREE.Mesh(wheelGeo,bare)
+    wheel.name='wheel'
     wheel.position.set(side*.862,rw,axis>0?axle:model.frontAxle)
     wheel.rotation.order='YXZ'
     wheel.scale.x=side

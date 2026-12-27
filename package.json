@@ -1,8 +1,8 @@
 {
   "name": "lumen-circuit",
   "private": true,
-  "version": "0.11.0",
-  "description": "逐光环线，支持键盘、触控、公网和局域网好友竞速的 WebGL 游戏，包含十一款赛车和九条赛道",
+  "version": "0.12.0",
+  "description": "逐光环线，支持键盘、触控、公网和局域网好友竞速的 WebGL 游戏，包含十五款赛车、十四条赛道和改装车库",
   "license": "MIT",
   "repository": "github:geekforgeai/lumen-circuit",
   "engines": {

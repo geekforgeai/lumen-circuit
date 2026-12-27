@@ -31,12 +31,24 @@ export function sea(scene:T.Scene,id:Exclude<CourseId,'harbor'>){
           float bank=.45+.32*sin(uv.x*.02+uv.y*.06)+.18*wave;
           vec3 rgb=mix(vec3(.003,.22,.62),vec3(.02,.79,.82),bank);
           rgb+=smoothstep(.86,1.,light);
+        #elif defined(HANAMI)
+          vec3 sky=vec3(.81,.58,.57);
+          float sun=max(0.,dot(ray.xz,normalize(vec2(-.36,-1.))));
+          vec3 rgb=mix(vec3(.018,.21,.38),vec3(.047,.48,.7),light);
+          rgb+=vec3(.82,.34,.19)*pow(sun,9.)*(.52+.76*light);
+          rgb+=vec3(1.,.86,.56)*pow(sun,71.)*light;
         #elif defined(PORT)
           vec3 sky=vec3(1.,.45,.22);
           float sun=max(0.,dot(ray.xz,normalize(vec2(-.36,-1.))));
           vec3 rgb=mix(vec3(.084,.057,.15),vec3(.62,.24,.28),light);
           rgb+=vec3(1.,.39,.035)*pow(sun,10.)*(.6+.65*light);
           rgb+=vec3(1.,.82,.27)*pow(sun,52.)*light;
+        #elif defined(AURORA)
+          vec3 sky=vec3(.032,.21,.36);
+          vec2 stripe=ray.xz+.015*vec2(sparkle,wave);
+          float city=hash(floor(64.*stripe));
+          vec3 rgb=mix(vec3(.002,.016,.061),vec3(.013,.095,.26),light);
+          rgb+=mix(vec3(.76,.07,.36),vec3(.14,.9,1.),city)*light*smoothstep(.42,1.,city);
         #else
           vec3 sky=vec3(.20,.10,.32);
           vec2 stripe=ray.xz+.012*vec2(sparkle,wave);
@@ -52,7 +64,8 @@ export function sea(scene:T.Scene,id:Exclude<CourseId,'harbor'>){
     `,
   })
   const water=new T.Mesh(new T.PlaneGeometry(4000,4000),material)
-  water.position.y=id==='cape'||id==='neon'||id==='frost'?-34:id==='citrus'?-12:id==='bazaar'?-5:id==='port'?-4:-6
+  water.position.y=id==='hanami'?-22:id==='aurora'?-20:id==='cape'||id==='neon'||id==='frost'?-34:
+    id==='citrus'?-12:id==='bazaar'?-5:id==='port'?-4:-6
   water.rotation.x=-Math.PI/2
   scene.add(water)
   return (seconds:number)=>{time.value=seconds}

@@ -11,6 +11,11 @@ import {citrusScene} from './course-citrus.ts'
 import {bazaarScene} from './course-bazaar.ts'
 import {frostScene} from './course-frost.ts'
 import {neonScene} from './course-neon.ts'
+import {skywayScene} from './course-skyway.ts'
+import {hanamiScene} from './course-hanami.ts'
+import {auroraScene} from './course-aurora.ts'
+import {spineScene} from './course-spine.ts'
+import {calderaScene} from './course-caldera.ts'
 
 // Control points are intersections of consecutive tangent lines with their
 // fillet radii in metres. The start and the final approach both face north.
@@ -35,11 +40,20 @@ const routes = {
 }
 
 export type Divider={start:number,end:number,left:number,right:number}
+const cloudJump={start:155,end:207,height:8.5}
 export function getCourse(id:CourseId) {
   const path = createCourse(id==='harbor'?undefined:touring(id)?tour[id].points:routes[id])
   // Only the displayed road climbs. Distance along its horizontal projection
   // stays the shared coordinate for steering physics, opponents and ghosts.
   function height(s:number){
+    if(id==='skyway'){
+      // The pitched last 29 m lift the take-off lip. Continue a smooth
+      // reference grade across the gap for vehicle attitude and replays.
+      const u=((s%path.length)+path.length)%path.length
+      const k=(u-cloudJump.start+29)/78
+      const lip=k>0 && k<1 ? 2.2*Math.sin(Math.PI*k)**2 : 0
+      return elevation(id,u*2*Math.PI/path.length)+lip
+    }
     if(touring(id))return elevation(id,s*2*Math.PI/path.length)
     if(id==='sakura'){
       const t=s*2*Math.PI/path.length
@@ -59,21 +73,23 @@ export function getCourse(id:CourseId) {
     if(!shortcut && id!=='sakura' && id!=='cape')return path.sample(s)
     return {...path.sample(s),y:height(s),grade:(height(s+1)-height(s-1))/2}
   }
-  return {...path,sample,height,divider,shortcut}
+  const launch=id==='skyway'?{launch:cloudJump}:undefined
+  return {...path,sample,height,divider,shortcut,...launch}
 }
 
 export type Circuit=ReturnType<typeof getCourse>
+
+const scenery={
+  cape:capeScene,port:portScene,bridge:bridgeScene,sakura:sakuraScene,
+  citrus:citrusScene,bazaar:bazaarScene,frost:frostScene,neon:neonScene,
+  hanami:hanamiScene,aurora:auroraScene,skyway:skywayScene,caldera:calderaScene,spine:spineScene
+}
 
 export function buildCourse(scene:Scene,id:CourseId) {
   const route=getCourse(id)
   if(id==='harbor')return {...route,...createHarbor(scene,route)}
   roadway(scene,route,id)
-  const water=sea(scene,id==='sakura'?'cape':id)
-  if(id==='citrus')citrusScene(scene,route)
-  if(id==='bazaar')bazaarScene(scene,route)
-  if(id==='port')portScene(scene,route)
-  if(id==='bridge')bridgeScene(scene,route)
-  if(id==='sakura')sakuraScene(scene,route)
-  const animate=id==='cape'?capeScene(scene,route):id==='frost'?frostScene(scene,route):id==='neon'?neonScene(scene,route):undefined
-  return {...route,update:(seconds:number)=>{water(seconds);animate?.(seconds)}}
+  const water=id==='skyway'||id==='caldera'||id==='spine'?undefined:sea(scene,id==='sakura'?'cape':id)
+  const animate=scenery[id](scene,route)
+  return {...route,update:(seconds:number)=>{water?.(seconds);animate?.(seconds)}}
 }

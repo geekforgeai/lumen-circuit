@@ -2,6 +2,18 @@
 
 图片通过内置 image_gen 工具生成。初版大厅沿用海风 07 概念图，天空用于环绕赛道的背景。Three.js 的 MIT 许可证随构建文件附带。
 
+## 五条新赛道和改装车库
+
+v0.12 的选图背景基于审核过的效果图，去除了赛车、仪表和文字。比赛时按赛道几何和摄像机位置绘制 3D 场景。新车由[车身模型](../src/car-frontier.ts)和[改装配件](../src/fit-kit.ts)组合，[车库背景](../src/assets/workshop.webp)保留可旋转模型的展示位置。
+
+| 赛道背景 | 场景实现 |
+| --- | --- |
+| [樱花山道](../src/assets/hanami.webp) | [电车、红桥和樱花](../src/course-hanami.ts) |
+| [极夜都市](../src/assets/aurora.webp) | [生态穹顶、帆塔与水族隧道](../src/course-aurora.ts) |
+| [云海天梯](../src/assets/skyway.webp) | [缆车、悬崖与跳台](../src/course-skyway.ts) |
+| [熔岩遗迹](../src/assets/caldera.webp) | [日轮石门与火山](../src/course-caldera.ts) |
+| [九曲龙脊](../src/assets/spine.webp) | [铜鳞护栏与盘山路](../src/course-spine.ts) |
+
 ## 四境巡回
 
 四张赛道概念图去除车辆和操作界面后，用作选图和好友房间的 WebP 背景。实赛中的花架、石门、红桥和下沉匝道均沿[可行驶路线](../src/tour.ts)搭建。

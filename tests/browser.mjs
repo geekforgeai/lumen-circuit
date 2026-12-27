@@ -522,9 +522,12 @@ async function mobile(){
 }
 async function showroom(){
   const p=await open(true)
+  // Simulate upgrading with an existing Snow Owl using the yellow paint.
+  await p.evaluate(()=>localStorage.setItem('lumen.harbor.options.v2',JSON.stringify({car:62,paint:0xffcf08})))
+  await p.reload()
   const tap=s=>p.locator(s).tap()
   await tap('#chooseCar')
-  for(const car of [23,31,56,88,39,16,46,62,99,7,12]){
+  for(const car of [23,31,56,88,39,16,46,62,99,7,28,53,81,35,12]){
     const item='[data-car="'+car+'"]'
     await tap(item)
     assert.equal(await p.getAttribute(item,'aria-pressed'),'true')
@@ -538,9 +541,36 @@ async function showroom(){
   await shot(p,'stage-lobby')
   await tap('#carBadge')
   assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true')
+  await tap('[data-car="62"]')
+  assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true','pre-workshop paint migrated')
+  await tap('[data-car="81"]')
+  await tap('#customize')
+  const parts={paint:2,decal:3,rim:4,wing:2,flame:3}
+  for(const [part,i] of Object.entries(parts)){
+    await tap('[data-part="'+part+'"]')
+    await tap('[data-choice="'+i+'"]')
+    assert.equal(await p.getAttribute('[data-choice="'+i+'"]','aria-pressed'),'true')
+  }
+  await shot(p,'stage-workshop')
+  await tap('#kitSave')
+  await p.reload()
+  assert.match(await p.textContent('#carBadge'),/星鳐 81/)
+  await tap('#carBadge')
+  await tap('#customize')
+  await tap('#kitReset')
+  await tap('#showroom .show-back')
+  await tap('#customize')
+  for(const [part,i] of Object.entries(parts)){
+    await tap('[data-part="'+part+'"]')
+    assert.equal(await p.getAttribute('[data-choice="'+i+'"]','aria-pressed'),'true')
+  }
+  await tap('#showroom .show-back')
+  await tap('[data-car="12"]')
+  assert.equal(await p.getAttribute('[data-paint="3"]','aria-pressed'),'true')
   await tap('#showroom .show-back')
   for(const [id,name] of [['cape','风机岬'],['port','落日货港'],['sakura','绯樱山道'],
-    ['citrus','晴橘海湾'],['bazaar','金沙古城'],['frost','霜峰天路'],['neon','雾都叠环'],['bridge','星潮大桥']]){
+    ['citrus','晴橘海湾'],['bazaar','金沙古城'],['frost','霜峰天路'],['neon','雾都叠环'],
+    ['hanami','樱花山道'],['aurora','极夜都市'],['caldera','熔岩遗迹'],['spine','九曲龙脊'],['skyway','云海天梯'],['bridge','星潮大桥']]){
     const pack=id==='bridge'
     await tap('#chooseTrack')
     await tap('[data-course="'+id+'"]')
@@ -559,6 +589,22 @@ async function showroom(){
     if(pack)assert.equal(await p.locator('#map [data-racer]:visible').count(),5)
     else assert.equal(await p.textContent('#position'),name)
     await shot(p,'stage-drive-'+id)
+    if(id==='skyway'){
+      for(let i=0;i<36&&!/腾空/.test(await p.textContent('#pop'));i++)await step(p,105)
+      assert.match(await p.textContent('#pop'),/腾空/)
+      const tapJet=async()=>{
+        await p.tap('#sprayButton')
+        await step(p,60)
+      }
+      await tapJet()
+      assert.match(await p.textContent('#pop'),/腾空喷/)
+      await step(p,405)
+      await shot(p,'stage-flying')
+      for(let i=0;i<17&&!/落地喷就绪/.test(await p.textContent('#pop'));i++)await step(p,90)
+      assert.match(await p.textContent('#pop'),/落地喷就绪/)
+      await tapJet()
+      assert.equal(await p.textContent('#pop'),'落地喷')
+    }
     await tap('#pauseRace')
     await tap('#choices button:nth-child(3)')
     await unfreeze(p)
@@ -567,7 +613,7 @@ async function showroom(){
   await p.reload()
   assert.ok((await p.textContent('#trackBadge')).includes('星潮大桥'))
   await p.close()
-  console.log('eleven cars, paint, nine tracks, trials, bridge grid and persistence verified')
+  console.log('fifteen cars, tuning, flight, fourteen tracks, trials, bridge grid and persistence verified')
 }
 async function training(touch){
   const p=await open(touch)

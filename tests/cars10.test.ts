@@ -28,7 +28,7 @@ function checkLamps(lamps:Mesh){
   }
 }
 
-for(const id of [16,46,62,99]){
+for(const id of [16,46,62,99,28,53,81,35]){
   test('car '+id+' shares its model across garage, traffic and ghosts',()=>{
     const spec=vehicles.find(v=>v.id===id)!
     const player=createRaceCar(id),traffic=createRaceCar(id,0x0adddb,true),ghost=createRaceCar(id,undefined,true,true)
