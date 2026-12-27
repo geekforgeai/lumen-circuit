@@ -38,31 +38,56 @@ export function decodeDirectory(raw:unknown){
 export function createDirectory(change:(pair?:Pair)=>void){
   const state:DirectoryState={status:'connecting',online:0,waiting:0,rooms:[],message:''}
   const mode=networkMode()
+  const metered=!!document.querySelector('meta[name="lumen-host"][content="makers"]')
   const base=mode==='online'?directoryHost():location.origin
   const url=base+'/lumen/directory'+(mode==='rtc'?'?rtc=1':'')
+  const source:Record<string,string>=metered?{'X-Lumen-Origin':location.origin}:{}
   let token='',seq=0,timer=0,running=false,request:AbortController|undefined
   let intent:Intent={op:'watch'}
-  let next=0
+  let next=0,lastAction=0,failures=0
+  const casual=()=>intent.op==='watch'||intent.op==='live'
+  function cadence(){
+    if(!metered)return intent.op==='quick'?1250:intent.op==='watch'?4500:6800
+    // Leave slack for network latency within the 9 s and 25 s leases.
+    return (intent.op==='quick'?1800:intent.op==='watch'?11000:15500)+Math.random()*400
+  }
+  function wake(){
+    const wasIdle=performance.now()-lastAction>=120000
+    lastAction=performance.now()
+    if(running&&!document.hidden&&casual()&&(wasIdle||!timer&&!request))schedule()
+  }
+  function listen(active:boolean){
+    if(!metered)return
+    for(const event of ['visibilitychange','pointerdown','keydown']){
+      if(active)document.addEventListener(event,wake)
+      else document.removeEventListener(event,wake)
+    }
+  }
   const pack=(data:Intent|{op:'leave'})=>JSON.stringify({...data,token,seq:++seq,v:version})
   function clear(){
-    window.clearTimeout(timer)
+    window.clearTimeout(timer);timer=0
     request?.abort()
     request=undefined
   }
   function schedule(delay=0){
     if(!running||!base)return
     clear()
+    if(metered&&delay&&casual()&&(document.hidden||performance.now()-lastAction>=120000))return
     timer=window.setTimeout(query,delay)
   }
   async function query(){
     if(!running)return
+    timer=0
     const own=new AbortController()
     request=own
     const deadline=window.setTimeout(()=>own.abort(),intent.op==='quick'?4800:7500)
     try{
-      const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
+      const res=await fetch(url,{method:'POST',headers:{...source,'Content-Type':'text/plain;charset=UTF-8'},
         body:pack(intent),credentials:'omit',cache:'no-store',signal:own.signal,referrerPolicy:'origin'})
-      if(!res.ok)throw Error()
+      if(!res.ok){
+        if(metered&&res.status===503&&(await res.json().catch(()=>null))?.error==='quota')throw Error('大厅免费额度已用尽，仍可创建好友房')
+        throw Error()
+      }
       const data=decodeDirectory(await res.json())
       if(request!==own||!running)return
       if(!data)throw Error()
@@ -74,19 +99,22 @@ export function createDirectory(change:(pair?:Pair)=>void){
       const {online,waiting,rooms,pair}=data
       Object.assign(state,{online,waiting,rooms,status:'online',message:''})
       request=undefined
-      schedule(intent.op==='quick'?1250:intent.op==='watch'?4500:6800)
+      failures=0
+      schedule(cadence())
       change(pair)
     }catch(err){
       if(request!==own||!running)return
       request=undefined
       Object.assign(state,{status:'offline',rooms:[],online:0,waiting:0,message:err instanceof Error&&/^(大厅|房间号)/.test(err.message)?err.message:'大厅连接中断，正在重试'})
-      schedule(intent.op==='quick'?1150:4500)
+      failures=Math.min(5,failures+1)
+      const delay=intent.op==='quick'?1150:4500
+      schedule(metered?Math.min(60000,delay*2**(failures-1))+Math.random()*550:delay)
       change()
     }finally{window.clearTimeout(deadline)}
   }
   function open(){
     if(running)return
-    token=randomKey();seq=0;running=true
+    token=randomKey();seq=0;running=true;failures=0;lastAction=performance.now();listen(true)
     intent={op:'watch'}
     Object.assign(state,{status:base?'connecting':'offline',message:base?'':'请从联机版网址进入公共大厅，仍可用房间码约赛',
       online:0,waiting:0,rooms:[]})
@@ -94,13 +122,13 @@ export function createDirectory(change:(pair?:Pair)=>void){
   }
   function set(value:Intent){
     if(!running || JSON.stringify(intent)===JSON.stringify(value))return
-    intent=value
+    intent=value;failures=0;lastAction=performance.now()
     schedule()
   }
   function close(){
     if(!running)return
-    running=false;clear()
-    if(base)void fetch(url,{method:'POST',body:pack({op:'leave'}),keepalive:true,
+    running=false;clear();listen(false)
+    if(base)void fetch(url,{method:'POST',headers:source,body:pack({op:'leave'}),keepalive:true,
       credentials:'omit',referrerPolicy:'origin'}).catch(()=>{})
   }
   return {state,get token(){return token},open,set,close,refresh(){
