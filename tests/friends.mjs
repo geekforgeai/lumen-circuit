@@ -23,7 +23,7 @@ let browser
 async function driver(mobile){
   const page=await browser.newPage({
     viewport:mobile?{width:844,height:390}:{width:1152,height:648},
-    deviceScaleFactor:process.env.CI?0.4:1,hasTouch:mobile,isMobile:mobile,
+    deviceScaleFactor:process.env.CI?0.3:1,hasTouch:mobile,isMobile:mobile,
   })
   page.setDefaultTimeout(18000)
   // Observe the guest's real data channel so we can force one interrupted

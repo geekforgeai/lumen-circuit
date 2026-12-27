@@ -223,8 +223,12 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   const {createRooms}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
   const {calls,server,tick,ops}=harness(t)
   const track=getCourse('harbor')
-  let finished=false
+  let finished=false,samples=0
   const rooms=createRooms({
+    readInput(){
+      samples++
+      return {throttle:true,steer:0,brake:false,drift:false,nitro:false}
+    },
     selected:()=>({course:'harbor',car:7,profile:'sport'}),
     load:async()=>({track,drive:createDrive(track,'sport',7)}),
     begin(){},home(){},finish(){finished=true}
@@ -255,6 +259,33 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   assert.ok(rooms.race)
   const n=calls.length
   assert.equal(ops().at(-1),'leave')
+  // There is no animation frame in this harness. If rendering stalls, the
+  // transport clock must keep sampling the foreground driver after GO.
+  await tick(3100)
+  assert.equal(samples,0)
+  for(let i=0;i<30;i++)await tick(50)
+  assert.ok(samples>=75)
+  assert.ok(rooms.race.standings().find(r=>r.id===0).distance>4)
+  // Queued socket messages can run before a delayed timer. Use local time
+  // only, then accept valid recent input instead of discarding it as future.
+  const clock=performance.now
+  for(let i=1;i<=10;i++){
+    performance.now=()=>clock()+300*i
+    const frame=Math.floor(rooms.elapsed*60/1000)
+    const data={frame,words:Array(18).fill(4)}
+    send({t:'input',round:2,data})
+    const count=samples
+    send({t:'input',round:2,data})
+    assert.equal(samples,count,'a duplicate packet cannot consume another tap')
+  }
+  assert.ok(rooms.race.standings().find(r=>r.id===1).distance>4)
+  performance.now=clock
+  await tick(3000)
+  const previous=samples
+  document.hidden=true
+  await tick(300)
+  assert.equal(samples,previous,'background input must stay neutral')
+  document.hidden=false
   await tick(30000)
   document.dispatchEvent(new Event('keydown'))
   await tick(30000)

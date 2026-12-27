@@ -22,6 +22,23 @@ function bind(players=lineup,laps=1,track=course){
   })
 }
 
+test('a late guest checkpoint never spends future taps on repeated frames',()=>{
+  const [host,guest]=bind()
+  const stale=wire(host.r.snapshot(guest.id))
+  let sampled=0
+  const input=()=>{sampled++;return {...gas(),sprayTap:sampled===61}}
+  for(let frame=3;frame<=60;frame+=3)guest.r.tick(ms(frame),input)
+  assert.equal(sampled,60)
+  assert.ok(guest.r.apply(stale))
+  guest.r.tick(ms(60),input)
+  assert.equal(sampled,60)
+  guest.r.tick(ms(61),input)
+  assert.equal(sampled,61)
+  const words=guest.r.inputs().words
+  assert.ok(words.at(-1)!&256)
+  assert.ok(words.slice(0,-1).every(word=>!(word&256)))
+})
+
 for(const id of ['citrus','bazaar','frost','neon'] as const){
   test(id+' synchronizes four new cars across branches, lap gates and the finish',()=>{
     const track=getCourse(id)

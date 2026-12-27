@@ -156,6 +156,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   function tick(elapsedMs:number,input:()=>DriveInput){
     if(!Number.isFinite(elapsedMs)||elapsedMs<0)return
     renderFrame=Math.max(renderFrame,Math.min(LIMIT+GRACE,elapsedMs*HZ/1000))
+    const sampledThrough=now
     now=Math.floor(renderFrame+1e-7)
     const end=Math.min(LIMIT,Math.ceil(deadline()*HZ))
     const target=Math.min(now,end)
@@ -166,7 +167,11 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
         let word=0
         if(r===me){
           // A suspended tab cannot spend the elapsed seconds holding a new key.
-          if(next>now-GRACE){
+          if(!host&&next<=sampledThrough){
+            // A late checkpoint may rewind past the replay window. Never
+            // spend a new tap on a frame we have already simulated.
+            word=r.commands.get(next)??0
+          }else if(next>now-GRACE){
             word=pack(input(),requestedReset)
             requestedReset=false
           }
@@ -265,6 +270,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   }
   return {tick,receive,inputs,snapshot,apply,standings,retire,
     respawn(){if(!stopped(me))requestedReset=true},
+    get simulatedMs(){return renderFrame*1000/HZ},
     get done(){return grid.every(stopped)},
     get left(){return Math.max(0,deadline()-now/HZ)}}
 }

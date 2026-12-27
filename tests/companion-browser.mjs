@@ -38,7 +38,7 @@ async function chrome(){
 async function client(browser,role){
   const mobile=role==='phone'
   const base=origin(role==='guest'?remote:local)
-  const page=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.4:0.65,
+  const page=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.3:0.65,
     viewport:mobile?{width:390,height:844}:{width:1152,height:648}})
   page.setDefaultTimeout(20000)
   page.on('pageerror',e=>errors.push(role+': '+e.message))

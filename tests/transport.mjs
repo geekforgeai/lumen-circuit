@@ -26,8 +26,8 @@ const room='#roomDialog[data-screen="room"]'
 const option=(p,text)=>p.locator('#choices button').filter({hasText:text})
 let browser,url
 
-async function player(name,mode,mobile=false,idle=false){
-  const p=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.4:0.65,
+async function player(name,mode,mobile=false,idle=false,slow=false){
+  const p=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.3:0.65,
     viewport:mobile?{width:844,height:390}:{width:1152,height:648}})
   p.setDefaultTimeout(20000)
   const traffic={signalling:0,host:0,join:0,input:0,state:0,directory:[]}
@@ -72,6 +72,19 @@ async function player(name,mode,mobile=false,idle=false){
       constructor(config){super({...config,iceServers:[]})}
     }
   },{mode,signalHost:'127.0.0.1:'+signal.address().port})
+  // Model a slow GPU without delaying network timers or changing wall time.
+  // Local prediction alone must not pass the host's rival-movement check.
+  if(slow)await p.addInitScript(()=>{
+    const request=window.requestAnimationFrame.bind(window)
+    window.slowFrames=0
+    window.requestAnimationFrame=callback=>{
+      if(document.querySelector('#race')?.hidden!==false)return request(callback)
+      return request(()=>setTimeout(()=>{
+        window.slowFrames++
+        callback(performance.now())
+      },700))
+    }
+  })
   if(idle)await p.clock.install()
   await p.goto(url)
   await p.click('#friends')
@@ -109,7 +122,8 @@ async function driving(p){
 
 async function race(host,guest){
   const {p:h,traffic:a}=await player('蓝鲸',host)
-  const {p:g,traffic:b}=await player('海星',guest,true)
+  const slow=host==='off'&&guest==='off'
+  const {p:g,traffic:b}=await player('海星',guest,true,false,slow)
   const direct=host==='on'&&guest==='on'
   if(host==='off'&&guest==='off'){
     await g.tap('#roomNetwork')
@@ -155,6 +169,7 @@ async function race(host,guest){
   await h.keyboard.down('ArrowUp')
   await Promise.all([driving(h),driving(g)])
   await h.keyboard.up('ArrowUp')
+  if(slow)assert.ok(await g.evaluate(()=>window.slowFrames>=2))
   assert.equal(a.state>0,!direct)
   assert.equal(b.input>0,!direct)
   await g.tap('#pauseRace')

@@ -14,7 +14,7 @@ import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, re
 import { createRace, type Difficulty } from './race'
 import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type GhostRun } from './ghost'
 import { teamColors, type Traffic } from './traffic'
-import type { Handling } from './drive'
+import type { DriveInput, Handling } from './drive'
 import { createTouchInput } from './touch-input'
 import { createStudio, selectDrill, spawnAt, type Drill } from './training'
 import { TrainingReplay } from './training-replay'
@@ -264,6 +264,7 @@ function selectRace(){
   select(selected)
 }
 const rooms=createRooms({
+  readInput,
   home:garage,
   selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,kit:currentKit(),profile}),
   garage:openCar,
@@ -697,6 +698,24 @@ window.addEventListener('blur',()=>{clear();pause()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clear();pause()}})
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
+function readInput():DriveInput{
+  if(rooms.race&&(!overlay.hidden||document.hidden||portrait.matches))return resting
+  const brake=isDown('brake')
+  const left=isDown('left'),right=isDown('right')
+  const current={
+    throttle:!brake&&(touch||isDown('throttle')),
+    brake,
+    steer:profile!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
+      :Number(right)-Number(left)||Number(taps.has('right'))-Number(taps.has('left')),
+    drift:isDown('drift')||taps.has('drift'),driftTap:taps.has('drift'),
+    nitro:isDown('nitro'),nitroTap:taps.has('nitro'),
+    spray:isDown('spray'),sprayTap:queuedSprays>0,autoSpray:autoSpray()
+  }
+  taps.clear()
+  if(queuedSprays)queuedSprays--
+  return current
+}
+
 function frame(now:number){
   requestAnimationFrame(frame)
   if(mode==='replay'){
@@ -721,33 +740,7 @@ function frame(now:number){
   }else{
     count-=dt
     if(count<-.54) countText.textContent=''
-    const brake=isDown('brake')
-    const left=isDown('left'),right=isDown('right')
-    const input={
-      throttle:!brake&&(touch||isDown('throttle')),
-      brake,
-      steer:Number(right)-Number(left),
-      drift:isDown('drift'),
-      nitro:isDown('nitro'),
-      spray:isDown('spray'),
-      autoSpray:autoSpray()
-    }
     const {nitro,miniCount,glow,hit,contact,cutFlash,airFlash,landFlash}=d
-    const readInput=()=>{
-      if(live && (!overlay.hidden || document.hidden || portrait.matches)){
-        return {throttle:false,steer:0,brake:false,drift:false,nitro:false}
-      }
-      const current={
-        ...input,
-        steer:profile!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
-          :input.steer||Number(taps.has('right'))-Number(taps.has('left')),
-        drift:input.drift||taps.has('drift'),driftTap:taps.has('drift'),
-        nitroTap:taps.has('nitro'),sprayTap:queuedSprays>0
-      }
-      taps.clear()
-      if(queuedSprays)queuedSprays--
-      return current
-    }
     if(live)live.tick(rooms.elapsed,readInput)
     else remaining+=Math.min(.25,dt)
     while(!live && remaining>=1/60){

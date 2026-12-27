@@ -1,5 +1,5 @@
 import type { CourseId } from './catalog'
-import type { createDrive, Track } from './drive'
+import type { createDrive, DriveInput, Track } from './drive'
 import { createNetRace, type NetPlayer, type NetStanding } from './net-race'
 import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, version, type Lobby } from './net-protocol'
 import { openLink, type Link, type Packet } from './link'
@@ -8,6 +8,7 @@ import { onlineHost,relayHost } from './endpoint'
 import { createRoomView } from './room-view'
 
 type Hooks={
+  readInput?:()=>DriveInput
   home:()=>void
   selected:()=>Pick<NetPlayer,'car'|'paint'|'kit'|'profile'> & {course:CourseId}
   garage:(picked:()=>void)=>void
@@ -330,7 +331,7 @@ export function createRooms(hooks:Hooks){
       if(p.t==='failed')abort()
     }else if(phase==='race'){
       if(p.t==='input'){
-        if(document.hidden)game?.tick(now()-go,idle)
+        catchUp(now())
         game?.receive(id,p.data)
       }
       if(p.t==='retire')game?.retire(id)
@@ -460,6 +461,13 @@ export function createRooms(hooks:Hooks){
     slot.pingAt=time
     slot.link?.send({t:'ping',time})
   }
+  function catchUp(time:number){
+    if(!game)return
+    // Let the local clock, never a packet's frame number, advance physics
+    // when a socket callback or timer runs before the next WebGL frame.
+    if(document.hidden)game.tick(time-go,idle)
+    else if(hooks.readInput&&time-go-game.simulatedMs>65)game.tick(time-go,hooks.readInput)
+  }
   function pulse(){
     const time=now()
     if(!host&&waitingSince&&time-waitingSince>(!self&&relayHost()?82000:20000)){
@@ -487,7 +495,7 @@ export function createRooms(hooks:Hooks){
       else fail('赛道加载超时，请重新加入')
     }
     if(phase!=='race'||!game)return
-    if(document.hidden)game.tick(time-go,idle)
+    catchUp(time)
     if(time-lastBroadcast<38)return
     lastBroadcast=time
     if(host){
