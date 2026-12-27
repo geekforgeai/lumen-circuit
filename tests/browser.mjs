@@ -175,10 +175,21 @@ async function desktop(){
   assert.match(await p.textContent('#compare'),/幽灵/)
   await step(p,1300)
   await p.keyboard.down('j')
-  await step(p,2600)
-  await shot(p,'ghost')
+  // The nameplate is culled past 83 metres or outside the camera view.
+  // Capture it on the approach, independently of the exact first paint.
+  const ghostLabel=p.locator('#names div:visible')
+  let captured=false
+  for(const duration of [400,400,400,400,400,600]){
+    await step(p,duration)
+    if(!captured&&await ghostLabel.count()){
+      assert.equal(await ghostLabel.count(),1)
+      assert.equal(await ghostLabel.textContent(),'个人幽灵')
+      await shot(p,'ghost')
+      captured=true
+    }
+  }
+  assert.ok(captured,'personal ghost must appear on the opening straight')
   assert.match(await p.textContent('#delta'),/\+/)
-  assert.equal(await p.locator('#names div:visible').count(),1)
   await p.keyboard.press('e')
   await step(p,100)
   assert.equal(await p.locator('#tank1').evaluate(t=>t.style.transform),'scaleX(0)')
