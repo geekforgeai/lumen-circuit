@@ -113,10 +113,23 @@ async function makeRoom(h,g){
 
 async function start(h,g){
   await g.tap('#roomReady')
+  // The countdown is on the host's clock. Two software WebGL contexts can
+  // block Playwright's visible-element polling longer than the countdown.
+  // Observe both HUDs before starting and retain evidence for this round only.
+  await Promise.all([h,g].map(p=>p.evaluate(()=>{
+    const count=document.querySelector('#count')
+    window.startDigit=''
+    const observer=new MutationObserver(()=>{
+      if(document.querySelector('#race').hidden || !/^[123]$/.test(count.textContent))return
+      window.startDigit=count.textContent
+      observer.disconnect()
+    })
+    observer.observe(count,{childList:true,subtree:true,characterData:true})
+  })))
   await h.click('#roomStart')
   await Promise.all([h,g].map(async p=>{
-    await p.waitForSelector('#race')
-    await match(p,'#count',/[123]/)
+    await p.waitForSelector('#race',{timeout:35000})
+    assert.match(await p.evaluate(()=>window.startDigit),/^[123]$/)
     await match(p,'#position',/[12]\s*\/\s*2/)
     await match(p,'#lap',/1\s*\/\s*1/)
     await p.locator(rival).waitFor()
