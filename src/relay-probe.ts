@@ -1,10 +1,10 @@
 // No player token, room or ICE candidates are needed to measure the relay.
-export function probeRelay(origin:string,signal:AbortSignal):Promise<number|undefined>{
+export function probeRelay(origin:string,signal:AbortSignal,timeout=10000):Promise<number|undefined>{
   return new Promise(resolve=>{
     if(signal.aborted){resolve(undefined);return}
     let ws:WebSocket,done=false
     const start=performance.now()
-    const timer=setTimeout(cancel,10000)
+    const timer=setTimeout(cancel,timeout)
     function cancel(){finish()}
     function finish(ms?:number){
       if(done)return

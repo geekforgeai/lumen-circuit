@@ -4,7 +4,7 @@
 
 | 入口 | 大厅与匹配 | 赛车数据 |
 | --- | --- | --- |
-| 中国大陆 Makers 版 | 项目内云函数及 Blob 强一致读写 | PeerJS 信令，WebRTC 直连 |
+| 中国大陆 Makers 版 | 项目内云函数及 Blob 强一致读写 | 优先 WebRTC 直连，失败时尝试 Render 新加坡 WebSocket 中转 |
 | GitHub Pages 在线版 | 托管的公共目录 | PeerJS 信令，WebRTC 直连 |
 | 独立 Node 服务 | 进程内公共目录 | 同一台服务器转发 WebSocket |
 | 手机辅助（局域网包） | 仅公网好友房 | 电脑与手机在可信 Wi-Fi 内转发，手机用 WebRTC 与异地好友连接 |
@@ -26,7 +26,7 @@
 
 - 默认公开地址为 `https://race.zjxlink.cn`。部署到其他域名时，构建前将 `LUMEN_MAKERS_ORIGIN` 设为自己的 HTTPS 源地址，不含路径或末尾斜线。云函数在平台内部转发时也会校验页面来源。
 - 在 Makers 中添加域名，按控制台返回的记录完成 DNS 验证和 CNAME 解析，启用免费 HTTPS。验证 `/healthz.json` 和首页后，再用两个浏览器实际组队，确认目录写入与玩家直连均可用。
-- 每个项目独享大厅。Makers 版不访问海外试玩版目录。WebRTC 连接仍依赖公共信令，严格 NAT 或网络限制可能导致匹配到玩家后仍然无法建立通道。
+- 每个项目独享大厅。Makers 版不访问海外试玩版目录。直连依赖公共信令。大陆线上版本给直连受限的玩家启用了中转。
 - 仅浏览大陆版大厅时，活跃页面每约 15 秒刷新一次，闲置 30 秒后改为约 17 秒，90 秒后暂停。可手动刷新。列表不会即时反映刚建的房间。匹配队列独立保活。加载、比赛和结算阶段撤下目录登记，返回房间后恢复。大厅人数不含比赛中的车手。
 - 进入大厅后，匹配、房间保活和状态查询会消耗云函数与 Blob 操作额度。静态流量和动态操作的计费规则不同。定期查看 Makers 工作空间的用量，尤其是 Blob 复杂操作和云函数调用次数。免费版适合小范围测试，额度耗尽可能中断相应功能，未提供可用性保证。
 - 直接上传的项目与 GitHub Pages 独立发布。升级时重新构建 ZIP，上传到原项目，并在域名下复测。回滚时选择上一次通过验收的部署。
@@ -49,7 +49,25 @@ PUBLIC_ORIGIN=http://127.0.0.1:8787 npm start
 - `LUMEN_SERVER_MODE=dual` 提供游戏、大厅和中转。房主同时登记两条线路。客人优先直连，直连不可用时立即尝试中转，等待 3.5 秒仍未连通时并行尝试中转。第一条连通的线路负责入房。已经开始的比赛在原线路上尝试断线重连。
 - `LUMEN_SERVER_MODE=relay` 仅开放 `/healthz` 和 `/lumen/relay`。将 `PUBLIC_ORIGIN` 设为中转服务的 HTTPS 源，例如 `https://relay.example.com`，并在 `EXTRA_ORIGINS` 中列明游戏网页的 HTTPS 来源。部署平台如需监听所有网卡可设 `HOST=0.0.0.0`，由 HTTPS 网关控制访问。
 
-若游戏网页与中转分开部署，在构建游戏时设置 `LUMEN_RELAY_ORIGIN=https://relay.example.com`，运行 `npm run build` 或 `npm run build:makers`，再发布生成物。地址必须是受控的 HTTPS 源，不含路径、凭证或末尾斜线。邀请链接无法修改中转地址。公网中转可见比赛报文和连接地址，部署前请说明数据流向与流量费用。默认公开版本未配置外部中转，未接入 Render。
+若游戏网页与中转分开部署，在构建游戏时设置 `LUMEN_RELAY_ORIGIN=https://relay.example.com`，运行 `npm run build` 或 `npm run build:makers`，再发布生成物。地址必须是受控的 HTTPS 源，不含路径、凭证或末尾斜线。邀请链接无法修改中转地址。公网中转可见比赛报文和连接地址，部署前请说明数据流向与流量费用。
+
+### 大陆版中转配置
+
+大陆站使用 Render 新加坡 Free Web Service，构建命令为 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`，健康检查路径为 `/healthz`。启动命令如下。
+
+```sh
+PUBLIC_ORIGIN="$RENDER_EXTERNAL_URL" HOST=0.0.0.0 EXTRA_ORIGINS=https://race.zjxlink.cn LUMEN_SERVER_MODE=relay npm start
+```
+
+只在打包大陆站时注入中转地址。保持通用变量 `LUMEN_RELAY_ORIGIN` 未设置，GitHub Pages 与下载包不接入此中转。关闭自动部署，更新中转程序时在无比赛时段手动发布。仅更新页面时，无需重启中转。
+
+```sh
+LUMEN_MAKERS_RELAY_ORIGIN=https://lumen-circuit-relay.onrender.com npm run build:makers
+```
+
+- 房主向中转登记房号，使用独立的随机密钥。大厅会话凭证留在腾讯云与客户端。客人按双通道规则入房，直连时不转发比赛帧，房内可同时容纳直连和中转玩家。
+- [Render 免费实例](https://render.com/docs/free)闲置 15 分钟后可能休眠，首次连接可能耗时约一分钟。仅在玩家主动使用时连接，不做定时唤醒。中转玩家的输入等待上限为 1.2 秒，预测回放保留 2.2 秒，直连窗口保持不变。高延迟时对方车辆的位置仍会滞后。
+- 保持免费实例且不绑定付款方式。用量超过工作区的[免费出站流量](https://render.com/docs/outbound-bandwidth)可能暂停服务。需停用中转时取消 `LUMEN_MAKERS_RELAY_ORIGIN` 并重新构建发布，存量页面需刷新。
 
 ### 本地负载验证
 

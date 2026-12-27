@@ -11,7 +11,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
   let stopped=false,retryAt=0,last=0,waiting:number|undefined=performance.now()
 
   const started=performance.now()
-  let slow=false
+  let slow=false,firstMissing=0
   function send(msg:Packet){
     if(stopped||socket?.readyState!==WebSocket.OPEN)return
     if(socket.bufferedAmount>512*1024){lost(socket);return}
@@ -61,7 +61,13 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
       case 'ended':return events.fail('房间已关闭，请重新建房')
       case 'missing':
         // A direct host can announce its code before the relay has woken up.
-        if(dual&&!session&&performance.now()-started<5500)return lost(ws)
+        if(dual&&!session){
+          // A cold service can receive the guest before the host, even
+          // after the initial handshake has already taken tens of seconds.
+          const now=performance.now()
+          firstMissing||=now
+          if(now-firstMissing<5500)return lost(ws)
+        }
         return events.fail(server?'未找到房间，请核对房间码':'未找到房间，请核对房间码和电脑分享地址')
       case 'busy':return events.fail('当前连接较多，请稍后重试')
       case 'retry':return lost(ws)
@@ -102,7 +108,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
     const now=performance.now()
     if(dual&&!session&&!slow&&now-started>6500){
       slow=true
-      events.status('正在等待中转服务启动，可取消后重试')
+      events.status('中转服务可能正在唤醒，首次连接约需 1 分钟，可取消')
     }
     if(waiting!==undefined && now-waiting>(session?16500:dual?75000:8500)){
       events.fail(server?'比赛服务器连接超时，请检查网络':'局域网连接超时，请检查分享窗口和 Wi-Fi')

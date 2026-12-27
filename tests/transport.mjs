@@ -109,6 +109,32 @@ async function idleLobby(){
   console.log('Empty lobby slept, stopped polling and woke on refresh.')
 }
 
+async function coldQuickMatch(){
+  const {p,traffic}=await player('','off',false,true)
+  const probes=[]
+  await p.routeWebSocket('ws://'+site.host+'/lumen/relay',ws=>{
+    ws.onMessage(data=>{
+      if(JSON.parse(data.toString()).type==='probe')probes.push(ws)
+    })
+  })
+  for(const attempt of [1,2]){
+    await p.click('#roomQuick')
+    await p.waitForSelector('#roomCancel:visible')
+    await p.clock.fastForward(20000)
+    assert.equal(probes.length,attempt)
+    assert.ok(!traffic.directory.includes('quick'),'never reserve a room while waking the relay')
+    if(attempt===2){
+      const joined=p.waitForRequest(req=>req.url()===site.origin+'/lumen/directory'&&req.postDataJSON().op==='quick')
+      probes[1].send('{"type":"available"}')
+      await joined
+    }
+    await p.click('#roomCancel')
+    await p.waitForSelector('#roomQuick:enabled')
+  }
+  await p.context().close()
+  console.log('Relay-only matching waits through cold start and supports cancellation.')
+}
+
 async function driving(p){
   const rival=p.locator('#map [data-racer]:visible')
   const start=await rival.evaluate(d=>[d.cx.baseVal.value,d.cy.baseVal.value])
@@ -206,6 +232,7 @@ try{
     args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader','--disable-renderer-backgrounding',
       '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows']})
   await idleLobby()
+  await coldQuickMatch()
   await race('off','off')
   await race('on','off')
   await race('off','on')

@@ -336,14 +336,17 @@ export function createRoomView(actions:RoomActions){
     const issue=directSupport()
     get('#netDirectory').textContent=d?.sleeping?'已暂停':d?.status==='online'?'在线':d?.status==='connecting'?'连接中':'暂不可用'
     get('#netDirect').textContent=issue||'本机可用'
-    get('#netAdvice').textContent=issue?'本机直连受限，正在检查中转。':'检测本机接口和中转延迟，实际比赛延迟以房间为准。'
+    const external=!!server&&server!==location.origin
+    get('#netAdvice').textContent=external?'检测中转连接，休眠后唤醒约需 1 分钟。实际比赛延迟以房间为准。':
+      issue?'本机直连受限，正在检查中转。':'检测本机接口和中转延迟，实际比赛延迟以房间为准。'
     const relay=get('#netRelay')
     relay.textContent=server?'检测中…':'此入口未配置'
-    const ms=server?await probeRelay(server,test.signal):undefined
+    const ms=server?await probeRelay(server,test.signal,external?75000:10000):undefined
     if(test.signal.aborted)return
     if(server)relay.textContent=ms===undefined?'暂无响应':'可用 · '+ms+' ms'
     get('#netAdvice').textContent=ms!==undefined?
       (lan?'所有人请使用同一台电脑分享的地址。':onlineHost()||issue?'此环境会使用服务器中转。':'优先直连，连接失败时自动尝试中转。'):
+      external?(issue?'本机直连受限，中转暂无响应。约 1 分钟后请重新检测。':'中转暂无响应，约 1 分钟后可重新检测，直连仍可尝试。'):
       issue?'本机直连受限。可下载联机包，同网用电脑转发，异地好友赛用手机辅助。':
       '可以尝试直连。若跨网络连接失败，请检查中转或使用局域网电脑转发。'
   }
@@ -557,7 +560,7 @@ export function createRoomView(actions:RoomActions){
       const population=d.sleeping?'大厅已暂停':online?'大厅 '+d.online+' 人':d.status==='connecting'?'大厅连接中':'大厅离线'
       get('.room-mode span').textContent=s.companion?'公网好友房':modeLabel+' · '+population
       get('.room-privacy').textContent='公开房间会展示房主昵称。'+(lan?'仅与同一 Wi-Fi 的可信好友联机，局域网使用明文连接。':
-        s.relay?'当前由服务器中转比赛数据。':relayHost()?'优先直连，失败时尝试中转。直连玩家可见彼此的网络地址。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
+        s.relay?'当前由服务器中转比赛数据。':relayHost()?'直连时双方可见网络地址。房主向中转登记房号，直连失败时由中转转发比赛数据。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
       if(s.companion)get('.room-privacy').textContent='公网直连时好友可见辅助手机的网络地址。只向可信好友发送游戏邀请。'
       button('Public').disabled=button('Quick').disabled=!online||!!s.companion
       button('Refresh').disabled=d.status==='connecting'&&!d.sleeping

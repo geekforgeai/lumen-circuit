@@ -13,8 +13,19 @@ const HZ=60
 const GRACE=15 // frames of jitter before a missing command becomes neutral
 const BUFFER=2.5 // Keep side-by-side cars visible at 200 km/h.
 const HISTORY=GRACE*3
+// A relayed command and its authoritative echo cross the relay twice.
+// Extend only local buffers. Never enlarge packets or accept future input.
+const RELAY_GRACE=72
+const RELAY_HISTORY=132
 const LIMIT=10*60*HZ
 const RESET=1<<11
+
+// A lobby RTT can contain a long WebGL stall. If the route improves before
+// GO, the local clock must still stay inside the host's future-frame limit.
+export function startCompensation(ping:number){
+  return Math.min(140,ping/2)
+}
+
 // Even a completely idle keyboard has a manual spray binding. Omitting
 // these flags would select the offline AI's automatic single-spray path.
 const neutral:DriveInput={throttle:false,brake:false,steer:0,drift:false,nitro:false,spray:false,autoSpray:false}
@@ -128,7 +139,8 @@ function advance(r:Driver,word:number){
  * Only the host simulates the other drivers and awards gates and finishes.
  * All clocks passed to tick are milliseconds since the shared GO signal.
  */
-export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:number,drive:Drive){
+export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:number,drive:Drive,
+  relayIds:ReadonlySet<number>=new Set()){
   const host=self===0
   const codec=checkpoints(drive)
   const roster=players.slice().sort((a,b)=>a.id-b.id)
@@ -143,6 +155,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     return {player,drive:d,frame:0,times:[],commands:new Map(),status,trail:[status]}
   })
   const me=grid.find(r=>r.player.id===self)!
+  const history=relayIds.has(self)?RELAY_HISTORY:HISTORY
   let now=0,renderFrame=0,requestedReset=false,serial=0
   const finished=(s:Status)=>s.times.length===laps
   const stopped=(r:Driver)=>r.status.dnf||finished(r.status)
@@ -162,6 +175,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     const target=Math.min(now,end)
     for(const r of grid){
       if((!host && r!==me) || stopped(r))continue
+      const wait=relayIds.has(r.player.id)?RELAY_GRACE:GRACE
       while(r.frame<target && r.times.length<laps){
         const next=r.frame+1
         let word=0
@@ -177,11 +191,11 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
           }
           if(!host){
             r.commands.set(next,word)
-            r.commands.delete(next-HISTORY)
+            r.commands.delete(next-history)
           }
         }else{
           const received=r.commands.get(next)
-          if(received===undefined && next>now-GRACE)break
+          if(received===undefined && next>now-wait && now<LIMIT+GRACE)break
           word=received??0
           r.commands.delete(next)
         }
@@ -249,7 +263,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
       r.frame=frame
       r.times=times.slice()
       for(const f of r.commands.keys())if(f<=frame)r.commands.delete(f)
-      if(!stopped(r) && predicted-frame<=HISTORY){
+      if(!stopped(r) && predicted-frame<=history){
         while(r.frame<predicted && r.times.length<laps)advance(r,r.commands.get(r.frame+1)??0)
       }
     }

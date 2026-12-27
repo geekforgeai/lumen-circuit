@@ -5,8 +5,18 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {strToU8,zipSync} from 'fflate'
 import assert from 'node:assert/strict'
 
-const html=(await readFile('dist/逐光环线.html','utf8'))
+let html=(await readFile('dist/逐光环线.html','utf8'))
   .replace(/<meta name="lumen-lobby" content="[^"]+">/,'<meta name="lumen-lobby" content="self"><meta name="lumen-host" content="makers">')
+// Only the mainland site should advertise its relay, never the portable
+// HTML or the LAN archive supplied alongside it.
+const relay=process.env.LUMEN_MAKERS_RELAY_ORIGIN||''
+if(relay){
+  assert.ok(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relay)&&new URL(relay).origin===relay,
+    'LUMEN_MAKERS_RELAY_ORIGIN must be an HTTPS origin')
+  assert.ok(!html.includes('<meta name="lumen-relay"'),'Choose only one relay setting')
+  html=html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relay}">`)
+  assert.ok(html.includes(`<meta name="lumen-relay" content="${relay}">`))
+}
 assert.ok(html.includes('<meta name="lumen-lobby" content="self">'))
 assert.ok(!html.includes('chatgpt.site'))
 assert.ok(Buffer.byteLength(html)<25*1024*1024)

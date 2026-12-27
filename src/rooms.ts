@@ -1,10 +1,12 @@
 import type { CourseId } from './catalog'
 import type { createDrive, DriveInput, Track } from './drive'
-import { createNetRace, type NetPlayer, type NetStanding } from './net-race'
+import { createNetRace, startCompensation, type NetPlayer, type NetStanding } from './net-race'
 import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, version, type Lobby } from './net-protocol'
-import { openLink, type Link, type Packet } from './link'
+import { networkMode, openLink, type Link, type Packet } from './link'
 import { createDirectory, type Pair, type RoomKind } from './directory'
 import { onlineHost,relayHost } from './endpoint'
+import { directSupport } from './transport'
+import { probeRelay } from './relay-probe'
 import { createRoomView } from './room-view'
 
 type Hooks={
@@ -35,6 +37,7 @@ export function createRooms(hooks:Hooks){
   let kind:RoomKind='private',quickCourse:CourseId|'any'='any'
   let pair:Pair|undefined,queuedSince=0,avoid='',deadline=0,countdown=0
   let queueClock:number|undefined,failedPairs=0
+  let warming:AbortController|undefined
   const directory=createDirectory(assignment)
   let companion=false,sealed=false
   const routes=new Set<'direct'|'relay'>()
@@ -57,6 +60,26 @@ export function createRooms(hooks:Hooks){
       if(!name)return
       try{localStorage.setItem('lumen.friend.name',name)}catch{}
       queuedSince=now();quickCourse=course;kind='quick';message='';code=''
+      // A relay-only player cannot meet the quick-match host deadline
+      // during a cold start. Wait outside the queue and allow cancellation.
+      const relay=networkMode()==='online'?relayHost():''
+      if(relay&&!onlineHost()&&directSupport()){
+        const probe=new AbortController()
+        warming=probe
+        message='正在连接中转，首次唤醒约需 1 分钟，就绪后自动匹配'
+        void probeRelay(relay,probe.signal,75000).then(ms=>{
+          if(probe.signal.aborted)return
+          warming=undefined
+          if(ms===undefined){
+            endQueue()
+            message='中转暂无响应，请稍后重试或检查网络诊断'
+          }else{
+            message=''
+            queuedSince=now()
+          }
+          show()
+        })
+      }
       queueClock=window.setInterval(()=>{if(phase==='home'||phase==='connecting')show()},1000)
       show()
     },
@@ -95,7 +118,7 @@ export function createRooms(hooks:Hooks){
     return {id:self,name,car,paint,kit,profile}
   }
   function announce(){
-    if(companion||sealed||phase==='loading'||phase==='race'||phase==='results'){
+    if(warming||companion||sealed||phase==='loading'||phase==='race'||phase==='results'){
       directory.pause()
     }else if(kind==='quick'){
       directory.set({op:'quick',course:quickCourse,code:pair?.code,ready:!!pair?.host&&phase==='lobby',avoid:avoid||undefined})
@@ -105,7 +128,7 @@ export function createRooms(hooks:Hooks){
     }else directory.set({op:'live'})
   }
   function assignment(next?:Pair){
-    if(kind==='quick'&&directory.state.status==='online'&&
+    if(!warming&&kind==='quick'&&directory.state.status==='online'&&
       (phase==='home'||phase==='connecting'||phase==='lobby')){
       // A transient loss of directory presence must not split a connected grid.
       const connected=phase==='lobby'&&(host||upstream&&me()?.online)&&lobby.players.filter(p=>p.online).length>=2
@@ -153,6 +176,7 @@ export function createRooms(hooks:Hooks){
   }
   function endQueue(){
     clearInterval(queueClock)
+    warming?.abort();warming=undefined
     kind='private';avoid='';failedPairs=0
   }
   function toDirectory(){
@@ -337,6 +361,9 @@ export function createRooms(hooks:Hooks){
       if(p.t==='retire')game?.retire(id)
     }
   }
+  function cloudRelay(link?:Link){
+    return link?.route==='relay'&&networkMode()==='online'&&!!relayHost()
+  }
   function guestPacket(p:Packet){
     if(p.t==='reject'){
       fail(typeof p.reason==='string'&&Object.hasOwn(failures,p.reason)?failures[p.reason]:'无法加入此房间')
@@ -357,7 +384,7 @@ export function createRooms(hooks:Hooks){
         return
       }
       if(game&&p.playing&&round===p.round&&Number.isFinite(p.go)){
-        go=now()+(Number(p.go)-p.time)-Math.min(140,me()!.ping/2)
+        go=now()+(Number(p.go)-p.time)-startCompensation(me()!.ping)
         if(phase==='loading')launch()
         if(retiring)upstream?.send({t:'retire',round})
       }
@@ -393,7 +420,7 @@ export function createRooms(hooks:Hooks){
     if(p.t==='go'&&phase==='loading'&&game&&typeof p.at==='number'&&Number.isFinite(p.at)&&typeof p.sent==='number'&&Number.isFinite(p.sent)){
       // The WebGL warmup may have queued old pings. Start timing from the
       // freshly received launch message and compensate only its transit time.
-      go=now()+(p.at-p.sent)-Math.min(140,me()!.ping/2)
+      go=now()+(p.at-p.sent)-startCompensation(me()!.ping)
       if(Math.abs(go-now())>15000)return fail('发车时间不同步，请重新入房')
       launch()
     }else if(p.t==='state'&&phase==='race'&&game){
@@ -415,7 +442,11 @@ export function createRooms(hooks:Hooks){
       const world=await hooks.load(lobby.course)
       if(phase!=='loading'||round!==current||ticket!==key)return
       raceLaps=lobby.laps
-      game=createNetRace(world.track,lobby.players,self,raceLaps,world.drive)
+      const relayIds=new Set<number>()
+      if(host){
+        for(const [id,slot] of guests)if(cloudRelay(slot.link))relayIds.add(id)
+      }else if(cloudRelay(upstream))relayIds.add(self)
+      game=createNetRace(world.track,lobby.players,self,raceLaps,world.drive,relayIds)
       if(host){loaded.add(0);launch()}
       else upstream?.send({t:'loaded',round})
     }catch(e){

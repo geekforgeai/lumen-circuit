@@ -1,6 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs'
 import {object,randomKey} from './net-protocol.ts'
-import {onlineHost,relayHost} from './endpoint.ts'
+import {directoryHost,onlineHost,relayHost} from './endpoint.ts'
 import {directSupport,openDual} from './transport.ts'
 import {assisted,assistedLink} from './companion.ts'
 import {openLan} from './lan-link.ts'
@@ -35,7 +35,10 @@ export function openLink(code:string,host:boolean,events:Events,credential?:stri
   const relay=mode==='online'?relayHost():''
   if(relay){
     const rtc=directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false)
-    return openDual(host,events,rtc,e=>openLan(code,host,e,relay,credential,true))
+    // Only a combined lobby and relay verify room ownership together.
+    // An external relay gets a fresh room key, never the lobby credential.
+    const owner=relay===directoryHost()?credential:undefined
+    return openDual(host,events,rtc,e=>openLan(code,host,e,relay,owner,true))
   }
   return openDirect(code,host,events,mode==='rtc')
 }
