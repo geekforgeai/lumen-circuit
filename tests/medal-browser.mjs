@@ -11,7 +11,7 @@ import {createRankRecorder} from '../src/rank-replay.ts'
 import {officialRuns} from '../src/medal-runs.ts'
 import {medalTime} from '../src/medal.ts'
 import {createLapDriver} from './lapDriver.ts'
-import {installClock} from './race-clock.mjs'
+import {freezeAtCountdown,installClock} from './race-clock.mjs'
 
 const site=new URL('http://127.0.0.1'),origins=new Set()
 const server=createGameServer({site,origins},await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8'))
@@ -112,8 +112,8 @@ async function lap(blocks,official){
     }
   }
   for(const code of [...held,'ArrowUp'])await p.keyboard.up(code)
-  await p.evaluate(()=>window.resumeFrames())
   if(await p.isVisible('#skipShot'))await p.click('#skipShot')
+  await p.evaluate(()=>window.resumeFrames())
   await p.waitForSelector('#medalResult[open][data-page=result]')
 }
 async function desktop({blocks,time}){
@@ -126,6 +126,7 @@ async function desktop({blocks,time}){
   await act('ghost')
   assert.equal(await p.innerText('.mv-target'),medalTime(officialRuns('harbor','manual')[2].time))
   await shot('preview')
+  await freezeAtCountdown(p)
   await act('start')
   await lap(blocks,true)
   assert.equal(await p.innerText('#medalResultTitle'),'首获金牌')
@@ -141,6 +142,7 @@ async function desktop({blocks,time}){
   await result('next')
   assert.match(await p.innerText('.mr-name'),/官方幽灵.*白金/)
   await result('next')
+  await freezeAtCountdown(p)
   await result('start')
   await lap(blocks,false)
   assert.match(await p.textContent('.mr-rival'),/落后\s*夜航星\s*1\.00/)
@@ -172,13 +174,14 @@ async function mobile(){
   assert.equal(await p.innerText('.mv-target'),medalTime(officialRuns('bridge','assist')[1].time))
   await act('next')
   await shot('mobile-preview')
+  await freezeAtCountdown(p)
   await act('start')
   await freeze()
   await p.evaluate(()=>window.tick(4200,200))
   assert.ok(Number(await p.innerText('#km'))>30)
   await shot('mobile-race')
-  await p.evaluate(()=>window.resumeFrames())
   await p.tap('#pauseRace')
+  await p.evaluate(()=>window.resumeFrames())
   await p.locator('#choices button').filter({hasText:'返回奖牌'}).tap()
   await p.waitForSelector('#medalView[open][data-page=ghost]')
   await act('home')
@@ -189,11 +192,12 @@ async function mobile(){
   assert.equal(await p.inputValue('[data-medal=kind]'),'assist')
   // Finish an assisted touch lap on the empty board, then lose network
   // access. A failed lookup must still offer a playable official target.
+  await freezeAtCountdown(p)
   await act('start')
   await freeze()
   for(let i=0;i<33&&!await p.isVisible('#skipShot');i++)await p.evaluate(()=>window.tick(2400,200))
-  await p.evaluate(()=>window.resumeFrames())
   if(await p.isVisible('#skipShot'))await p.tap('#skipShot')
+  await p.evaluate(()=>window.resumeFrames())
   await p.waitForSelector('#medalResult[open][data-page=result]')
   await shot('mobile-result')
   await p.context().setOffline(true)

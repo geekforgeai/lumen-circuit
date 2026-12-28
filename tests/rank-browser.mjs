@@ -5,7 +5,7 @@ import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {chromium} from 'playwright-core'
 import {createGameServer} from '../server/http.mjs'
-import {installClock} from './race-clock.mjs'
+import {freezeAtCountdown,installClock} from './race-clock.mjs'
 
 const site=new URL('http://127.0.0.1'),origins=new Set()
 const server=createGameServer({site,origins},await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8'))
@@ -83,8 +83,8 @@ async function lap({p,click,touch,act},label,{delay=false,target=false,best=fals
     await tick(p,2400)
   }
   if(!touch)await p.keyboard.up('ArrowUp')
-  await p.evaluate(()=>window.resumeFrames())
   if(await p.isVisible('#skipShot'))await click('#skipShot')
+  await p.evaluate(()=>window.resumeFrames())
   await p.waitForSelector(screen('result'))
   if(retry){
     await p.waitForSelector('.rv-error')
@@ -117,8 +117,9 @@ async function inspectGhost({p,click}){
   assert.match(await p.innerText('#names'),/星澜/)
   await shot(p,'rival')
   await p.keyboard.up('ArrowUp')
-  await p.evaluate(()=>window.resumeFrames())
   await click('#pauseRace')
+  await p.evaluate(()=>window.resumeFrames())
+  await freezeAtCountdown(p)
   await p.locator('#choices button').filter({hasText:'重新开始'}).click()
   await p.waitForSelector('#wait',{state:'hidden',timeout:45000})
 }
@@ -174,6 +175,7 @@ try{
   assert.ok(!await a.p.isVisible('#race'))
   assert.equal(attempts,0)
   await a.act('start')
+  await freezeAtCountdown(a.p)
   await a.click('#rankAccept')
   const first=await lap(a,'desktop',{delay:true,retry:true})
   assert.equal(attempts,2)
@@ -201,6 +203,7 @@ try{
   await b.act('friend')
   await b.p.waitForSelector(control('friend')+'[title="已申请"]:disabled')
   await b.act('rival')
+  await freezeAtCountdown(b.p)
   await b.click('#rankAccept')
   const second=await lap(b,'mobile',{target:true})
   assert.ok(second<first)
@@ -220,6 +223,7 @@ try{
   await a.p.waitForSelector(row(b.uid))
   await a.act('all')
   await shot(a.p,'board')
+  await freezeAtCountdown(a.p)
   await a.act('rival')
   await inspectGhost(a)
   const improved=await lap(a,'personal-best',{target:true,best:true})

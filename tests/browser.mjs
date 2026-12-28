@@ -4,6 +4,7 @@ import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {chromium} from 'playwright-core'
+import {freezeAtCountdown} from './race-clock.mjs'
 await mkdir('.review',{recursive:true})
 const browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headless:true,args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
 const url=pathToFileURL(resolve('dist/逐光环线.html')).href
@@ -14,6 +15,7 @@ async function open(mobile){
   const p=await browser.newPage({
     viewport:mobile?{width:844,height:390}:{width:1280,height:720},
     deviceScaleFactor:process.env.CI?0.5:1,hasTouch:mobile,isMobile:mobile,
+    reducedMotion:'no-preference',
   })
   p.on('console',msg=>{if(msg.type()==='error'){console.log(msg.text().slice(0,300));faults.push(msg.text())}})
   p.on('pageerror',e=>{faults.push(e.message);console.log(e)})
@@ -23,7 +25,7 @@ async function open(mobile){
     window.requestAnimationFrame=fn=>{
       if(fn.name===undefined) return original(fn)
       if(window.testClock) return window.queue.push(fn)
-      return original(fn)
+      return original(t=>window.testClock?window.queue.push(fn):fn(t))
     }
     window.queue=[]
     window.freeze=()=>{window.testClock=performance.now()}
@@ -76,12 +78,13 @@ const begin=async(p,sprint=false)=>{
     await p.click('#sprint')
     await p.click('[data-level="easy"]')
     await shot(p,'difficulty')
+    await freezeAtCountdown(p)
     await p.click('#choices button:first-child')
   }else await p.locator('#start').click()
   await freezeRace(p)
   if(sprint){
     await step(p,500)
-    assert.ok(await p.isVisible('#skipGrid'))
+    assert.ok(await p.isVisible('#skipGrid'),'opening shot at 500 ms')
     assert.equal(await p.locator('#gridShot i:visible').count(),5)
     assert.equal(await p.textContent('#km'),'0')
     await shot(p,'grid')
@@ -542,6 +545,7 @@ async function mobilePacing(){
   await p.tap('#visuals')
   for(const key of ['economy','compact'])await p.locator('[data-view="'+key+'"]').nth(1).tap()
   await p.tap('#choices button')
+  await freezeAtCountdown(p)
   await p.tap('#start')
   await freezeRace(p)
   const sample=await p.evaluate(()=>{
@@ -714,13 +718,16 @@ async function showroom(){
     await tap('[data-course="'+id+'"]')
     await tap(pack?'[data-event="race"]':'[data-event="trial"]')
     await shot(p,'stage-select-'+id)
+    await freezeAtCountdown(p)
     await tap('#courseConfirm')
     if(pack){
       assert.ok((await p.textContent('#content')).includes(name))
       await tap('#choices button:first-child')
     }
     await freezeRace(p)
-    await step(p,1500)
+    await step(p,1150)
+    if(pack)assert.ok(await p.isVisible('#skipGrid'),'grid visible before the cut')
+    await step(p,350)
     assert.equal(await p.isVisible('#skipGrid'),false,'return to chase view before GO')
     if(pack)assert.equal(await p.textContent('#km'),'0')
     await step(p,1700)
@@ -767,6 +774,7 @@ async function quietGrid(){
     }
     await p.tap('#sprint')
     await p.tap('[data-level="easy"]')
+    await freezeAtCountdown(p)
     await p.tap('#choices button:first-child')
     await freezeRace(p)
     await step(p,300)

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {unzipSync} from 'fflate'
 import {chromium} from 'playwright-core'
-import {installClock} from './race-clock.mjs'
+import {freezeAtCountdown,installClock} from './race-clock.mjs'
 
 const standalone=new URL('../dist/逐光环线.html',import.meta.url)
 const site='https://race.test/'
@@ -151,6 +151,7 @@ async function check(mobile){
     await click('#carConfirm')
     assert.equal((await state()).count,before,'garage must not restart the music')
     await click('#assist')
+    await freezeAtCountdown(p)
     await click('#start')
     await p.waitForSelector('#race:visible',{timeout:45000})
     await p.evaluate(()=>window.freeze())
@@ -187,8 +188,8 @@ async function check(mobile){
     console.log('Drift',sliding)
     if(touch)await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
     else for(const key of ['Shift','ArrowRight','ArrowUp'])await p.keyboard.up(key)
-    await p.evaluate(()=>window.resumeFrames())
     await click('#pauseRace')
+    await p.evaluate(()=>window.resumeFrames())
     await wait(()=>window.mixState().live===0)
     await p.locator('#choices button').filter({hasText:'声音设置'}).click()
     await wait(()=>Math.abs(window.mixState().duration-38.4)<.001)

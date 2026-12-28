@@ -28,8 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify
-      - name: Exercise desktop and touch controls in Chrome
-        run: npm run test:browser
+      - name: Exercise desktop controls in Chrome
+        run: npm run test:browser -- --desktop
       - name: Check portable and Makers music, touch controls and playback settings
         run: npm run test:audio
       - name: Save the portable game
@@ -51,6 +51,35 @@ jobs:
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: _site
+
+  # Software WebGL can take several minutes per lap. Keep full-race
+  # coverage in independent jobs and require every suite before publishing.
+  driving:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [race, touch, challenges]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Exercise six-car competition or touch controls
+        if: matrix.suite != 'challenges'
+        run: npm run test:browser -- --${{ matrix.suite }}
+      - name: Race desktop and touch drivers on the local leaderboard
+        if: matrix.suite == 'challenges'
+        run: npm run test:rank
+      - name: Race official ghosts and check private medal progression
+        if: matrix.suite == 'challenges'
+        run: npm run test:medals
 
   multiplayer:
     runs-on: ubuntu-latest
@@ -79,13 +108,9 @@ jobs:
         run: npm run test:lobby
       - name: Test friend requests, invitations, rematches and touch interactions
         run: npm run test:social
-      - name: Race desktop and touch drivers on the local leaderboard
-        run: npm run test:rank
-      - name: Race official ghosts and check private medal progression
-        run: npm run test:medals
 
   deploy:
-    needs: [verify, multiplayer]
+    needs: [verify, driving, multiplayer]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
