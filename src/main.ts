@@ -185,7 +185,7 @@ function queuePress(action:Control){
   if(action==='left'||action==='right')lastDirection=action==='right'?1:-1
   if(mode!=='drive')return
   if(action==='spray')queuedSprays=Math.min(2,queuedSprays+1)
-  else if(action==='left'||action==='right'||action==='drift'||action==='nitro')taps.add(action)
+  else if(action==='left'||action==='right'||action==='brake'||action==='drift'||action==='nitro')taps.add(action)
 }
 function settings(){
   clear()
@@ -220,7 +220,6 @@ let backAction=hide
 function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
   backAction=back
   el('panel').className=''
-  el('panel').scrollTop=0
   el('heading').textContent=title
   el('content').innerHTML=html
   el('choices').replaceChildren()
@@ -233,6 +232,8 @@ function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
   })
   overlay.hidden=false
   controls.hidden=true
+  el('panel').scrollTop=0
+  el('content').scrollTop=0
   ;(el('choices').firstElementChild as HTMLButtonElement)?.focus({preventScroll:true})
 }
 function row(label:string,value:string){return '<div class="row"><b>'+label+'</b><i>'+value+'</i></div>'}
@@ -246,7 +247,7 @@ function visuals(){
   panel('画面设置',settings.map(([key,label,off,on])=>
     '<div class="row viewRow"><b>'+label+'</b><div role="group" aria-label="'+label+'">'+
     [off,on].map((name,i)=>'<button type="button" data-view="'+key+'" aria-pressed="'+(display[key]===!!i)+'">'+name+'</button>').join('')+
-    '</div></div>').join('')+'<p>精简模式隐藏小地图和键位表。雨夜只改变画面，不影响抓地力。</p>',
+    '</div></div>').join('')+'<p>精简模式隐藏小地图和键位表，减少操作提示。流畅模式降低渲染分辨率。</p>',
     [['完成',hide]])
   for(const [key] of settings){
     const buttons=el('content').querySelectorAll<HTMLButtonElement>('[data-view="'+key+'"]')
@@ -647,7 +648,7 @@ async function prepareWorld(course:CourseId|'practice',online=false){
     onlineWorld=online||!!challenge
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(challenge?.choice??chosen).course)
   }else world.resize()
-  world.setScale(display.economy?.75:budget.scale)
+  world.setScale(budget.effectiveScale(display.economy))
   take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
   world.traffic([])
   world.drive.profile=drivingProfile()
@@ -1055,13 +1056,14 @@ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
 function readInput():DriveInput{
   if(rooms.race&&(!overlay.hidden||document.hidden||portrait.matches))return resting
-  const brake=isDown('brake')
+  const brake=isDown('brake')||taps.has('brake')
   const left=isDown('left'),right=isDown('right')
+  const tapped=taps.has('left')||taps.has('right')
   const current={
     throttle:!brake&&(touch||isDown('throttle')),
     brake,
-    steer:drivingProfile()!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
-      :Number(right)-Number(left)||Number(taps.has('right'))-Number(taps.has('left')),
+    steer:drivingProfile()!=='assist'?steeringAxis(left,right,lastDirection,tapped)
+      :left||right?Number(right)-Number(left):tapped?lastDirection:0,
     drift:isDown('drift')||taps.has('drift'),driftTap:taps.has('drift'),
     nitro:isDown('nitro'),nitroTap:taps.has('nitro'),
     spray:isDown('spray'),sprayTap:queuedSprays>0,autoSpray:autoSpray()
@@ -1131,10 +1133,12 @@ function frame(now:number){
       else if(d.nitro>nitro)audio.cue('boost')
       audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
         world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s),
-        !isDown('brake')&&(touch||isDown('throttle')),d.airborne)
+        !isDown('brake')&&(touch||isDown('throttle')),d.airborne,d.nitro)
     }
   }
-  if(!display.economy&&!document.hidden&&budget.sample(dt))world.setScale(budget.scale)
+  if(!document.hidden&&(!display.economy||touch)&&budget.sample(dt,touch)){
+    world.setScale(budget.effectiveScale(display.economy))
+  }
   syncRace(mode==='drive')
   world.render(Math.min(dt,.12))
   if(!live && !studio?.drill && d.lap>(race?3:1))finish()

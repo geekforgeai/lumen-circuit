@@ -11,6 +11,7 @@ import { createDrive } from './drive'
 import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
 import { createBridgeRain } from './bridge-rain'
+import { MobileFrames } from './render-budget'
 import { angleGap,ChaseMotion } from './chase-motion'
 import type { FinishFrame } from './finish-take'
 import skyURL from './assets/sky.png'
@@ -121,7 +122,9 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
 }
 
 export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true) {
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+  const mobile=matchMedia('(pointer:coarse)').matches
+  const frames=mobile?new MobileFrames():undefined
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:mobile?'default':'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
   const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course==='practice'?'harbor':course)
@@ -143,6 +146,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   let visualTime=0,scale=1,apexLift:number|undefined
   const chase=new ChaseMotion()
   function resize() {
+    frames?.reset()
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
     const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(2150000/(w*h))) * scale
     // Allocate the drawing buffer once per change, even when both the
@@ -153,6 +157,11 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     camera.updateProjectionMatrix()
   }
   function render(dt:number,frame?:TrainingFrame,overhead=false) {
+    if(frames&&!frame){
+      const delta=frames.draw(dt,d.elapsed)
+      if(delta===undefined)return
+      dt=delta
+    }
     visualTime+=dt
     const state=frame??d
     const {s,offset,speed,heading,steer,drift,boost}=state
@@ -240,6 +249,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     renderer.render(scene,camera)
   }
   function resetView(){
+    frames?.reset()
     apexLift=undefined;chase.reset()
     fx.reset()
     weather?.reset()
@@ -252,8 +262,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     render(0)
   }
   function setScale(n:number){fx.setQuality(n);if(n!==scale){ scale=n;resize() } }
+  // prepareWorld sets the chosen quality and handling, then calls reset().
+  // Drawing here as well used to submit a redundant full-size startup frame.
   resize()
-  reset()
   function dispose(){
     weather?.dispose()
     const textures=new Set<T.Texture>()

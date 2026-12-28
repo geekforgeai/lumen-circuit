@@ -1,8 +1,4 @@
 /* Driving school and telemetry share the race palette. */
-#actions{top:26%;gap:.72rem}
-#actions button{height:4.42rem}
-#actions #training{background:linear-gradient(105deg,#053960f7,#0068a5ed);border-color:#76fbff}
-#training svg{color:#ffe24c}
 #keys kbd.held{background:#41eeff;color:#012649;border-color:#acfbff;box-shadow:0 0 .5em #38ebff77}
 #keys #driftKey.held{color:#062046;background:var(--y)}
 #school{font:inherit;position:fixed;inset:0;margin:auto;width:min(88vw,79rem);max-height:96dvh;
@@ -73,8 +69,6 @@
 .legend b{color:#ffdf33}.legend i{color:#ff817e;font-style:normal}
 #exitReplay{margin-left:auto;border-color:var(--c)}
 @media (max-height:520px){
-  #actions{top:26.5%;gap:.65rem}
-  #actions button{font-size:2.14rem;height:4.5rem}
   #school{padding:1.5rem 2.2rem;width:min(92vw,83rem)}
   .drills{margin:.9rem 0;gap:1.8rem}
   #school footer{padding-top:.9rem}
@@ -97,8 +91,4 @@
   .drills{margin:.5rem 0}
   #school footer{padding-top:.5rem}
   #telemetry{line-height:1.3;font-size:9px}
-}
-@media (max-aspect-ratio:14/10) and (orientation:landscape){
-  #actions{top:32%}
-  .identity{left:66%}
 }

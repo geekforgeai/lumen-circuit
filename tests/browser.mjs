@@ -499,6 +499,63 @@ async function touchLayout(p,send){
   await p.tap('#bindingCancel')
   return custom
 }
+async function mobilePacing(){
+  const p=await open(true)
+  await p.setViewportSize({width:568,height:320})
+  const visiblePath=selector=>p.locator(selector).evaluate(path=>getComputedStyle(path).display!=='none')
+  await p.tap('#audio')
+  assert.ok(await visiblePath('#audio .off')&&!await visiblePath('#audio .wave'))
+  await p.tap('#audio')
+  assert.ok(await visiblePath('#audio .wave')&&!await visiblePath('#audio .off'))
+  await p.tap('#guide')
+  const content=p.locator('#content')
+  assert.ok(await content.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>0}))
+  await p.tap('#close')
+  await p.tap('#guide')
+  assert.equal(await content.evaluate(el=>el.scrollTop),0)
+  await p.tap('#close')
+  await p.setViewportSize({width:844,height:390})
+  await p.tap('#visuals')
+  for(const key of ['economy','compact'])await p.locator('[data-view="'+key+'"]').nth(1).tap()
+  await p.tap('#choices button')
+  await p.tap('#start')
+  await freezeRace(p)
+  const sample=await p.evaluate(()=>{
+    for(let i=0;i<24&&document.querySelector('#count').textContent!=='GO!';i++)window.tick(160,160)
+    const canvas=document.querySelector('#world')
+    // Count actual WebGL frame clears in the built game. A 120 Hz
+    // animation clock should still advance one second of 60 Hz physics.
+    const gl=canvas.getContext('webgl2'),clear=gl.clear
+    let draws=0
+    gl.clear=function(mask){if(mask&gl.COLOR_BUFFER_BIT)draws++;return clear.call(this,mask)}
+    for(let i=0;i<120;i++)window.tick(1000/120,16)
+    gl.clear=clear
+    return {draws,km:Number(document.querySelector('#km').textContent),
+      time:document.querySelector('#time').textContent,tip:document.querySelector('#tip').textContent}
+  })
+  assert.ok(sample.draws>=59&&sample.draws<=61,JSON.stringify(sample))
+  assert.match(sample.time,/00:0(0\.9[6789]|1\.00)/)
+  assert.doesNotMatch(sample.tip,/按方向键转向/)
+  assert.ok(sample.km>15)
+  // Both edges of the brake tap occur between ticks.
+  await p.tap('#touch [data-key="KeyS"]')
+  await step(p,17)
+  const slowed=Number(await p.textContent('#km'))
+  assert.ok(slowed<sample.km,'missed short brake tap')
+  await step(p,100)
+  assert.ok(Number(await p.textContent('#km'))>slowed,'brake stayed held')
+  const sizes=await p.evaluate(()=>{
+    const c=document.querySelector('#world'),width=c.width
+    // Recover from the slow countdown, then apply sustained 20 Hz load.
+    for(let i=0;i<65;i++)window.tick(1000/60,20)
+    const before=c.width
+    for(let i=0;i<90;i++)window.tick(50,50)
+    return {width,before,after:c.width}
+  })
+  assert.ok(sizes.after<sizes.before&&Math.abs(sizes.after/sizes.before-.625/.75)<.01,JSON.stringify(sizes))
+  console.log('Mobile 120 Hz draws',sample.draws,'quick brake',sample.km,slowed,'20 Hz drawing buffer widths',sizes)
+  await p.close()
+}
 async function mobile(){
   const p=await open(true)
   const session=await p.context().newCDPSession(p)
@@ -871,13 +928,14 @@ async function training(touch){
 }
 try{
   if(process.argv.includes('--offline-rank'))await offlineRank()
+  else if(process.argv.includes('--pacing'))await mobilePacing()
   else if(process.argv.includes('--visuals'))await visualOptions()
   else if(process.argv.includes('--training')){await training(false);await training(true)}
   else if(process.argv.includes('--showroom'))await showroom()
   else{
     if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false);await offlineRank()}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true);await visualOptions()}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobilePacing();await mobile();await showroom();await training(true);await visualOptions()}
   }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

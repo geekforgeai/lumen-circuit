@@ -11,8 +11,14 @@ export class RenderBudget {
     this.seconds=this.frames=this.slow=this.stable=0
   }
 
-  sample(dt:number){
-    if(dt<=0)return false
+  // The manual "smooth" option sets a ceiling. A phone that is already
+  // struggling there should still be able to reduce the GPU workload.
+  effectiveScale(economy:boolean){
+    return economy?Math.min(.75,this.scale):this.scale
+  }
+
+  sample(dt:number,mobile=false){
+    if(!(dt>0 && Number.isFinite(dt)))return false
     this.seconds+=Math.min(dt,.1)
     this.frames++
     if(dt>.04)this.slow++
@@ -23,11 +29,37 @@ export class RenderBudget {
     this.frames=this.slow=this.seconds=0
     this.stable=recovered?this.stable+1:0
     const previous=this.scale
-    if(strained)this.scale=Math.max(.75,this.scale-.125)
+    // Only go below the old floor on sustained sub-24 fps mobile runs.
+    // An isolated slow frame and steady 30 Hz displays never trigger this.
+    if(strained){
+      const floor=mobile&&fps<24?.625:.75
+      if(this.scale>floor)this.scale=Math.max(floor,this.scale-.125)
+    }
     else if(this.stable>=4){
       this.scale=Math.min(1,this.scale+.0625)
       this.stable=0
     }
     return this.scale!==previous
+  }
+}
+
+// Mobile displays can refresh twice per physics step. Advance the camera
+// and particles by all elapsed time, but only submit each new pose once.
+// During the start lights keep the animated scenery alive at 30 Hz.
+export class MobileFrames {
+  private elapsed?:number
+  private pending=0
+  reset(){
+    this.elapsed=undefined
+    this.pending=0
+  }
+  draw(dt:number,elapsed:number):number|undefined{
+    if(dt===0)this.reset()
+    this.pending+=dt
+    if(this.elapsed===elapsed&&this.pending<1/30-1e-6)return
+    const delta=this.pending
+    this.pending=0
+    this.elapsed=elapsed
+    return delta
   }
 }
