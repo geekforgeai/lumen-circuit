@@ -52,7 +52,8 @@ export class Soundtrack {
   private loading=new Set<Track>()
   private voice?:Voice
   private tails=new Map<Track,Voice&{stopAt:number}>()
-  private offset={lobby:0,race:0}
+  // A null playhead means a new race, even if the previous one is fading.
+  private offset:Record<Track,number|null>={lobby:0,race:null}
   private duck=0
   private level=-1
   private urls:Record<Track,string>
@@ -85,7 +86,7 @@ export class Soundtrack {
   }
   setScene(scene:Scene){
     if(scene===this.scene)return
-    if(scene==='lobby')this.offset.race=0
+    if(scene==='lobby')this.offset.race=null
     this.scene=scene
     this.duck=0
     this.sync()
@@ -119,7 +120,7 @@ export class Soundtrack {
       const seconds=old.source.buffer!.duration
       // Continue a paused lap or a muted menu on the same beat. Begin a
       // fresh race from its opening riff after leaving the previous event.
-      this.offset[old.track]=old.track==='race'&&track==='lobby'?0:(now-old.started)%seconds
+      this.offset[old.track]=old.track==='race'&&track==='lobby'?null:(now-old.started)%seconds
       const fade=active?.13:.017
       old.envelope.gain.setTargetAtTime(0,now,fade)
       const stopAt=now+fade*7
@@ -161,12 +162,20 @@ export class Soundtrack {
     const now=c.currentTime
     const tail=this.tails.get(track)
     if(tail&&tail.stopAt>now){
-      // Resuming inside the fade must not replay the last beat over itself.
-      offset=(now-tail.started)%buffer.duration
-      envelope.gain.value=tail.envelope.gain.value
-      tail.source.stop(now)
+      if(offset===null){
+        // A quick rematch starts at the opening. Silence the old beat
+        // before the new one becomes audible, with a short anti-click ramp.
+        tail.envelope.gain.setTargetAtTime(0,now,.005)
+        tail.source.stop(Math.min(tail.stopAt,now+.035))
+      }else{
+        // Resuming inside the fade must not replay the last beat over itself.
+        offset=(now-tail.started)%buffer.duration
+        envelope.gain.value=tail.envelope.gain.value
+        tail.source.stop(now)
+      }
       this.tails.delete(track)
     }
+    offset??=0
     source.start(now,offset)
     this.voice={track,source,envelope,started:now-offset}
     this.balance()

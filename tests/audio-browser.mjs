@@ -121,7 +121,8 @@ async function check(mobile){
       await slider.fill('44')
     }
     const level=Number(await slider.inputValue())
-    assert.ok(level>=40&&level<65)
+    if(mobile)assert.ok(level>=50&&level<65,'swiping must change the 40% default')
+    else assert.equal(level,44)
     await p.locator('#effectsVolume').fill('73')
     await toggle('effects')
     assert.equal(await on('music'),'true')

@@ -99,9 +99,10 @@ test('music uses smooth gain changes, suspends in background, resumes on beat an
   assert.equal(sources.at(-1)?.offset,4)
   music.setScene('lobby')
   assert.equal(sources.at(-1)?.offset,1)
-  context.currentTime+=1
+  context.currentTime+=.3
   music.setScene('race')
   assert.equal(sources.at(-1)?.offset,0)
+  assert.ok(sources[2].stopAt!<=context.currentTime+.035)
   assert.deepEqual(reads,['menu','drive'])
 })
 
