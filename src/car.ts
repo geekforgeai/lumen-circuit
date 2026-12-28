@@ -472,13 +472,40 @@ export function createCar(palette?:readonly [number,number,number], ghost=false,
 }
 
 /** Preview, player and traffic models use the same authored silhouette. */
-export function createRaceCar(id=7,color?:number,compact=false,ghost=false,mode:'race'|'showroom'='race') {
+export function createRaceCar(id=7,color?:number,compact=false,ghost:boolean|'official'=false,mode:'race'|'showroom'='race') {
   const model=shapeCar(id)
   const palette:readonly[number,number,number]|undefined=model.id===7&&color!==undefined?[color,cobalt,amber]:undefined
-  return assemble(model,compact||ghost,ghost,color,palette,7,mode==='race')
+  return assemble(model,compact||!!ghost,ghost,color,palette,7,mode==='race')
 }
 
-function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
+// A Fresnel rim and subtle screen-space scan lines distinguish the official
+// demonstration even on bright tracks. No extra model or postprocessing pass.
+function hologram(){
+  return new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      varying float rim;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.0);
+        vec3 n=normalize(normalMatrix*normal);
+        float edge=1.0-clamp(abs(dot(n,normalize(-p.xyz))),0.0,1.0);
+        rim=edge*edge;
+        gl_Position=projectionMatrix*p;
+      }
+    `,
+    fragmentShader:`
+      varying float rim;
+      void main(){
+        float scan=0.06*step(3.0,mod(gl_FragCoord.y,4.0));
+        vec3 color=mix(vec3(0.0,0.35,0.85),vec3(0.35,1.0,1.0),rim);
+        gl_FragColor=vec4(color+scan,0.27+0.59*rim+scan);
+        #include <colorspace_fragment>
+      }
+    `
+  })
+}
+
+function assemble(model:Model, compact:boolean, ghost:boolean|'official', color?:number,
                   palette?:readonly[number,number,number], number=7, driver=true) {
   const root=new THREE.Group(), chassis=new THREE.Group()
   root.name=model.name
@@ -538,12 +565,13 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   }
   const flames=ghost?()=>{}:effects(root,chassis,compact,model)
   if(ghost){
-    const shell=new THREE.MeshBasicMaterial({color:0x29e2ff,transparent:true,depthWrite:false,opacity:.32})
+    const shell=ghost==='official'?hologram():new THREE.MeshBasicMaterial({color:0x29e2ff,transparent:true,depthWrite:false,opacity:.32})
     const ghostGlass=new THREE.MeshBasicMaterial({color:0xd7ffff,transparent:true,depthWrite:false,opacity:.24})
+    const lamps=ghost==='official'?new THREE.MeshBasicMaterial({color:0xcbffff,transparent:true,depthWrite:false,opacity:.8}):ghostGlass
     const surfaces=chassis.children.slice()
     root.traverse(obj=>{
       if(obj instanceof THREE.Mesh){
-        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:ghostGlass
+        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:surfaces[3]===obj?lamps:ghostGlass
       }
     })
   }

@@ -109,7 +109,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     set(el('position'),'慢动作回放')
     set(el('lap'),practice?'漂移训练场':course.name)
   }
-  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey,keys}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live,rankKind?:RankKind){
+  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey,keys}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live,rankKind?:RankKind,medal?:string){
     const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
     keycaps(keys,throttleKey)
     const sport=d.free
@@ -131,7 +131,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       set(compare,course.name+'　'+live.status)
     }else if(rankKind){
       position.dataset.rank=''
-      set(position,ghost?'幽灵挑战':rankKind==='weekly'?'每周挑战':rankKind==='assist'?'辅助榜挑战':'手动榜挑战')
+      set(position,medal?medal+'挑战':ghost?'幽灵挑战':rankKind==='weekly'?'每周挑战':rankKind==='assist'?'辅助榜挑战':'手动榜挑战')
       set(el('lap'),course.name+' · '+(sport?handling:'原版辅助'))
       set(compare,ghost?'目标　'+clock(ghost):lapLength)
     }else if(me && pack){

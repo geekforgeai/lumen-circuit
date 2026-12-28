@@ -1,7 +1,7 @@
 {
   "name": "lumen-circuit",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "逐光环线，支持键盘、触控、公网和局域网好友竞速的 WebGL 游戏，包含十五款赛车、十四条赛道和改装车库",
   "license": "MIT",
   "repository": "github:geekforgeai/lumen-circuit",
@@ -24,6 +24,8 @@
     "test:friends": "node tests/friends.mjs",
     "test:social": "node tests/social-browser.mjs",
     "test:rank": "node tests/rank-browser.mjs",
+    "test:medals": "node tests/medal-browser.mjs",
+    "medals:generate": "node scripts/medal-runs.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:bundle": "node tests/bundle.mjs && node phone.mjs --check",
     "verify": "npm run check && npm test && npm run build && npm run test:bundle && node scripts/makers.mjs"

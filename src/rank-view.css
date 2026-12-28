@@ -237,6 +237,7 @@
 #rankView[data-page="result"] .rv-car{width:min(60%,116vh);right:auto;left:0;bottom:14%}
 #rankView[data-page="result"] .rv-actions{left:auto;right:3%;bottom:7%}
 .rv-line{position:absolute;left:5.2%;top:20.5%;font-size:2.2rem;text-shadow:.1rem .15rem .1rem #06133f}
+.rv-line .rv-btn{height:max(28px,2.7rem);min-height:0;padding:0 .7em;font-size:max(12px,1.4rem);color:#6bffff;transform:none;margin-left:.35em}
 .rv-finish{
   position:absolute;top:8%;right:3.4%;width:35%;height:69%;font-size:2.5rem;
   text-shadow:.06em .07em .06em #011136;white-space:nowrap

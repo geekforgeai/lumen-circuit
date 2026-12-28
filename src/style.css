@@ -201,6 +201,18 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
 #weeklyRace b{font-size:.81em;color:var(--y)}
 #weeklyRace svg{width:1.65rem;margin-left:auto;margin-right:.92rem;color:var(--c)}
 #garage.sv-shift #weeklyRace{visibility:hidden}
+#medals{position:absolute;z-index:1;right:calc(max(3.6%,var(--safe-right)) + 22.5rem);
+  top:max(14%,calc(max(3.7%,var(--safe-top)) + 39px));height:6rem;min-height:38px;
+  display:flex;align-items:center;justify-content:center;gap:1rem;width:15.6rem;
+  background:linear-gradient(125deg,#134373f7,#031b3ef2);border:max(1px,.13rem) solid #69eeff;border-radius:.43rem;
+  transform:skew(-14deg);box-shadow:0 .28rem .4rem #05265059}
+#medals span{font-weight:1000;font-size:max(11px,1.62rem);display:grid;gap:.39em;text-align:left;white-space:nowrap}
+#medals b{font-size:.81em;color:var(--y)}
+#medals svg{width:3.5rem;height:76%;stroke-width:2;transform:skew(10deg);color:#ffdf55;fill:#ffb91625}
+#garage.sv-shift #medals{visibility:hidden}
+#race[data-medal] #names div:first-child{border:1px solid var(--c);font-size:max(11px,1.18rem)}
+#race[data-medal] #names div:first-child::before{content:'◆';margin-right:.45em;color:var(--tier)}
+.trialMedal{color:var(--y);display:inline-block}
 #rankConsent{width:min(86vw,540px);max-height:93dvh;border:1px solid #5edffc;border-left:5px solid #ffe52e;
   color:white;background:linear-gradient(135deg,#0c3962,#03132f);padding:clamp(16px,4vh,32px);border-radius:9px;
   font-size:clamp(13px,1.4rem,17px);line-height:1.56;touch-action:pan-y}
@@ -215,5 +227,6 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
 .ranked #delta.behind{color:var(--y)}
 @media(max-width:700px){
   #weeklyRace{width:24rem}
+  #medals{right:calc(max(3.6%,var(--safe-right)) + 25rem);width:17rem}
   #weeklyRace img{width:44%}
 }

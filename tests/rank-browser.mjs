@@ -5,6 +5,7 @@ import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {chromium} from 'playwright-core'
 import {createGameServer} from '../server/http.mjs'
+import {installClock} from './race-clock.mjs'
 
 const site=new URL('http://127.0.0.1'),origins=new Set()
 const server=createGameServer({site,origins},await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8'))
@@ -31,26 +32,7 @@ async function player(touch,name,avatar){
   players.push(driver)
   p.on('pageerror',e=>faults.push(e.message))
   p.on('request',r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==site.origin)faults.push('unexpected external request')})
-  // As in tests/browser.mjs, advance only animation timestamps. All inputs,
-  // verification requests, server clocks and renderer calls remain real.
-  await p.addInitScript(()=>{
-    const raf=window.requestAnimationFrame.bind(window),pending=[]
-    let clock=0
-    window.requestAnimationFrame=fn=>clock?pending.push(fn):raf(fn)
-    window.freeze=()=>{clock=performance.now()}
-    window.readyToTick=()=>pending.length>0
-    window.tick=(ms,step)=>{
-      while(ms>0){
-        clock+=Math.min(ms,step)
-        for(const fn of pending.splice(0))fn(clock)
-        ms-=step
-      }
-    }
-    window.resumeFrames=()=>{
-      clock=0
-      for(const fn of pending.splice(0))raf(fn)
-    }
-  })
+  await installClock(p)
   await p.goto(site.href)
   await shot(p,touch?'mobile-garage':'garage')
   await click('#assist')
@@ -172,6 +154,9 @@ try{
     '--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--disable-renderer-backgrounding',
     '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows']})
   const a=await player(false,'星野',1)
+  // A faster pre-existing solo lap should outrank a slower public PB
+  // for recommendations without ever being posted to the leaderboard.
+  await a.p.evaluate(()=>localStorage.setItem('lumen.medals.v1.harbor.assist','35'))
   // Drop the first submission before it reaches the server. Retrying must
   // preserve the lap, and looking at the list never publishes a recording.
   let attempts=0
@@ -192,6 +177,12 @@ try{
   await a.click('#rankAccept')
   const first=await lap(a,'desktop',{delay:true,retry:true})
   assert.equal(attempts,2)
+  await a.act('recommend')
+  await a.p.waitForSelector('#medalResult[open][data-target=official]')
+  assert.match(await a.p.innerText('.mr-best'),/00:35\.00/)
+  assert.match(await a.p.innerText('.mr-name'),/白金/)
+  await a.click('[data-mr=back]')
+  assert.equal(await a.p.innerText('.rv-time'),first)
   await a.act('board')
   assert.equal(await a.p.innerText(row(a.uid)+' .rv-lap'),first)
   await a.act('back')

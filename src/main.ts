@@ -6,7 +6,12 @@ import {social} from './social'
 import {mountSocialView} from './social-view'
 import {showSocialResults} from './social-results'
 import {createRankClient} from './rank-client'
-import {createRankRecorder} from './rank-replay'
+import {createRankRecorder,replayGhost} from './rank-replay'
+import {createMedalView} from './medal-view'
+import {createMedalResult} from './medal-result'
+import {createMedalBook} from './medal-book'
+import {officialRuns} from './medal-runs'
+import {earned,medalLabels,medalTicks,nextTier,type MedalKind,type MedalTier} from './medal'
 import {createRankView} from './rank-view'
 import {rankCourse,type RankEntry,type RankBoard,type RankKind,type RankResult} from './rank'
 import { invite } from './net-protocol'
@@ -95,12 +100,13 @@ const display={
 }
 el('app').classList.toggle('compactRace',display.compact)
 let chosen=selection(opts)
-type RankRun={
-  choice:typeof chosen,profile:Handling,initial:RankBoard,rival?:RankEntry,target?:GhostRun,
-  recorder:ReturnType<typeof createRankRecorder>
-}
-let ranked:RankRun|undefined
-const drivingProfile=()=>ranked?.profile??profile
+type Challenge={choice:typeof chosen,profile:Handling,rival?:RankEntry,target?:GhostRun}
+type RankRun=Challenge & {mode:'rank',initial:RankBoard,recorder:ReturnType<typeof createRankRecorder>}
+type MedalRun=Challenge & {mode:'medal',kind:MedalKind,tier:MedalTier,target:GhostRun,ghostCar:number}
+let challenge:RankRun|MedalRun|undefined
+const drivingProfile=()=>challenge?.profile??profile
+const medalKind=(handling:Handling):MedalKind=>handling==='assist'?'assist':'manual'
+const medalBook=createMedalBook()
 const builds=loadBuilds(opts.builds)
 // v0.11 stored only the active car's paint. Migrate it before switching cars.
 if(chosen.paint!==undefined && !builds[chosen.car.id])
@@ -137,6 +143,7 @@ function selectHandling(next:Handling){
   mergeRecords()
   if(record.best)social.recordLap(chosen.course.id,record.best)
   for(const id of profiles)el(id).setAttribute('aria-pressed',String(id===profile))
+  refreshMedalCount()
 }
 selectHandling(opts.profile==='assist'||opts.profile==='sport'?opts.profile:'deep')
 function handlingLabel(){return drivingProfile()==='deep'?'大角度':drivingProfile()==='sport'?'自由操控':'原版辅助'}
@@ -379,7 +386,88 @@ mountSocialView()
 social.init({host:rooms.hostInvitation,join:rooms.join})
 
 const ranking=createRankClient()
-const rankView=createRankView({...ranking,start:startRank,leave:garage})
+function includeBest(board:RankBoard){
+  if(board.me&&board.kind!=='weekly')medalBook.record(board.course,board.kind,board.me.time)
+  return board
+}
+async function readBoard(course:CourseId,kind:RankKind,force=false){
+  // Import an old public PB only when the driver already requested this
+  // board. Opening the medal book must work without any network requests.
+  return includeBest(await ranking.load(course,kind,force))
+}
+const rankView=createRankView({...ranking,load:readBoard,start:startRank,leave:garage,
+  recommend(data){
+    if(data.kind==='weekly')return
+    rankView.close()
+    rankSummary=data
+    const best=medalBook.best(data.course,data.kind)??data.time
+    medalResult.recommend({course:data.course,kind:data.kind,best,board:data.board})
+  },
+  practice(course,kind){
+    rankView.close()
+    medalView.open(course,kind,'ghost',nextTier(officialRuns(course,kind),medalBook.best(course,kind)))
+  }
+})
+let rankSummary:RankResult|undefined
+let returnGoal:{course:CourseId,kind:MedalKind}|undefined
+const medalView=createMedalView({best:medalBook.best,start:startMedal,leave:garage})
+const medalResult=createMedalResult({
+  async load(course,kind){
+    // No directory reads are needed for medal runs. Only the driver's
+    // explicit request for recommendations can look for public rivals.
+    if(social.state.available)return readBoard(course,kind)
+  },
+  async start(course,kind,target){
+    if(rankSummary&&typeof target!=='number')return startRank(course,kind,target)
+    return startMedal(course,kind,target)
+  },
+  back(){
+    if(rankSummary){
+      const summary=rankSummary
+      rankSummary=undefined
+      rankView.result(summary)
+    }else if(returnGoal){
+      const {course,kind}=returnGoal
+      medalView.open(course,kind,'goals')
+    }else garage()
+  }
+})
+function refreshMedalCount(){
+  const kind=medalKind(profile)
+  const count=tracks.filter(({id})=>earned(officialRuns(id,kind),medalBook.best(id,kind))!==undefined).length
+  el('medalCount').textContent=count?count+' / '+tracks.length:'官方幽灵'
+}
+el('medals').onclick=()=>{
+  social.screen('other')
+  medalView.open(chosen.course.id,medalKind(profile))
+}
+async function startMedal(course:CourseId,kind:MedalKind,goal:MedalTier|RankEntry){
+  const token=rankSession
+  const runs=officialRuns(course,kind)
+  const tier=typeof goal==='number'?goal:nextTier(runs,medalBook.best(course,kind))
+  const rival=typeof goal==='number'?undefined:goal
+  const run=runs[tier]
+  const target=rival?await ranking.ghost({course,kind},rival):replayGhost(course,run.car,run.profile,run.tape)
+  if(!target||!rival&&medalTicks(target.time)!==medalTicks(run.time))throw Error('幽灵录像不可用，请更换目标')
+  if(token!==rankSession||!medalView.visible()&&!medalResult.visible())return
+  medalView.close()
+  medalResult.close()
+  rankSummary=undefined
+  const choice=selection({course,car:chosen.car.id,paint:chosen.paint})
+  const handling=kind==='assist'?'assist':profile==='sport'?'sport':'deep'
+  challenge={mode:'medal',choice,profile:handling,kind,tier,target,rival,ghostCar:rival?.car??run.car}
+  await start()
+}
+async function finishMedal(run:MedalRun,time:number){
+  const {choice,kind,tier,rival}=run,course=choice.course.id
+  const result=medalBook.record(course,kind,time)
+  startShot()
+  if(shotTime!==undefined)await new Promise<void>(resolve=>{shotDone=resolve})
+  if(challenge!==run)return
+  showGarage('other')
+  returnGoal={course,kind}
+  medalResult.result({course,kind,car:choice.car.id,time,tier,rival,...result})
+}
 const consent=el('rankConsent') as HTMLDialogElement
 let accepted=false,rankSession=0
 function agreeToPublish(){
@@ -406,34 +494,38 @@ function openRank(course:CourseId,kind:RankKind){
   rankView.open(course,kind)
 }
 function returnToBoard(){
-  const previous=ranked?.initial
+  const previous=challenge
   showGarage('other')
-  if(previous)openRank(previous.course,previous.kind)
+  if(previous?.mode==='rank')openRank(previous.initial.course,previous.initial.kind)
+  else if(previous)medalView.open(previous.choice.course.id,previous.kind,previous.rival?'goals':'ghost',previous.tier)
 }
 async function startRank(course:CourseId,kind:RankKind,rival?:RankEntry){
   const token=rankSession
   const current=ranking.weekly()
   if(!await agreeToPublish())return
-  const initial=await ranking.load(course,kind)
+  const initial=await readBoard(course,kind)
   if(kind==='weekly'&&current.week!==initial.week)throw Error('本周挑战已更新，请重新进入')
   const target=rival?await ranking.ghost({course,kind,week:initial.week},rival):undefined
-  if(token!==rankSession||!rankView.visible())return
+  if(token!==rankSession||!rankView.visible()&&!medalResult.visible())return
   // Keep the garage, trial ghost, tuning, records and saved handling intact.
   const choice=selection(kind==='weekly'?{course,car:current.car}:{course,car:chosen.car.id,paint:chosen.paint})
   const handling=kind==='weekly'?current.profile:kind==='assist'?'assist':profile==='sport'?'sport':'deep'
   rankView.close()
-  ranked={initial,choice,target,rival,profile:handling,recorder:createRankRecorder()}
+  medalResult.close()
+  rankSummary=undefined
+  challenge={mode:'rank',initial,choice,target,rival,profile:handling,recorder:createRankRecorder()}
   await start()
 }
 async function finishRank(run:RankRun,time:number){
   const {initial,rival,profile,choice}=run
   const {course,kind,week}=initial,car=choice.car.id,tape=run.recorder.finish()
+  if(kind!=='weekly')medalBook.record(course,kind,time)
   const summary:RankResult={course,kind,time,car,rival}
   const submit=async():Promise<RankResult>=>{
     if(!tape)return {...summary,error:'超出单圈录制上限，未提交成绩'}
     try{
       const board=await ranking.submit({course,kind,week,car,profile,time,tape},initial)
-      return {...summary,board}
+      return {...summary,board:includeBest(board)}
     }catch(e){
       return {...summary,error:e instanceof Error?e.message:'成绩未提交',retry:async()=>{
         const token=rankSession
@@ -445,10 +537,10 @@ async function finishRank(run:RankRun,time:number){
   startShot()
   const response=submit()
   if(shotTime!==undefined)await new Promise<void>(resolve=>{shotDone=resolve})
-  if(ranked!==run)return
+  if(challenge!==run)return
   panel('正在核验成绩',row(rankCourse(course),clock(time)),[['返回榜单',returnToBoard]],returnToBoard)
   const result=await response
-  if(ranked!==run)return
+  if(challenge!==run)return
   showGarage('other')
   rankView.result(result)
 }
@@ -463,7 +555,11 @@ function garage(){showGarage('garage')}
 function showGarage(screen:'garage'|'other'){
   endShot()
   rankSession++
-  ranked=undefined
+  challenge=undefined
+  rankSummary=returnGoal=undefined
+  delete el('race').dataset.medal
+  el('race').style.removeProperty('--tier')
+  refreshMedalCount()
   el('resetCar').hidden=false
   el('race').classList.remove('ranked')
   updateWeekly()
@@ -510,11 +606,12 @@ function syncRace(active:boolean){
     return
   }
   let delta:number|null=null
-  if(ranked){
-    const {target,rival}=ranked
-    if(target&&rival){
+  if(challenge){
+    const {target,rival}=challenge
+    if(target){
       const state=sampleGhost(target,d.elapsed)
-      if(state&&d.lap===1)contenders.push({id:0,name:rival.name,car:rival.car,state})
+      const car=challenge.mode==='medal'?challenge.ghostCar:rival?.car
+      if(state&&d.lap===1)contenders.push({id:0,name:rival?.name??'官方幽灵',car,state,official:!rival})
       delta=ghostDelta(target,d)
     }
   }else if(pack){
@@ -527,8 +624,10 @@ function syncRace(active:boolean){
   world!.traffic(contenders)
   take?.capture(d.raceDistance-world!.track.length*(race?3:1),d,contenders,
     ()=>pack?.filter(r=>r.id&&r.finish).map(r=>({id:r.id,name:r.name,state:r.d}))??[])
-  const target=ranked?ranked.target?.time:showGhost&&!roadTest?ghost?.time:undefined
-  hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,target,delta,undefined,ranked?.initial.kind)
+  const target=challenge?challenge.target?.time:showGhost&&!roadTest?ghost?.time:undefined
+  const kind=challenge?.mode==='rank'?challenge.initial.kind:challenge?.kind
+  const medal=challenge?.mode==='medal'&&!challenge.rival?medalLabels[challenge.tier]:undefined
+  hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,target,delta,undefined,kind,medal)
   if(studio?.drill){
     const {reel}=studio
     studio.show(reel.frames.at(-1)!)
@@ -538,15 +637,15 @@ function syncRace(active:boolean){
 let onlineWorld=false
 async function prepareWorld(course:CourseId|'practice',online=false){
   canvas.hidden=false
-  const {car,paint}=ranked?.choice??chosen
-  const kit=ranked?.initial.kind==='weekly'?stock:currentKit()
-  if(online || onlineWorld || ranked || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
+  const {car,paint}=challenge?.choice??chosen
+  const kit=challenge?.mode==='rank'&&challenge.initial.kind==='weekly'?stock:currentKit()
+  if(online || onlineWorld || challenge || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
     (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
     world=await createWorld(canvas,course,car.id,paint,kit,display.rain)
-    onlineWorld=online||!!ranked
-    if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(ranked?.choice??chosen).course)
+    onlineWorld=online||!!challenge
+    if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(challenge?.choice??chosen).course)
   }else world.resize()
   world.setScale(display.economy?.75:budget.scale)
   take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
@@ -620,17 +719,21 @@ async function start(drill?:Drill){
   if(mode==='loading')return
   social.screen('racing')
   mode='loading';clear();hide();audio.unlock();audio.silence()
-  el('loadingCourse').textContent=drill?'漂移训练场':(ranked?.choice??chosen).course.name
+  el('loadingCourse').textContent=drill?'漂移训练场':(challenge?.choice??chosen).course.name
   el('wait').hidden=false
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
     const previous=studio
     previous?.dispose()
     studio=undefined
-    if(ranked){
+    if(challenge){
       race=recording=roadTest=undefined
-      ranked.recorder=createRankRecorder()
-      await prepareWorld(ranked.choice.course.id)
+      if(challenge.mode==='rank')challenge.recorder=createRankRecorder()
+      else if(!challenge.rival){
+        el('race').dataset.medal=String(challenge.tier)
+        el('race').style.setProperty('--tier',['#f3a270','#daedff','#ffdb24','#54f8ff'][challenge.tier])
+      }
+      await prepareWorld(challenge.choice.course.id)
       el('resetCar').hidden=true
       el('race').classList.add('ranked')
       el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
@@ -671,8 +774,8 @@ async function start(drill?:Drill){
     if(document.hidden || matchMedia('(orientation:portrait)').matches)pause()
   }catch(error){
     console.error(error)
-    if(ranked){
-      panel('赛道加载失败','请确认浏览器已开启硬件加速。',[['返回榜单',returnToBoard]],returnToBoard)
+    if(challenge){
+      panel('赛道加载失败','请确认浏览器已开启硬件加速。',[[challenge.mode==='medal'?'返回奖牌':'返回榜单',returnToBoard]],returnToBoard)
       el('wait').hidden=true
       return
     }
@@ -707,11 +810,12 @@ function pause(manual=false){
 }
 function drawPaused(){
   const d=world!.drive
-  if(ranked){
-    const {initial,choice}=ranked
-    panel(initial.kind==='weekly'?'每周挑战':'暂停挑战',row(choice.course.name,clock(d.elapsed))+
+  if(challenge){
+    const {choice}=challenge
+    const title=challenge.mode==='rank'&&challenge.initial.kind==='weekly'?'每周挑战':'暂停挑战'
+    panel(title,row(choice.course.name,clock(d.elapsed))+
       row(choice.label,handlingLabel())+'<p>单圈挑战不能复位，可以重新开始。</p>',
-      [['继续比赛',resume],['重新开始',start],['返回榜单',returnToBoard],['按键设置',settings]],resume)
+      [['继续比赛',resume],['重新开始',start],[challenge.mode==='medal'?'返回奖牌':'返回榜单',returnToBoard],['按键设置',settings]],resume)
     el('panel').className='pausing'
     return
   }
@@ -787,7 +891,8 @@ function raceResult(){
 function finish(){
   const d=world!.drive
   mode='finish';clear();audio.silence();audio.cue('finish')
-  if(ranked){void finishRank(ranked,d.lastLap);return}
+  if(challenge?.mode==='medal'){void finishMedal(challenge,d.lastLap);return}
+  if(challenge){void finishRank(challenge,d.lastLap);return}
   if(roadTest){
     panel('试车完成 · 不计纪录',roadTest.report(d),[['再跑一圈',start],['返回大厅',garage]],garage)
     return
@@ -799,13 +904,17 @@ function finish(){
   const replace=!!run&&(!ghost||run.time<ghost.time)
   const note=replace?'正在保存幽灵车…':run?'幽灵已保留，下次挑战可继续追赶。':'本圈超过录制限制，仅保留成绩。'
   const isBest=!record.best||record.best>d.lastLap
+  const kind=medalKind(profile),targets=officialRuns(chosen.course.id,kind)
+  const progress=medalBook.record(chosen.course.id,kind,d.lastLap)
+  const tier=earned(targets,progress.best),old=earned(targets,progress.previous)
+  const medal=tier!==undefined&&tier!==old?' · <span class="trialMedal">首获'+medalLabels[tier]+'</span>':''
   record.laps++;record.minis+=d.miniCount;record.speed=Math.max(record.speed,Math.round(d.topSpeed*3.6))
   if(isBest)record.best=d.lastLap
   social.recordLap(chosen.course.id,d.lastLap)
   save(storeKey)
   panel(isBest?'刷新个人纪录':'冲线成功',
     row(chosen.course.name+'　/　单圈计时',chosen.label)+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
-    row('个人最佳',clock(record.best))+(prior?row('对比上次幽灵',(prior>d.lastLap?'快 ':'慢 ')+Math.abs(d.lastLap-prior).toFixed(2)+' 秒'):'')+
+    row('个人最佳',clock(record.best)+medal)+(prior?row('对比上次幽灵',(prior>d.lastLap?'快 ':'慢 ')+Math.abs(d.lastLap-prior).toFixed(2)+' 秒'):'')+
     row('极速 / 小喷次数',Math.round(d.topSpeed*3.6)+' km/h　/　'+d.miniCount+' 次')+
     '<p id="ghostMessage">'+(showGhost?note:'幽灵显示已关闭，可在暂停界面开启。')+'</p>'+
     (!storageOK?'<p>成绩仅在当前页面保留。</p>':''),
@@ -823,7 +932,7 @@ function finish(){
   startShot()
 }
 function respawn(){
-  if(mode==='drive'&&!ranked){
+  if(mode==='drive'&&!challenge){
     take?.reset()
     audio.silence()
     taps.clear();tappedKeys.clear();queuedSprays=0
@@ -999,7 +1108,7 @@ function frame(now:number){
       const current=readInput()
       if(race)race.step(current)
       else {
-        ranked?.recorder.capture(current)
+        if(challenge?.mode==='rank')challenge.recorder.capture(current)
         d.step(roadTest?.input(d,current)??current)
         roadTest?.sample(d)
         recording?.capture(d)

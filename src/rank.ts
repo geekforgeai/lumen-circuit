@@ -15,6 +15,8 @@ export type RankActions={
   weekly():Weekly
   start(course:CourseId,kind:RankKind,rival?:RankEntry):Promise<void>
   remove(course:CourseId,kind:RankKind):Promise<RankBoard>
+  recommend?(result:RankResult):void
+  practice?(course:CourseId,kind:Exclude<RankKind,'weekly'>):void
   leave():void
 }
 export type RankResult={

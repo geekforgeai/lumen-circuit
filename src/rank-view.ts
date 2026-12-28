@@ -150,7 +150,8 @@ export function createRankView(actions:RankActions){
       </div>
       ${rows?`<div class="rv-list" aria-label="${friends?'好友':'车手'}成绩">${rows}</div>`:
         `<div class="rv-empty" role="status">${icon(friends?'people':'trophy')}${empty}
-          ${error?btn('refresh','重试'):friends?btn('all','去全服榜看看'):''}</div>`}
+          ${error?btn('refresh','重试'):friends?btn('all','去全服榜看看'):
+            board&&kind!=='weekly'&&actions.practice?btn('practice','挑战官方幽灵'):''}</div>`}
       <div class="rv-foot">
         <span>我的排名 <b>${me?.rank??'—'}</b></span>
         ${me?'<button class="rv-remove" data-rank="remove">撤下成绩</button>':''}
@@ -254,7 +255,9 @@ export function createRankView(actions:RankActions){
     weekly=actions.weekly()
     const heading=data.error?'单圈完成':!board?.improved?'挑战完成':board.previous?'刷新个人纪录':'首次上榜'
     frame('result',heading,`
-      <div class="rv-line">${icon('trackIcon')}${rankCourse(course)} · ${labels[kind]}</div>
+      <div class="rv-line">${icon('trackIcon')}${rankCourse(course)} · ${labels[kind]}
+        ${!data.error&&kind!=='weekly'&&actions.recommend?btn('recommend','推荐挑战 ›'):''}
+      </div>
       ${resultStats(data,local)}
       <div class="rv-actions">
         ${btn('board','返回榜单')}
@@ -350,6 +353,8 @@ export function createRankView(actions:RankActions){
       return load()
     }
     if(op==='refresh')return load(true)
+    if(op==='practice'&&kind!=='weekly')return actions.practice?.(course,kind)
+    if(op==='recommend'&&summary)return actions.recommend?.(summary)
     if(op==='all'||op==='friends'){
       friends=op==='friends'
       scroll=0

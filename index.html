@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="./src/social-view.css">
 <link rel="stylesheet" href="./src/social-results.css">
 <link rel="stylesheet" href="./src/rank-view.css">
+<link rel="stylesheet" href="./src/medal-view.css">
+<link rel="stylesheet" href="./src/medal-result.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -55,6 +57,11 @@
     <button id="chooseCar" class="big"><svg><use href="#carIcon"/></svg>我的车库</button>
   </nav>
   <button id="weeklyRace"><img alt=""><span>每周挑战<b></b></span><svg><use href="#chevrons"/></svg></button>
+  <button id="medals" aria-label="赛道奖牌" title="赛道奖牌与官方幽灵">
+    <svg viewBox="0 0 38 44" aria-hidden="true"><path d="M4 2h10l7 11-8 5zM24 2h10L24 18l-8-5z"/>
+      <circle cx="19" cy="27" r="14"/><path d="m10 29 9-12 9 12M13 31q6 4 12 0M19 18v10"/></svg>
+    <span>赛道奖牌<b id="medalCount">官方幽灵</b></span>
+  </button>
   <div class="identity"><button id="carBadge" aria-label="切换赛车"></button><button id="trackBadge" aria-label="切换赛道"></button></div>
   <div class="garage-tools">
     <button id="bindings" class="big"><svg><use href="#pad"/></svg>按键设置</button>

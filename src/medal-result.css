@@ -1,0 +1,131 @@
+/* Use the same diagonal controls, car thumbnails and track art as the public boards. */
+#medalResult{
+  --ink:#041744;--edge:3.7%;--hairline:max(1px,.13rem) solid;
+  background:#00133b;color:white;line-height:1.12;font-weight:900;
+  font-variant-numeric:tabular-nums;white-space:nowrap
+}
+#medalResult .show-head{left:3%}
+#medalResult .show-head h2{outline:none}
+#medalResult .rv-actions{bottom:6.8%}
+#medalResult .rv-btn svg{transform:skew(18deg)}
+#medalResult[aria-busy] button{cursor:progress;opacity:.7}
+.mr-scene,.mr-scene::after{position:absolute;inset:0;overflow:hidden}
+.mr-scene img{width:100%;height:100%;object-fit:cover;object-position:77% 48%}
+.mr-scene::after{
+  content:'';background:linear-gradient(97deg,#00133dfc 3%,#03163cea 17%,#00143d9e 27%,transparent 42%),
+    radial-gradient(ellipse at 51% 33%,#ffb18a55,transparent 32%),
+    linear-gradient(transparent 73%,#020c2f77)
+}
+.mr-course,.mr-rival,.mr-save,.mr-loading{
+  position:absolute;top:16.4%;left:3.7%;
+  display:flex;align-items:center;gap:.63em;
+  font-size:2.16rem;transform:skew(-13deg);text-shadow:.08em .08em .05em #001442
+}
+#medalResult :is(.mr-course,.mr-model,.mr-time) svg{
+  width:1.38em;height:1.38em;stroke:currentColor;stroke-width:2.15;
+  fill:none;stroke-linecap:round;stroke-linejoin:round;transform:skew(13deg)
+}
+.mr-loading{top:50%;color:#9befff;font-size:max(15px,2.4rem)}
+.mr-alert{
+  position:absolute;top:4%;right:3%;max-width:47%;padding:.7em 1.2em;
+  font-size:max(12px,1.7rem);line-height:1.35;white-space:normal;
+  color:#fff086;background:#031845f5;border:var(--hairline) #ffdf33;border-radius:.35em
+}
+.mr-alert:empty{display:none}
+
+/* The car crosses the finish line on the left, leaving a calm field for the medal. */
+#medalResult[data-page=result] .mr-scene{right:17%}
+#medalResult[data-page=result] .mr-scene::before{
+  content:'';position:absolute;top:78%;left:-10%;width:85%;height:12%;
+  background:repeating-conic-gradient(#ebfaff 0 25%,#000b24 25% 50%) 0 0/11rem 4.7rem;
+  transform:perspective(25rem) rotateX(45deg) skew(-35deg,9deg);opacity:.47
+}
+#medalResult[data-page=result] .mr-scene::after{
+  background:linear-gradient(90deg,transparent 52%,#00133b25 61%,#00133bfa 80%,#00133b),
+    linear-gradient(157deg,#051541c9,transparent 49%)
+}
+#medalResult[data-page=result] .show-head{top:5.1%;left:5%}
+#medalResult[data-page=result] h2{font-size:5.9rem}
+#medalResult[data-page=result] .mr-course{top:22%;left:5.1%;font-size:2.48rem}
+#medalResult[data-page=result] .rv-car{left:.4%;width:min(57%,105vh);bottom:14%}
+#medalResult[data-page=result] .rv-actions{left:auto;right:3%}
+.mr-rival{top:30%;left:5.1%;font-size:1.9rem;color:#d5ffff;background:#021339be;padding:.33em .85em;border-radius:.32em;z-index:1}
+.mr-rival bdi{max-width:12em;overflow:hidden;text-overflow:ellipsis}
+.mr-save{top:auto;bottom:4.8%;left:4%;font-size:max(11px,1.48rem);background:#001334dd;color:#fff29c;padding:.47em .78em}
+.mr-panel{position:absolute;right:3.5%;top:0;width:34%;height:76%;display:grid;grid-template-rows:58% 15% 12% 15%}
+.mr-award{position:relative;display:grid;justify-items:center;align-items:center;filter:drop-shadow(.14em .52em 1em #011031d1)}
+.mr-award .medal-icon{position:absolute;width:96%;height:102%;top:-2%;transform:perspective(75rem) rotateZ(8deg) rotateY(-14deg)}
+.mr-award::before{
+  content:'';position:absolute;inset:94% 12% 1%;opacity:.7;
+  background:radial-gradient(ellipse,#fff 1%,#7fbfff99 15%,transparent 68%)
+}
+.mr-award[data-achieved=false] svg{filter:grayscale(.8) brightness(.55)}
+.mr-award span{position:relative;transform:skew(-14deg);font-size:2rem;background:#02143de6;padding:.4em 1em;border:var(--hairline) #77f5ff}
+.mr-time,.mr-gap,.mr-delta{display:flex;align-items:center;transform:skew(-13deg);gap:.35em;text-shadow:.06em .06em .06em #031431}
+.mr-panel .mr-time{font:900 5.75rem/1 Arial,sans-serif;letter-spacing:.015em;-webkit-text-stroke:.02em;gap:.15em;justify-content:center}
+#medalResult .mr-panel .mr-time svg{height:.77em;width:.77em}
+.mr-delta{font-size:2.8rem;justify-content:center;border-bottom:var(--rim);color:#16ffd5;padding-bottom:.24em}
+.mr-panel .mr-gap{font-size:2.38rem;justify-content:center;gap:.6em}
+.mr-panel .mr-gap .medal-icon{width:1.85em;height:1.85em;transform:skew(13deg)}
+.mr-sparks{position:absolute;inset:0 40% 0 0;pointer-events:none}
+.mr-sparks i{position:absolute;width:1.6rem;height:.49rem;background:linear-gradient(130deg,#ff9800,#fff652);transform:rotate(-37deg)}
+.mr-sparks i:nth-child(1){top:9%;left:2%}
+.mr-sparks i:nth-child(2){top:30%;left:4%}
+.mr-sparks i:nth-child(3){top:1%;left:12%;background:#19ffff}
+.mr-sparks i:nth-child(4){top:12%;left:85%;background:#21edff}
+.mr-sparks i:nth-child(5){top:22%;left:94%}
+.mr-sparks i:nth-child(6){top:4%;left:68%;transform:rotate(44deg)}
+
+/* A single driver and one time difference. Official alternatives have no portrait. */
+#medalResult[data-target=player] .rv-car{width:min(48%,95vh);bottom:22%;left:26.5%}
+#medalResult[data-target=official] .rv-car{width:min(63%,121vh);bottom:13%;left:35%}
+#medalResult .sv-driver{width:min(52%,103vh);right:-8%;height:100%;object-position:center bottom}
+.mr-badge{position:absolute;top:4%;right:3%;width:15%;height:23%;filter:drop-shadow(.2rem .4rem .3rem #031535ba)}
+.mr-details{
+  position:absolute;top:25%;left:3.7%;width:25.5%;height:47%;
+  display:grid;grid-template-rows:23% 17% 26% 18% 16%;
+  grid-template-columns:100%;text-shadow:.09em .09em .05em #031634;
+  font-size:2.2rem
+}
+.mr-name,.mr-model,.mr-best{transform:skew(-13deg);align-self:center}
+.mr-name{font-size:4.65rem;width:180%;font-weight:1000;-webkit-text-stroke:.025em;overflow:hidden;text-overflow:ellipsis;padding-inline:.08em}
+#medalResult[data-target=official] .mr-name{font-size:3.7rem}
+.mr-model{border-bottom:var(--rim);height:100%;display:flex;gap:.6em;align-items:center;padding-bottom:4%}
+.mr-details .mr-time strong{font:900 3.8rem/1 Arial,sans-serif}
+.mr-details .mr-gap{font-size:2.88rem;color:#26ffda}
+.mr-details .mr-gap[data-long=true]{font-size:2.08rem}
+.mr-best{font-size:2.04rem;color:#d9f2ff}
+@media(prefers-reduced-motion:no-preference){
+  .mr-award[data-achieved=true] .medal-icon{animation:mr-enter .46s ease-out}
+  @keyframes mr-enter{from{opacity:0;transform:perspective(75rem) rotateY(-55deg) scale(.8)}}
+}
+@media(max-aspect-ratio:3/2){
+  #medalResult .sv-driver{width:63%;right:-13%}
+  #medalResult[data-page=result] .rv-car{bottom:20%}
+}
+@media(max-height:410px){
+  #medalResult .rv-actions{bottom:4.2%}
+  #medalResult .rv-btn{padding:0 .85em;min-height:34px}
+  .mr-course,.mr-rival,.mr-best{font-size:max(11px,2.08rem)}
+  .mr-panel .mr-gap{font-size:2.3rem}
+}
+@media(orientation:portrait){
+  #medalResult .rv-actions,#medalResult[data-page=result] .rv-actions{bottom:5%;left:7%;right:auto}
+  #medalResult .rv-btn{font-size:4.5rem;min-height:12rem}
+  #medalResult .show-head h2,#medalResult[data-page=result] h2{font-size:7rem}
+  #medalResult .mr-course,#medalResult[data-page=result] .mr-course{left:6%;top:12%;font-size:4rem}
+  .mr-rival{top:16.5%;left:6%;font-size:3.2rem}
+  .mr-save{bottom:13%;font-size:3.2rem}
+  #medalResult[data-page=result] .mr-scene{right:0}
+  #medalResult[data-page=result] .rv-car{left:4%;width:87%;bottom:17%}
+  .mr-panel{width:84%;height:37%;top:21%;right:8%;background:#001438d1;grid-template-rows:49% 19% 13% 19%}
+  .mr-panel .mr-time{font-size:8rem}
+  .mr-panel .mr-gap,.mr-delta,.mr-award span{font-size:4rem}
+  #medalResult .sv-driver{width:68%;height:42%;right:-12%;bottom:43%}
+  #medalResult[data-target] .rv-car{left:4%;bottom:16%;width:89%}
+  .mr-details{top:19%;height:34%;left:6%;width:44%;font-size:4rem}
+  .mr-name,#medalResult[data-target=official] .mr-name{font-size:6rem}
+  .mr-details .mr-time strong{font-size:6.8rem}
+  .mr-details .mr-gap{font-size:4.9rem}
+  .mr-best,.mr-details .mr-gap[data-long=true]{font-size:3.8rem}
+}

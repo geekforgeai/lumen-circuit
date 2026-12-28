@@ -16,7 +16,7 @@ const paint=[
 ] as const
 export const teamColors=paint.map(c=>'#'+c[0].toString(16).padStart(6,'0'))
 export type Pose={s:number,offset:number,heading:number,speed:number,steer:number,drift:number,boost:number,airHeight?:number,airPitch?:number}
-export type Traffic={id:number,name:string,state:Pose,place?:number,car?:number,paint?:number,kit?:Kit}
+export type Traffic={id:number,name:string,state:Pose,place?:number,car?:number,paint?:number,kit?:Kit,official?:boolean}
 
 // id 0 is used for the translucent non-contact rival in time trial mode only.
 export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:number,paintColor?:number) {
@@ -39,7 +39,7 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
     for(const model of fleet.values())model.root.visible=false
     for(const label of labels)label.hidden=true
     boxes.length=0
-    for(const {id,name,state:q,place,car:remote,paint:colour,kit} of others) {
+    for(const {id,name,state:q,place,car:remote,paint:colour,kit,official} of others) {
       const dist=T.MathUtils.euclideanModulo(q.s-player.s+track.length/2,track.length)-track.length/2
       if(dist < (photo?-45:-6) || dist > (photo?10:250)) continue
       // Hide overlapping cars in non-contact events, including friend races.
@@ -47,7 +47,7 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
       if((!photo&&dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && dist< -1) ||
          ((!id||remote!==undefined)&&reach<1.8))continue
       if(!fleet.has(id)){
-        const vehicle=createRaceCar(remote??gridCar(model,id).id,remote?colour:id?undefined:paintColor,true,!id)
+        const vehicle=createRaceCar(remote??gridCar(model,id).id,remote?colour:id?undefined:paintColor,true,official?'official':!id)
         if(id && kit)fitKit(vehicle.root,kit,true)
         fleet.set(id,vehicle);scene.add(vehicle.root)
       }
