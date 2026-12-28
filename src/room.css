@@ -327,11 +327,17 @@
 .room-prompt div:last-child{display:flex;justify-content:center;gap:1em;margin-top:1.6em}
 .room-prompt button{padding:.8em 1.2em;white-space:nowrap}
 #roomDisband{border-color:#ffb8ac;background:#b13149}
-#roomGuide{max-height:93%;overflow-y:auto;touch-action:pan-y}
-#roomGuide h3,#roomScan h3{font-size:1.35em;color:#61f2ff}
+#roomGuide,#roomDomestic{max-height:93%;overflow-y:auto;touch-action:pan-y}
+#roomGuide h3,#roomScan h3,#roomDomestic h3{font-size:1.35em;color:#61f2ff}
+#roomDomestic{width:min(86vw,37em);padding:1em 1.25em}
+#roomDomestic p{margin:.65em 0;text-align:left;line-height:1.5;font-size:max(14px,.89em)}
+#roomDomestic a{color:#8cf6ff;text-underline-offset:.2em}
+#roomDomestic div:last-child{margin-top:.75em;gap:.75em}
+#roomDomestic button{min-height:44px;padding:.6em 1em}
+#roomDomestic #roomAccept{background:var(--y);color:#031735}
 .network-check{display:grid;grid-template-columns:auto 1fr;gap:.35em 1em;text-align:left;padding:.8em 1em;background:#031735a8;border:1px solid #41beec70;border-radius:.5em;margin:.7em auto}
 .network-check dd{margin:0;color:#71ffdc;text-align:right;font-weight:800}
-#roomGuide #roomRecheck{padding:.5em 1.2em;margin:.65em auto 1em;font-size:.9em}
+#roomGuide #roomRecheck,#roomGuide #roomChangeRoute{padding:.5em 1em;margin:.65em .25em 1em;font-size:.9em}
 #roomGuide ol{text-align:left;line-height:1.5;padding-left:1.5em;margin:1em 0}
 #roomGuide li+li{margin-top:.4em}
 #roomGuide p{font-size:.86em;color:#ffdf86;text-align:left}

@@ -67,6 +67,8 @@ jobs:
         run: npm run test:transport
       - name: Simulate five simultaneous six-player WebSocket races on loopback
         run: npm run test:stress
+      - name: Simulate five domestic rooms with delayed packets and lost finishes
+        run: npm run test:domestic
       - name: Verify assisted play on a desktop without WebRTC
         run: npm run test:companion
       - name: Test local relay and WebRTC races

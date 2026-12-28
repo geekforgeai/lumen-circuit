@@ -19,6 +19,15 @@ export function relayHost(){
   }
   return ''
 }
+// The SDK is opt-in on the mainland build only. Neither invites nor runtime
+// URL parameters may redirect the loader or the credential exchange.
+export function hasGobe(){
+  return typeof document!=='undefined'&&location.protocol==='https:'&&
+    document.querySelector<HTMLMetaElement>('meta[name=lumen-gobe]')?.content==='v1'
+}
+export function allowGobe(){
+  try{return hasGobe()&&localStorage.getItem('lumen.gobe.v1')==='yes'}catch{return false}
+}
 export function directoryHost(){
   if(typeof document==='undefined')return ''
   if(onlineHost())return onlineHost()
