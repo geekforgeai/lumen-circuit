@@ -24,6 +24,11 @@ try{
       const url=new URL(r.request().url())
       if(url.origin!==root){external++;return r.abort()}
       if(url.pathname==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:Buffer.from(files['index.html'])})
+      if(url.pathname.startsWith('/assets/')){
+        const image=files[url.pathname.slice(1)]
+        assert.ok(image,'Missing game texture: '+url.pathname)
+        return r.fulfill({contentType:'image/'+url.pathname.split('.').pop(),body:Buffer.from(image)})
+      }
       if(url.pathname==='/lumen/gobe-sdk.js'){
         downloads++
         return r.fulfill({contentType:'text/javascript',body:Buffer.from(sdk)})
@@ -33,6 +38,8 @@ try{
     })
     const press=selector=>mobile?p.tap(selector):p.click(selector)
     await p.goto(root)
+    await p.waitForFunction(()=>document.querySelector('#backdrop')?.naturalWidth>0&&
+      document.querySelector('#socialMe img')?.naturalWidth===160)
     await press('#friends')
     await p.fill('#roomName','测试车手')
     await press('#roomHost')
