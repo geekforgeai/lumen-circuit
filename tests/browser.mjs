@@ -82,6 +82,52 @@ const begin=async(p,sprint=false)=>{
   if(sprint)await shot(p,'grid')
   await step(p,3200)
 }
+async function offlineRank(){
+  const p=await open(false)
+  const external=[]
+  p.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url())})
+  for(const [width,height] of [[812,314],[667,280],[844,390],[667,375],[568,320],[1024,768],[1280,720]]){
+    await p.setViewportSize({width,height})
+    await p.evaluate(()=>document.documentElement.style.setProperty('--safe-bottom',innerHeight<320?'21px':'0px'))
+    const gaps=await p.evaluate(()=>{
+      const rect=id=>document.getElementById(id).getBoundingClientRect()
+      return [rect('socialDock').top-rect('chooseCar').bottom,rect('weeklyRace').top-rect('utilities').bottom]
+    })
+    assert.ok(gaps.every(g=>g>0),'lobby buttons must be separate at '+width+'×'+height+' (gaps '+gaps+')')
+  }
+  await p.evaluate(()=>document.documentElement.style.removeProperty('--safe-bottom'))
+  const act=op=>p.click('#rankView [data-rank="'+op+'"]')
+  await p.click('#assist')
+  await p.click('#rankings')
+  assert.equal(await p.textContent('#rankTitle'),'本机练习')
+  await act('start')
+  await freezeRace(p)
+  await p.keyboard.down('ArrowUp')
+  await step(p,3300)
+  await cruise(p,75000)
+  await p.keyboard.up('ArrowUp')
+  await unfreeze(p)
+  await p.waitForSelector('#rankView[data-page=result]')
+  const time=await p.innerText('.rv-time')
+  assert.equal(await p.locator('.rv-error').count(),0)
+  await p.reload()
+  await p.click('#rankings')
+  assert.equal(await p.innerText('.rv-lap'),time)
+  await act('driver')
+  await act('rival')
+  await freezeRace(p)
+  assert.equal(await p.innerText('#position'),'幽灵挑战')
+  assert.ok((await p.innerText('#compare')).includes(time))
+  await unfreeze(p)
+  await p.click('#pauseRace')
+  await p.locator('#choices button').filter({hasText:'返回榜单'}).click()
+  await act('remove')
+  await act('confirm')
+  await p.locator('.rv-empty').filter({hasText:'还没有车手上榜'}).waitFor()
+  assert.deepEqual(external,[])
+  await p.close()
+  console.log('offline practice lap, reload, ghost playback and withdrawal verified')
+}
 async function desktop(){
   const p=await open(false)
   await shot(p,'garage')
@@ -824,11 +870,12 @@ async function training(touch){
   console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
 }
 try{
-  if(process.argv.includes('--visuals'))await visualOptions()
+  if(process.argv.includes('--offline-rank'))await offlineRank()
+  else if(process.argv.includes('--visuals'))await visualOptions()
   else if(process.argv.includes('--training')){await training(false);await training(true)}
   else if(process.argv.includes('--showroom'))await showroom()
   else{
-    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false)}
+    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false);await offlineRank()}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true);await visualOptions()}
   }

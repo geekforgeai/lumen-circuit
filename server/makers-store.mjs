@@ -1,5 +1,6 @@
 import {dispatch} from './directory.mjs'
 import {parseSocial,readSocial,social} from './social.mjs'
+import {parseRank,boardKey,checkWeek,authorizeRank,rankBoard} from './rank.mjs'
 
 // Pages Blob has no conditional writes. Each invocation publishes its own
 // lease before inspecting a strongly consistent list. A contender may write
@@ -48,8 +49,8 @@ async function attempt(store,prefix,run,limit){
       garbage=keys.filter(k=>k.startsWith(claim)&&expires(k)+skew<=now).concat(versions)
       const state=head?await store.get(head,{...strong,type:'json'}):{}
       if(!state||Date.now()>=end)return busy()
-      const result=run(state,Date.now())
-      if(result.error)return result
+      const result=await run(state,Date.now(),head)
+      if(result.error||result.changed===false)return result
 
       // Fence delayed PUTs with an immutable, ordered key. Two processes
       // reading the same head after a stall produce the same revision, but
@@ -77,19 +78,30 @@ async function commit(store,prefix,run){
   return busy()
 }
 
-async function exchangeSocial(store,input){
+async function fingerprint(input){
   // Persist a one-way fingerprint, never the device's bearer credential.
   const bytes=new TextEncoder().encode('lumen-social-v1:'+input.owner)
   const hash=await crypto.subtle.digest('SHA-256',bytes)
   input.owner=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+async function latest(store,folder){
+  const prefix=folder+'state-'
+  const {blobs,cursor}=await store.list({...strong,prefix,paginate:true})
+  if(cursor)return
+  const head=blobs.map(b=>b.key).filter(k=>k.startsWith(prefix)).sort().pop()
+  const state=head?await store.get(head,{...strong,type:'json'}):{}
+  return {head,state}
+}
+
+async function exchangeSocial(store,input){
+  await fingerprint(input)
   if(input.action==='sync'){
     // Checking for new invitations usually needs only two reads. When a
     // writer retires this head between list/get, re-read under the lease.
-    const prefix=socialPrefix+'state-'
-    const {blobs,cursor}=await store.list({...strong,prefix,paginate:true})
-    if(cursor)return {error:'busy'}
-    const head=blobs.map(b=>b.key).filter(k=>k.startsWith(prefix)).sort().pop()
-    const state=head?await store.get(head,{...strong,type:'json'}):{}
+    const current=await latest(store,socialPrefix)
+    if(!current)return {error:'busy'}
+    const {state}=current
     const result=state&&readSocial(state,input,Date.now())
     if(result)return result
   }
@@ -103,8 +115,45 @@ async function exchangeSocial(store,input){
   return result.error?{error:result.error}:result.reply
 }
 
+async function readRankState(store,prefix){
+  const snapshot=await latest(store,prefix)
+  // Another invocation can retire the chosen head between list and get.
+  if(snapshot&&!snapshot.state)return latest(store,prefix)
+  return snapshot
+}
+
+async function exchangeRank(store,input){
+  const denied=checkWeek(input,Date.now())
+  if(denied)return denied
+  await fingerprint(input)
+  const prefix='rank-v1/'+boardKey(input)+'/'
+  // Read the address book after the board. A new registrant's first lap
+  // must not be pruned just because a writer saw an older address book.
+  const board=await readRankState(store,prefix)
+  if(!board?.state)return {error:'busy'}
+  const social=await readRankState(store,socialPrefix)
+  if(!social?.state)return {error:'busy'}
+  const users=social.state.users??{}
+  const verified=authorizeRank(users,input,Date.now())
+  if(verified.error)return verified
+  const preview=rankBoard(board.state,users,verified,Date.now())
+  // No write, not even a lease, for viewing, ghosts or a slower lap.
+  if(!preview.changed)return preview.reply??preview
+  const result=await commit(store,prefix,async(state,now,head)=>{
+    if(head===board.head)return rankBoard(state,users,verified,now)
+    const fresh=await readRankState(store,socialPrefix)
+    if(!fresh?.state)return {error:'busy'}
+    return rankBoard(state,fresh.state.users??{},verified,Date.now())
+  })
+  return result.reply??result
+}
+
 export async function exchange(store,body,courses){
   // Invalid input should not consume the free storage operation budget.
+  if(body?.op==='rank'){
+    const input=parseRank(body,courses)
+    return input?exchangeRank(store,input):{error:'invalid'}
+  }
   if(body?.op==='social'){
     const input=parseSocial(body,courses)
     return input?exchangeSocial(store,input):{error:'invalid'}

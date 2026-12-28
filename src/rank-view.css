@@ -1,0 +1,338 @@
+/* Shared podium palette and full-screen garage controls. */
+#rankView{
+  --edge:max(3%,2rem);
+  --hairline:max(1px,.13rem) solid;
+  --ink:#041744;
+  background:radial-gradient(ellipse at 55% 35%,#08265c,#00133d 67%);
+  font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2
+}
+#rankView svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#rankView .show-head{left:var(--edge);right:var(--edge);pointer-events:none}
+#rankView .show-head button{pointer-events:auto}
+#rankView .show-head svg{fill:white;stroke:none;width:auto;height:72%}
+#rankView .show-head h2{outline:none}
+#rankView button:disabled{cursor:default;filter:saturate(.35);opacity:.78}
+#rankView[aria-busy] .show-safe{pointer-events:none;cursor:progress}
+#rankView[aria-busy] .rv-actions,#rankView[aria-busy] .rv-foot{opacity:.7}
+.rv-scene,.rv-scene::after{position:absolute;inset:0}
+.rv-scene img{width:100%;height:100%;object-fit:cover;object-position:68% 53%}
+.rv-scene::after{
+  content:'';background:linear-gradient(90deg,#02143ffe 0%,#001445ed 14%,#05184899 26%,transparent 43%),
+  linear-gradient(#03123755,transparent 37% 83%,#03133e66)
+}
+.rv-btn,.rv-filter,.rv-tabs{
+  display:inline-flex;align-items:center;justify-content:center;gap:.55em;
+  position:relative;white-space:nowrap;color:white;
+  border:var(--hairline) var(--c);border-radius:.48rem;
+  font-size:2.3rem;line-height:1;height:max(36px,5.35rem);
+  padding:0 1em;transform:skew(-18deg);
+  background:linear-gradient(160deg,#0c2457,#010f35 90%);
+  box-shadow:0 .2rem .25rem #00113380;-webkit-text-stroke:.02em
+}
+#rankView .rv-btn svg{transform:skew(18deg);height:56%}
+.rv-gold,.rv-cyan,.rv-tabs [aria-pressed=true]{
+  background:linear-gradient(165deg,#fff43c,#ffdc08 56%,#ffc408);
+  color:var(--ink);border-color:#fffa81
+}
+.rv-gold,.rv-cyan{
+  font-size:2.8rem;height:max(40px,6.1rem);padding:0 .92em;
+  box-shadow:inset 0 -.13rem .23rem #fffea659,0 .25rem .3rem #0011338f
+}
+.rv-cyan{background:linear-gradient(165deg,#61ffff,#00edff);border-color:#d0ffff}
+.rv-actions{position:absolute;left:calc(var(--edge) + .6rem);bottom:6%;display:flex;align-items:center;gap:1.7rem}
+.rv-local{margin-left:auto;font-size:1.6rem;background:#031841d9;padding:.35em .8em;transform:skew(-13deg)}
+.rv-toast{
+  position:absolute;top:4%;left:49%;z-index:4;
+  width:max-content;max-width:47%;padding:.7em 1em;pointer-events:none;
+  font-size:max(13px,1.6rem);color:#fff581;border:var(--hairline) #f2dd48;
+  background:#061433f7;border-radius:.4em;overflow-wrap:anywhere
+}
+.rv-toast:empty{display:none}
+.rv-confirm{
+  color:white;background:linear-gradient(135deg,#09356a,#021332);border:var(--hairline) var(--c);border-radius:.6rem;
+  text-align:center;width:max(270px,40rem);padding:2em;font-size:max(14px,1.8rem);line-height:1.5
+}
+.rv-confirm::backdrop{background:#01122cbf;backdrop-filter:blur(5px)}
+.rv-confirm strong{font-size:1.43em}
+.rv-confirm p{color:#cfeaff;margin:1em 0 1.5em}
+.rv-confirm div{display:flex;justify-content:center;gap:1.6rem}
+.rv-confirm .rv-btn{font-size:1em;height:2.7em}
+
+/* Leaderboards. The header, list and sticky footer use the same safe rectangle. */
+#rankView[data-page="board"] .rv-scene{
+  width:36%;bottom:13%;background:var(--c);
+  clip-path:polygon(0 0,100% 0,66% 100%,0 100%)
+}
+#rankView[data-page="board"] .rv-scene img{
+  clip-path:polygon(0 0,99.4% 0,65.4% 100%,0 100%);
+  object-position:73% center
+}
+#rankView[data-page="board"] .rv-scene::after{
+  background:linear-gradient(180deg,#00143f 0%,#00143fd1 13%,transparent 32% 60%,#001442b8 84%,#001442ee);
+  clip-path:polygon(0 0,99.4% 0,65.4% 100%,0 100%)
+}
+#rankView[data-page="board"] .show-head{left:2.4%}
+.rv-pick{
+  position:absolute;left:.5%;bottom:17%;width:24%;
+  display:grid;justify-items:center;gap:.6rem
+}
+.rv-course{display:flex;align-items:center;justify-content:space-between;width:100%;white-space:nowrap}
+.rv-course strong{margin:auto;font-size:3.25rem;transform:skew(-14deg);text-shadow:.08em .09em #041232;-webkit-text-stroke:.025em}
+.rv-course button{flex:1;display:grid;place-items:center;height:max(36px,4.5rem);color:var(--y)}
+#rankView .rv-course svg{width:3.3rem;height:3.3rem;stroke-width:5}
+.rv-course [data-rank="next"] svg{transform:rotate(180deg)}
+.rv-pick .rv-btn,.rv-filter{height:max(30px,3.6rem);font-size:max(13px,1.8rem)}
+.rv-filter{padding:0;overflow:hidden}
+.rv-filter select{
+  appearance:none;background:transparent;border:none;
+  color:white;font:inherit;cursor:pointer;padding:0 2.45em 0 1.35em;height:100%;text-align:center
+}
+.rv-filter option{background:#041844;color:#fff}
+.rv-filter:focus-within{outline:var(--hairline) white}
+#rankView .rv-filter svg{
+  position:absolute;right:.8em;width:.9em;height:1em;
+  pointer-events:none;fill:currentColor;transform:skew(18deg) rotate(-90deg)
+}
+.rv-tabs{
+  position:absolute;right:2.5%;top:2.7%;height:max(31px,3.85rem);
+  gap:0;padding:0;z-index:2
+}
+.rv-tabs button{width:13rem;height:100%;border-radius:.3rem}
+.rv-tabs [data-rank="refresh"]{display:grid;place-items:center;width:max(36px,5.2rem);color:#73f4ff}
+#rankView .rv-tabs svg{transform:skew(18deg);width:1.07em;height:1.07em}
+.rv-head,.rv-row{
+  display:grid;align-items:center;text-align:center;
+  grid-template-columns:11% 33% 19% 24% 13%;
+  margin:0 1.6rem 0 1.7rem;position:relative
+}
+.rv-head{
+  position:absolute;top:13%;left:32%;right:0;height:5.9%;font-size:1.9rem;
+  background:linear-gradient(90deg,transparent,#02133799 8% 94%,transparent);
+  border-block:1px solid #1aa2db66;color:#e8f7ff
+}
+.rv-head span,.rv-driver span:not(.rv-name),.rv-name bdi,.rv-foot span{transform:skew(-13deg)}
+.rv-list,.rv-empty{position:absolute;left:32%;right:0;top:19.7%;bottom:18.5%}
+.rv-list{
+  display:grid;grid-auto-rows:max(42px,20%);align-content:start;
+  overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;
+  scrollbar-color:#2ddcff70 transparent;scrollbar-width:thin
+}
+.rv-list::-webkit-scrollbar{width:.45rem}
+.rv-list::-webkit-scrollbar-thumb{background:#2ddcff70;border-radius:1rem}
+.rv-list button{touch-action:pan-y}
+.rv-list button:focus-visible{outline-offset:-.4rem}
+.rv-row{font-size:2.15rem;isolation:isolate}
+.rv-row::before{
+  content:'';position:absolute;inset:7% 0;z-index:-1;pointer-events:none;
+  transform:skew(-19deg);border:var(--hairline) #41d0f2;
+  border-radius:.7rem;background:linear-gradient(115deg,#04173d,#00163e82)
+}
+.rv-row[data-self=true]::before{
+  background:linear-gradient(180deg,#016a94,#014472 69%,#005887);
+  border:max(2px,.21rem) solid #00ffff;box-shadow:inset 0 0 1.3rem #00e2fb55,0 0 1.3rem #0bdeff32
+}
+.rv-driver{
+  display:grid;grid-column:1/5;align-items:center;
+  grid-template-columns:12.65% 37.95% 21.84% 27.56%;
+  height:100%;-webkit-text-stroke:.018em;white-space:nowrap
+}
+.rv-driver:hover{color:#c4fffe}
+.rv-name{display:flex;align-items:center;gap:1rem;min-width:0}
+.rv-name bdi,.rv-who bdi,.rv-compare bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 .2em}
+.rv-avatar{
+  height:min(6rem,11vh);aspect-ratio:1;flex:none;background:linear-gradient(125deg,#153676,#041033);
+  border:var(--hairline) white;border-radius:50%;box-shadow:0 .2rem .2rem #00173670
+}
+.rv-place{font-size:3.83rem;font-family:Arial,sans-serif;-webkit-text-stroke:.024em;text-shadow:0 .045em .02em #020823}
+.rv-place[data-wide=true]{font-size:2.05rem}
+.rv-row[data-rank-no="1"] .rv-place{color:var(--y)}
+.rv-row[data-rank-no="2"] .rv-place{color:#bee6ff}
+.rv-row[data-rank-no="3"] .rv-place{color:#ffb260}
+.rv-lap{font:900 2.42rem Arial,sans-serif;letter-spacing:.01em;-webkit-text-stroke:0}
+.rv-interact{font-size:max(11px,1.43rem);display:grid;place-items:center;height:100%;color:#40fcff}
+#rankView .rv-interact svg{height:3.4rem;width:3.4rem}
+.rv-empty{
+  display:grid;place-content:center;justify-items:center;gap:1.55rem;
+  padding:2em;color:#caeaff;font-size:max(14px,2rem);text-align:center;overflow-wrap:anywhere
+}
+#rankView .rv-empty svg{color:#46e8ff;width:3em;height:3em;stroke-width:1.4;filter:drop-shadow(0 0 1rem #19e4ff80)}
+.rv-empty .rv-btn{font-size:.87em;height:2.4em}
+.rv-foot{
+  position:absolute;inset:auto 0 0;height:13.5%;display:flex;align-items:center;
+  width:100%;padding:0 4%;gap:2.8%;font-size:2.4rem;
+  background:linear-gradient(120deg,#041845,#02163b 98%);
+  border-top:var(--hairline) #208cd0;white-space:nowrap
+}
+.rv-foot b{font:900 3.7rem Arial,sans-serif;color:var(--y);vertical-align:middle;margin-left:.3em}
+.rv-gap b[data-wide=true]{font-size:1.06em}
+.rv-remove{width:9em;height:max(34px,3.8rem);font-size:max(11px,1.36rem);color:#bdd7f2;text-decoration:underline;text-underline-offset:.3em}
+.rv-foot .rv-btn{margin-left:auto;height:78%}
+.rv-gap{padding-left:4%;border-left:var(--hairline) #37dfff}
+
+/* Profile and weekly challenge share a live car render and information grid. */
+.rv-car{
+  position:absolute;width:min(65%,123vh);bottom:13%;right:1%;
+  aspect-ratio:236/120;pointer-events:none
+}
+.rv-car::before{
+  content:'';position:absolute;left:6%;right:5%;bottom:1%;height:34%;
+  background:radial-gradient(ellipse,#020713ed 0 33%,transparent 71%);transform:skewY(-5deg)
+}
+.rv-car canvas{
+  display:block;position:absolute;inset:0;width:100%;height:100%;
+  filter:drop-shadow(0 .5rem .22rem #000b1a96);
+  -webkit-box-reflect:below -.5rem linear-gradient(transparent 74%,#00133359)
+}
+#rankView[data-page="profile"] .rv-car{left:27%;width:min(49%,100vh);bottom:21%}
+#rankView .sv-driver{right:-8%;width:53%;height:100%;object-fit:contain;object-position:center bottom}
+.rv-details{
+  position:absolute;top:20%;left:3.7%;width:26%;height:55%;font-size:1.82rem;
+  text-shadow:.06em .08em .08em #001233;white-space:nowrap
+}
+.rv-who{display:flex;gap:1.25rem;align-items:baseline;width:166%;transform:skew(-13deg);height:19%}
+.rv-who bdi{display:block;font-size:4.85rem;-webkit-text-stroke:.03em;margin-left:-.17em}
+.rv-presence{font-size:1.8rem;color:#55ffd9;flex:none}
+.rv-presence::before{content:'';display:inline-block;width:.62em;height:.62em;border-radius:50%;background:currentColor;margin-right:.4em}
+.rv-presence[data-state=offline]{color:#aec3d9}
+.rv-sub,.rv-stat,.rv-best,.rv-until,.rv-event,.rv-line,.rv-week-best,.rv-finish>div{
+  display:flex;align-items:center;gap:.55em;transform:skew(-12deg)
+}
+.rv-sub{font-size:2.1rem;height:15%;padding-bottom:2%;border-bottom:var(--hairline) var(--c);margin-bottom:4%}
+.rv-stat,.rv-best{height:14%;font-size:1.7rem;color:#d0eeff}
+.rv-stat strong{color:white;font-size:2.36rem;margin-left:auto}
+#rankView .rv-details svg,#rankView .rv-finish svg{transform:skew(12deg);width:1.55em;height:1.55em;color:white}
+.rv-time{font:900 4.45rem/1 Arial,sans-serif;transform:skew(-15deg);color:#26fbff;letter-spacing:.015em;-webkit-text-stroke:.013em}
+#rankView[data-page="weekly"] .rv-scene::after{
+  background:linear-gradient(95deg,#001137 2%,#011340ec 16%,#03153fa1 28%,transparent 42%),
+    radial-gradient(ellipse at 56% 30%,#ffbb7655,transparent 39%)
+}
+#rankView[data-page="weekly"] .rv-details{top:17%;height:60%}
+.rv-until{font-size:2.04rem;height:10%}
+.rv-event{font-size:4.6rem;gap:.25em;height:27%;border-bottom:var(--rim);-webkit-text-stroke:.03em}
+.rv-event::after{
+  content:'';width:.72em;height:.54em;transform:skew(-11deg);
+  background:repeating-conic-gradient(#01edff 0 25%,transparent 25% 50%) 0 0/.36em .36em
+}
+#rankView[data-page="weekly"] .rv-stat{height:16%;border-bottom:1px solid #3ddef3cc}
+#rankView[data-page="weekly"] .rv-stat strong{min-width:39%}
+.rv-week-best{height:19%;font-size:1.98rem;color:#b9ebff;white-space:normal;width:133%;line-height:1.15}
+#rankView[data-page="weekly"] .rv-actions{bottom:4.7%}
+#rankView[data-page="weekly"] .rv-btn:not(.rv-gold){height:max(34px,4.85rem)}
+
+/* Single-lap result. Keep the actual lap and the prior personal best distinct. */
+#rankView[data-page="result"]{background:#00133d}
+#rankView[data-page="result"] .rv-scene{right:18%}
+#rankView[data-page="result"] .rv-scene img{object-position:78% center}
+#rankView[data-page="result"] .rv-scene::after{
+  background:linear-gradient(90deg,transparent 53%,#00133740 62%,#01143f 81%,#00133d),
+    linear-gradient(147deg,#031034cd,transparent 45%)
+}
+#rankView[data-page="result"] .rv-scene::before{
+  content:'';position:absolute;top:78%;width:85%;height:11%;
+  background:repeating-conic-gradient(#ebfaff 0 25%,#000b24 25% 50%) 0 0/10rem 5rem;
+  opacity:.42;transform:perspective(22rem) rotateX(44deg) skewX(-35deg) rotateZ(12deg)
+}
+#rankView[data-page="result"] .show-head{top:5%;left:4.8%;right:45%}
+#rankView[data-page="result"] h2{font-size:5.3rem;white-space:nowrap}
+#rankView[data-page="result"] .rv-car{width:min(60%,116vh);right:auto;left:0;bottom:14%}
+#rankView[data-page="result"] .rv-actions{left:auto;right:3%;bottom:7%}
+.rv-line{position:absolute;left:5.2%;top:20.5%;font-size:2.2rem;text-shadow:.1rem .15rem .1rem #06133f}
+.rv-finish{
+  position:absolute;top:8%;right:3.4%;width:35%;height:69%;font-size:2.5rem;
+  text-shadow:.06em .07em .06em #011136;white-space:nowrap
+}
+.rv-finish>div:first-child{
+  width:max-content;border:var(--hairline) var(--c);border-radius:.52rem;
+  padding:.16em .82em;gap:.38em;font-size:2.34rem
+}
+#rankView .rv-finish>div:first-child svg{width:1.2em;height:1.2em}
+.rv-finish .rv-time{height:22%;font-size:7.35rem;color:white;transform:skew(-16deg);margin-top:1.8%}
+.rv-delta{height:15%;font-size:2.95rem;color:#2effd0;border-bottom:var(--hairline) var(--c);padding-bottom:3%;margin-bottom:2.4%}
+.rv-change{font:900 6.2rem/1 Arial,sans-serif;color:var(--y);height:24%;justify-content:center;gap:.25em;-webkit-text-stroke:.04em}
+.rv-change[data-wide=true]{font-size:4.1rem}
+.rv-change s{text-decoration:none;color:#c9f3ff}
+.rv-change strong{
+  font-size:1.35em;color:#ffe324;position:relative;
+  text-shadow:0 0 .24em #ffcf012e
+}
+.rv-change strong::after{
+  content:'';position:absolute;inset:auto -45% 2%;height:.04em;
+  background:linear-gradient(90deg,transparent,#fff 50%,transparent);filter:drop-shadow(0 0 .08em #ffcb19)
+}
+#rankView .rv-change svg{width:.92em;height:.46em;color:var(--y);stroke:none}
+.rv-compare{height:21%;font-size:2.2rem;gap:.45em}
+.rv-compare bdi{min-width:0;margin-left:-.44em}
+.rv-compare span{font-size:.9em}
+.rv-compare .rv-avatar{transform:skew(12deg)}
+.rv-error{font-size:1.8rem;color:#ffe986;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+
+/* Compact and touch layouts. Keep a complete row tappable on short screens. */
+@media(max-height:520px){
+  #rankView{--edge:max(3.5%,15px)}
+  #rankView .show-head button{min-width:41px;height:max(30px,4.5rem)}
+  #rankView[data-page="board"] .show-head{left:2.9%}
+  .rv-foot{font-size:max(12px,2.35rem);padding:0 3%;gap:2%}
+  .rv-foot b{font-size:3.35rem}
+  .rv-gap{padding-left:2.6%}
+  .rv-remove{width:auto;padding:0 .6em}
+  .rv-head{font-size:max(11px,1.9rem)}
+  .rv-tabs{font-size:max(14px,2.4rem)}
+  .rv-tabs button{width:max(53px,12rem)}
+  .rv-tabs [data-rank="refresh"]{width:max(35px,6.1rem)}
+  .rv-row{font-size:max(12px,2.18rem)}
+  .rv-interact{font-size:clamp(10px,1.64rem,14px)}
+  .rv-details,.rv-stat,.rv-best{font-size:max(11px,1.7rem)}
+  .rv-pick{bottom:16%}
+  .rv-foot .rv-btn{min-height:31px}
+  .rv-confirm{padding:1.2em}
+}
+@media(max-aspect-ratio:3/2){
+  .rv-car{bottom:23%}
+  #rankView[data-page="profile"] .rv-car{bottom:30%}
+  #rankView[data-page="result"] .rv-car{bottom:20%}
+  #rankView .sv-driver{right:-15%;width:63%}
+  .rv-details{top:22%}
+}
+@media(max-width:680px){
+  .rv-head,.rv-list,.rv-empty{left:30.8%}
+  .rv-list{top:20%;bottom:16%}
+  .rv-head,.rv-row{margin-inline:1.3rem}
+  .rv-name{gap:.25rem}
+  .rv-interact{font-size:clamp(9px,1.6rem,11px)}
+  .rv-head span:first-child{font-size:.87em}
+  .rv-foot{gap:1.4%}
+  .rv-foot .rv-btn{padding-inline:.63em}
+  .rv-actions .rv-btn{padding:0 .73em;min-height:34px}
+  .rv-actions{bottom:4.6%}
+  #rankView .show-head h2{font-size:4.1rem}
+  .rv-confirm .rv-btn{font-size:1em}
+}
+@media(orientation:portrait){
+  #rankView .rv-details{top:17%;height:40%;width:43%}
+  #rankView .rv-stat{font-size:2.7rem}
+  #rankView .rv-stat strong{font-size:3.4rem}
+  #rankView .rv-actions{left:8%;bottom:5%}
+  #rankView .rv-actions button{font-size:4.1rem;min-height:11rem}
+  #rankView .rv-car,#rankView[data-page="result"] .rv-car,#rankView[data-page="profile"] .rv-car{width:89%;left:4%;bottom:16%}
+  #rankView .sv-driver{width:67%;right:-10%;bottom:42%;height:44%}
+  #rankView[data-page="weekly"] .rv-details{top:15%;height:39%}
+  #rankView[data-page="board"] .rv-scene{width:100%;height:34%;clip-path:none}
+  #rankView[data-page="board"] .rv-scene img,#rankView[data-page="board"] .rv-scene::after{clip-path:none}
+  .rv-pick{width:86%;left:7%;bottom:auto;top:17%;display:flex;justify-content:space-between}
+  .rv-course{width:60%}
+  .rv-course strong{font-size:6rem}
+  #rankView .rv-course svg{width:6rem;height:6rem}
+  .rv-list,.rv-head,.rv-empty{left:1.5%;right:1.5%}
+  .rv-list,.rv-empty{top:32%}
+  .rv-head{top:26%;font-size:3rem;background:#011336eb}
+  .rv-row{font-size:3.5rem}
+  .rv-place{font-size:5rem}
+  .rv-avatar{height:8rem}
+  .rv-lap{font-size:3.4rem}
+  .rv-foot{height:14%;justify-content:center;gap:3%;flex-wrap:wrap}
+  .rv-foot .rv-btn{height:43%;margin:0;font-size:4rem}
+  .rv-line{top:10%;font-size:3.5rem}
+  .rv-finish{top:16%;left:8%;height:37%;width:84%;background:#03163fda;font-size:3.6rem;padding:3rem}
+  .rv-finish .rv-time{font-size:9rem}
+  .rv-delta,.rv-compare,.rv-error{font-size:3.5rem}
+}

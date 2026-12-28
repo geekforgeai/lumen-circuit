@@ -16,8 +16,11 @@
 #socialDock #chooseTrack svg{width:67%;transform:skew(15deg)}
 #socialDock #trackBadge{border-left:none;padding-left:.5rem;border-radius:0 .35rem .35rem 0}
 #garage #startTip{display:none}
-#garage #actions{top:29%;gap:1.25rem;left:max(4.2%,var(--safe-left))}
-#garage #actions button:not(.yellow){height:5.05rem;font-size:2.3rem}
+#garage #actions{top:27.2%;gap:.82rem;left:max(4.2%,var(--safe-left))}
+#garage #actions button:not(.yellow){height:4.27rem;font-size:2.08rem}
+@media(max-height:330px) and (min-aspect-ratio:16/9){
+  #garage #actions{top:25.8%;gap:.4rem}
+}
 #garage .logo{top:3%;left:max(3.2%,var(--safe-left))}
 #garage.sv-shift :is(#actions,#socialDock),#garage.sv-shift~#utilities{visibility:hidden}
 #backdrop,#lobbyCar{transition:transform .28s ease-out}
@@ -44,8 +47,8 @@
 }
 @media(max-aspect-ratio:14/10){
   #garage .logo{top:9%}
-  #garage #actions{top:31%;gap:1.7rem}
-  #garage #actions button:not(.yellow){height:5.8rem}
+  #garage #actions{top:29%;gap:1.1rem}
+  #garage #actions button:not(.yellow){height:4.85rem}
 }
 
 /* All networking and profile data stay outside the presentation layer.

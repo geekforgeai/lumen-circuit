@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="./src/training.css">
 <link rel="stylesheet" href="./src/social-view.css">
 <link rel="stylesheet" href="./src/social-results.css">
+<link rel="stylesheet" href="./src/rank-view.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -46,12 +47,14 @@
   </div>
   <nav id="actions">
     <button id="friends" class="big yellow" title="游戏大厅"><svg><use href="#chevrons"/></svg>联机竞速</button>
+    <button id="rankings" class="big"><svg><use href="#trophy"/></svg><span>全服竞速榜</span></button>
     <button id="sprint" class="big"><svg><use href="#trackIcon"/></svg>六车竞速</button>
     <button id="start" class="big"><svg><use href="#timer"/></svg>计时挑战</button>
     <button id="training" class="big"><svg viewBox="0 0 32 32"><path d="M3 27h26M6 27 14 4h4l8 23M11 12h10M8 20h16"/></svg>漂移训练场</button>
     <button id="chooseTrack" class="big"><svg><use href="#trackIcon"/></svg>选择赛道</button>
     <button id="chooseCar" class="big"><svg><use href="#carIcon"/></svg>我的车库</button>
   </nav>
+  <button id="weeklyRace"><img alt=""><span>每周挑战<b></b></span><svg><use href="#chevrons"/></svg></button>
   <div class="identity"><button id="carBadge" aria-label="切换赛车"></button><button id="trackBadge" aria-label="切换赛道"></button></div>
   <div class="garage-tools">
     <button id="bindings" class="big"><svg><use href="#pad"/></svg>按键设置</button>
@@ -117,6 +120,12 @@
   </article>
 </section>
 <div id="wait" hidden><b id="loadingCourse"></b><span>正在准备赛道…</span><i></i></div>
+<dialog id="rankConsent" aria-labelledby="rankConsentTitle">
+  <h2 id="rankConsentTitle">参加公开竞速榜</h2>
+  <p>本次打开游戏期间，从榜单或每周挑战开跑会提交比赛操作，供服务器复算成绩。上榜将公开昵称、头像、车手 ID、用车和成绩，其他车手可以申请加好友。</p>
+  <p>前十名的比赛操作可下载为幽灵。可在对应榜单撤下成绩和幽灵。普通计时和训练不会上榜。</p>
+  <form method="dialog"><button class="big" value="cancel" autofocus>取消</button><button class="big yellow" id="rankAccept" value="yes">同意并开跑</button></form>
+</dialog>
 <div id="portrait"><strong>请横屏驾驶</strong><span>旋转设备，尽享完整赛道视野</span></div>
 <noscript>请启用 JavaScript 后再进入逐光环线。</noscript>
 </main>

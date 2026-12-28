@@ -77,6 +77,8 @@ jobs:
         run: npm run test:lobby
       - name: Test friend requests, invitations, rematches and touch interactions
         run: npm run test:social
+      - name: Race desktop and touch drivers on the local leaderboard
+        run: npm run test:rank
 
   deploy:
     needs: [verify, multiplayer]

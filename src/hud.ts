@@ -7,6 +7,7 @@ import type { TrainingFrame } from './training-replay'
 import { teamColors, type Traffic } from './traffic'
 import type { Racer } from './race'
 import {tracks,type CourseId} from './catalog'
+import type {RankKind} from './rank'
 
 type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string,keys:ReadonlySet<string> }
 type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string,label?:string}
@@ -108,7 +109,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     set(el('position'),'慢动作回放')
     set(el('lap'),practice?'漂移训练场':course.name)
   }
-  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey,keys}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live){
+  function display(active:boolean,{touch,driftHeld,throttleKey,sprayKey,keys}:Controls,others:Traffic[],pack?:Racer[],ghost?:number,delta?:number|null,live?:Live,rankKind?:RankKind){
     const left=drivingKey('left',throttleKey),right=drivingKey('right',throttleKey)
     keycaps(keys,throttleKey)
     const sport=d.free
@@ -128,6 +129,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       }
       set(el('lap'),'LAP　'+Math.min(live.laps,d.lap)+' / '+live.laps+' · '+(live.label??'好友赛'))
       set(compare,course.name+'　'+live.status)
+    }else if(rankKind){
+      position.dataset.rank=''
+      set(position,ghost?'幽灵挑战':rankKind==='weekly'?'每周挑战':rankKind==='assist'?'辅助榜挑战':'手动榜挑战')
+      set(el('lap'),course.name+' · '+(sport?handling:'原版辅助'))
+      set(compare,ghost?'目标　'+clock(ghost):lapLength)
     }else if(me && pack){
       const rank=pack.indexOf(me)+1
       if(position.dataset.rank!==String(rank)){
@@ -143,7 +149,8 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       set(compare,ghost?'幽灵　'+clock(ghost):lapLength)
     }
     const split=el('delta')
-    set(split,delta!=null?(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s':'')
+    const gap=delta==null?'':Math.abs(delta).toFixed(2)
+    set(split,delta==null?'':rankKind?(gap==='0.00'?'并驾齐驱':(delta>0?'落后 ':'领先 ')+gap+' 秒'):(delta>0?'+':'−')+gap+' s')
     split.classList.toggle('behind',!!delta && delta>0)
     for(const m of markers)m.style.display='none'
     for(const o of others){
@@ -165,7 +172,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     const turnIn=first.s-(deepHarbor?4:sport?11:23)
     const firstRight=harbor && sport && d.lap===1 && d.s>=turnIn && d.s<294
     const cueCounter=firstRight && d.s>=268 && d.driftReady && d.drift>.35 && d.steer>=0
-    if(d.wrongWay)hint='正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
+    if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     else if(speed<12 && !touch)hint='按住 '+keyLabel('throttle',true)+' 加速'
     else if(me && d.lap>1 && d.lap<=3 && d.elapsed<1.8)hint=d.lap===3?'最后一圈':'第 2 圈'
     else if(d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':left+' / '+right+' 转向　·　'+drivingKey('brake',throttleKey)+' 刹车'

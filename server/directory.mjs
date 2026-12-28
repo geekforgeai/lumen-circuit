@@ -1,4 +1,5 @@
 import {parseSocial,social} from './social.mjs'
+import {localRank} from './rank.mjs'
 
 // One serializable directory per network and protocol version. The caller
 // supplies server time and commits each dispatch atomically. No connection
@@ -125,6 +126,7 @@ export function dispatch(state,body,now,courses){
     const input=parseSocial(body,courses)
     return input?social(state.social??={},input,now):{error:'invalid'}
   }
+  if(body.op==='rank')return localRank(state,body,now,courses)
   if(body.v!==VERSION)return {...invalid,error:'version'}
   const {token,seq,op,ready,code,avoid}=body
   if(typeof token!=='string'||!/^[0-9a-f]{32}$/.test(token)||

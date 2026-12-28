@@ -1,60 +1,11 @@
 import * as THREE from 'three'
 import type {CourseId} from './catalog.ts'
 import type {Shortcut} from './tour.ts'
+import {createCourse,ROAD_HALF_WIDTH as W,type Frame} from './track-layout.ts'
+export {createCourse,type Frame} from './track-layout.ts'
 
-export type Frame = { x:number, z:number, tx:number, tz:number, y?:number, grade?:number }
-type Segment = Frame & { s:number, distance:number, k:number }
 type Course = ReturnType<typeof createCourse>
 const TAU = Math.PI*2
-const W = 10
-
-/** Tangent lines and circular arcs. Distances, radii and offsets are in metres. */
-export function createCourse(corners = [
-    [0,-245,86], [280,-245,110], [410,-410,82], [680,-410,72],
-    [585,-115,84], [415,-110,68], [345,130,83], [0,130,80],
-  ]) {
-  const segments: Segment[] = []
-  let length = 0, px = 0, pz = 0
-  function add(x:number,z:number,tx:number,tz:number,k:number,distance:number) {
-    segments.push({s:length,x,z,tx,tz,distance,k})
-    length += distance
-  }
-  corners.forEach(([x,z,r],i)=>{
-    const [ax,az] = corners[(i+corners.length-1)%corners.length]
-    const [bx,bz] = corners[(i+1)%corners.length]
-    const a = Math.atan2(z-az,x-ax), b = Math.atan2(bz-z,bx-x)
-    const turn = Math.atan2(Math.sin(b-a),Math.cos(b-a))
-    const cut = r*Math.tan(Math.abs(turn)/2)
-    const tx = Math.cos(a), tz = Math.sin(a)
-    const sx = x-tx*cut, sz = z-tz*cut
-    add(px,pz,tx,tz,0,Math.hypot(px-sx,pz-sz))
-    add(sx,sz,tx,tz,Math.sign(turn)/r,Math.abs(turn)*r)
-    px=x+Math.cos(b)*cut
-    pz=z+Math.sin(b)*cut
-  })
-  add(px,pz,0,-1,0,Math.hypot(px,pz))
-  function locate(s:number) {
-    let i=0
-    while(i<segments.length-1 && s>=segments[i+1].s) ++i
-    return segments[i]
-  }
-  function sample(s:number): Frame {
-    s=((s%length)+length)%length
-    const seg=locate(s)
-    const d=s-seg.s, {x,z,tx,tz,k}=seg
-    if (!k) return {x:x+d*tx,z:z+d*tz,tx,tz}
-    const co=Math.cos(k*d), si=Math.sin(k*d)
-    const vx=tx*co-tz*si, vz=tz*co+tx*si
-    return {x:x+(vz-tz)/k,z:z+(tx-vx)/k,tx:vx,tz:vz}
-  }
-  function glowSide(s:number) {
-    s=((s%length)+length)%length
-    const seg=locate(s)
-    const u=(s-seg.s)/seg.distance
-    return (u>0.16 && u<0.84) ? Math.sign(seg.k) : 0
-  }
-  return {sample,glowSide,length,halfWidth:W,segments}
-}
 
 export type Point = [number,number,number]
 export const at=(f:Frame,d:number,y:number,a=0):Point=>[f.x-f.tz*d+f.tx*a,y+(f.y??0)+a*(f.grade??0),f.z+f.tx*d+f.tz*a]

@@ -190,3 +190,30 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
   border-radius:.45rem;background:#061737d6}
 #skipShot svg{color:var(--c)}
 @media(prefers-reduced-motion:reduce){#streaks{display:none}}
+
+#actions #rankings{border-color:#ffdf56;color:#ffe364;background:linear-gradient(110deg,#123e69,#061c3aed)}
+#actions #rankings svg{stroke-width:2.8;fill:#ffce221e}
+#weeklyRace{position:absolute;z-index:1;right:max(3.6%,var(--safe-right));top:max(14%,calc(max(3.7%,var(--safe-top)) + 39px));display:flex;align-items:center;
+  width:21.5rem;height:6rem;min-height:38px;border:max(1px,.13rem) solid #73e8ff;border-left:solid .36rem var(--y);
+  transform:skew(-14deg);border-radius:.43rem;overflow:hidden;background:var(--g);box-shadow:0 .28rem .4rem #05265059}
+#weeklyRace img{width:48%;height:100%;object-fit:cover;mask-image:linear-gradient(to right,black 55%,transparent);-webkit-mask-image:linear-gradient(to right,black 55%,transparent)}
+#weeklyRace span{font-size:max(11px,1.62rem);font-weight:1000;display:grid;gap:.39em;white-space:nowrap;text-align:left;margin-left:-.8rem}
+#weeklyRace b{font-size:.81em;color:var(--y)}
+#weeklyRace svg{width:1.65rem;margin-left:auto;margin-right:.92rem;color:var(--c)}
+#garage.sv-shift #weeklyRace{visibility:hidden}
+#rankConsent{width:min(86vw,540px);max-height:93dvh;border:1px solid #5edffc;border-left:5px solid #ffe52e;
+  color:white;background:linear-gradient(135deg,#0c3962,#03132f);padding:clamp(16px,4vh,32px);border-radius:9px;
+  font-size:clamp(13px,1.4rem,17px);line-height:1.56;touch-action:pan-y}
+#rankConsent::backdrop{background:#000e28bb}
+#rankConsent h2{font-size:1.56em;margin:0;transform:skew(-11deg)}
+#rankConsent p{margin:.75em 0;color:#daf1ff}
+#rankConsent form{display:flex;justify-content:flex-end;gap:1em;margin:1.25em .42em 0}
+#rankConsent button{font-size:1em;height:2.65em;width:8.5em}
+.ranked #position{border-left:solid .36rem var(--y);font-weight:1000}
+.ranked #lefthud{gap:.33rem}
+.ranked #delta,.ranked #compare{font-size:max(11px,1.39rem);margin-left:-.6rem;font-variant-numeric:tabular-nums}
+.ranked #delta.behind{color:var(--y)}
+@media(max-width:700px){
+  #weeklyRace{width:24rem}
+  #weeklyRace img{width:44%}
+}

@@ -5,11 +5,15 @@ import { createRooms } from './rooms'
 import {social} from './social'
 import {mountSocialView} from './social-view'
 import {showSocialResults} from './social-results'
+import {createRankClient} from './rank-client'
+import {createRankRecorder} from './rank-replay'
+import {createRankView} from './rank-view'
+import {rankCourse,type RankEntry,type RankBoard,type RankKind,type RankResult} from './rank'
 import { invite } from './net-protocol'
 import type { NetStanding } from './net-race'
 import { getCourse } from './courses'
 import {kitId,loadBuilds,stock} from './custom'
-import { drawGarageCar, openGarage, openTracks } from './showroom'
+import { drawGarageCar, openGarage, openTracks, scenes } from './showroom'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
@@ -91,6 +95,12 @@ const display={
 }
 el('app').classList.toggle('compactRace',display.compact)
 let chosen=selection(opts)
+type RankRun={
+  choice:typeof chosen,profile:Handling,initial:RankBoard,rival?:RankEntry,target?:GhostRun,
+  recorder:ReturnType<typeof createRankRecorder>
+}
+let ranked:RankRun|undefined
+const drivingProfile=()=>ranked?.profile??profile
 const builds=loadBuilds(opts.builds)
 // v0.11 stored only the active car's paint. Migrate it before switching cars.
 if(chosen.paint!==undefined && !builds[chosen.car.id])
@@ -129,7 +139,7 @@ function selectHandling(next:Handling){
   for(const id of profiles)el(id).setAttribute('aria-pressed',String(id===profile))
 }
 selectHandling(opts.profile==='assist'||opts.profile==='sport'?opts.profile:'deep')
-function handlingLabel(){return profile==='deep'?'大角度':profile==='sport'?'自由操控':'原版辅助'}
+function handlingLabel(){return drivingProfile()==='deep'?'大角度':drivingProfile()==='sport'?'自由操控':'原版辅助'}
 for(const id of profiles)el(id).onclick=()=>{
   if(mode!=='garage'||!overlay.hidden||editing())return
   selectHandling(id);save();el(id).blur()
@@ -303,6 +313,7 @@ function selectRace(){
 let clearResults:(()=>void)|undefined
 let take:FinishTake|undefined
 let shotTime:number|undefined,shotFocus:HTMLElement|null=null
+let shotDone:(()=>void)|undefined
 function endShot(){
   if(shotTime===undefined)return
   shotTime=undefined
@@ -310,6 +321,8 @@ function endShot(){
   el('app').classList.remove('cinematic')
   shotFocus?.focus({preventScroll:true})
   shotFocus=null
+  shotDone?.()
+  shotDone=undefined
 }
 function startShot(){
   if(!world||!take?.ready||!display.film||document.hidden||portrait.matches||
@@ -364,10 +377,98 @@ const rooms=createRooms({
 })
 mountSocialView()
 social.init({host:rooms.hostInvitation,join:rooms.join})
-function garage(){
+
+const ranking=createRankClient()
+const rankView=createRankView({...ranking,start:startRank,leave:garage})
+const consent=el('rankConsent') as HTMLDialogElement
+let accepted=false,rankSession=0
+function agreeToPublish(){
+  if(!social.state.available||accepted)return Promise.resolve(true)
+  return new Promise<boolean>(resolve=>{
+    consent.returnValue=''
+    consent.addEventListener('close',()=>{
+      accepted=consent.returnValue==='yes'
+      resolve(accepted)
+    },{once:true})
+    consent.showModal()
+  })
+}
+function updateWeekly(){
+  const {course}=ranking.weekly(),button=el('weeklyRace')
+  const image=button.querySelector('img')!
+  if(image.dataset.track===course)return
+  image.dataset.track=course
+  image.src=scenes[course]
+  button.querySelector('b')!.textContent=rankCourse(course)
+}
+function openRank(course:CourseId,kind:RankKind){
+  social.screen('other')
+  rankView.open(course,kind)
+}
+function returnToBoard(){
+  const previous=ranked?.initial
+  showGarage('other')
+  if(previous)openRank(previous.course,previous.kind)
+}
+async function startRank(course:CourseId,kind:RankKind,rival?:RankEntry){
+  const token=rankSession
+  const current=ranking.weekly()
+  if(!await agreeToPublish())return
+  const initial=await ranking.load(course,kind)
+  if(kind==='weekly'&&current.week!==initial.week)throw Error('本周挑战已更新，请重新进入')
+  const target=rival?await ranking.ghost({course,kind,week:initial.week},rival):undefined
+  if(token!==rankSession||!rankView.visible())return
+  // Keep the garage, trial ghost, tuning, records and saved handling intact.
+  const choice=selection(kind==='weekly'?{course,car:current.car}:{course,car:chosen.car.id,paint:chosen.paint})
+  const handling=kind==='weekly'?current.profile:kind==='assist'?'assist':profile==='sport'?'sport':'deep'
+  rankView.close()
+  ranked={initial,choice,target,rival,profile:handling,recorder:createRankRecorder()}
+  await start()
+}
+async function finishRank(run:RankRun,time:number){
+  const {initial,rival,profile,choice}=run
+  const {course,kind,week}=initial,car=choice.car.id,tape=run.recorder.finish()
+  const summary:RankResult={course,kind,time,car,rival}
+  const submit=async():Promise<RankResult>=>{
+    if(!tape)return {...summary,error:'超出单圈录制上限，未提交成绩'}
+    try{
+      const board=await ranking.submit({course,kind,week,car,profile,time,tape},initial)
+      return {...summary,board}
+    }catch(e){
+      return {...summary,error:e instanceof Error?e.message:'成绩未提交',retry:async()=>{
+        const token=rankSession
+        const result=await submit()
+        if(token===rankSession&&rankView.visible())rankView.result(result)
+      }}
+    }
+  }
+  startShot()
+  const response=submit()
+  if(shotTime!==undefined)await new Promise<void>(resolve=>{shotDone=resolve})
+  if(ranked!==run)return
+  panel('正在核验成绩',row(rankCourse(course),clock(time)),[['返回榜单',returnToBoard]],returnToBoard)
+  const result=await response
+  if(ranked!==run)return
+  showGarage('other')
+  rankView.result(result)
+}
+updateWeekly()
+if(!social.state.available)el('rankings').querySelector('span')!.textContent='本机练习榜'
+el('rankings').onclick=()=>openRank(chosen.course.id,profile==='assist'?'assist':'manual')
+el('weeklyRace').onclick=()=>openRank(ranking.weekly().course,'weekly')
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateWeekly()})
+window.setInterval(()=>{if(mode==='garage'&&!document.hidden)updateWeekly()},60000)
+
+function garage(){showGarage('garage')}
+function showGarage(screen:'garage'|'other'){
   endShot()
+  rankSession++
+  ranked=undefined
+  el('resetCar').hidden=false
+  el('race').classList.remove('ranked')
+  updateWeekly()
   clearResults?.();clearResults=undefined
-  social.screen('garage')
+  social.screen(screen)
   studio?.dispose()
   studio=undefined
   if(import.meta.env.DEV){roadTest?.close();roadTest=undefined}
@@ -409,7 +510,14 @@ function syncRace(active:boolean){
     return
   }
   let delta:number|null=null
-  if(pack){
+  if(ranked){
+    const {target,rival}=ranked
+    if(target&&rival){
+      const state=sampleGhost(target,d.elapsed)
+      if(state&&d.lap===1)contenders.push({id:0,name:rival.name,car:rival.car,state})
+      delta=ghostDelta(target,d)
+    }
+  }else if(pack){
     pack.forEach((r,i)=>{if(r.id && !r.finish)contenders.push({id:r.id,name:r.name,state:r.d,place:i+1})})
   }else if(!studio?.drill && !roadTest && ghost && showGhost && d.lap===1){
     const state=sampleGhost(ghost,d.elapsed)
@@ -419,7 +527,8 @@ function syncRace(active:boolean){
   world!.traffic(contenders)
   take?.capture(d.raceDistance-world!.track.length*(race?3:1),d,contenders,
     ()=>pack?.filter(r=>r.id&&r.finish).map(r=>({id:r.id,name:r.name,state:r.d}))??[])
-  hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
+  const target=ranked?ranked.target?.time:showGhost&&!roadTest?ghost?.time:undefined
+  hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,target,delta,undefined,ranked?.initial.kind)
   if(studio?.drill){
     const {reel}=studio
     studio.show(reel.frames.at(-1)!)
@@ -429,18 +538,20 @@ function syncRace(active:boolean){
 let onlineWorld=false
 async function prepareWorld(course:CourseId|'practice',online=false){
   canvas.hidden=false
-  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint || world.kit!==kitId(currentKit())||
+  const {car,paint}=ranked?.choice??chosen
+  const kit=ranked?.initial.kind==='weekly'?stock:currentKit()
+  if(online || onlineWorld || ranked || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
     (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,chosen.car.id,chosen.paint,currentKit(),display.rain)
-    onlineWorld=online
-    if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:chosen.course)
+    world=await createWorld(canvas,course,car.id,paint,kit,display.rain)
+    onlineWorld=online||!!ranked
+    if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(ranked?.choice??chosen).course)
   }else world.resize()
   world.setScale(display.economy?.75:budget.scale)
   take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
   world.traffic([])
-  world.drive.profile=profile
+  world.drive.profile=drivingProfile()
   world.reset()
   return world
 }
@@ -509,13 +620,24 @@ async function start(drill?:Drill){
   if(mode==='loading')return
   social.screen('racing')
   mode='loading';clear();hide();audio.unlock();audio.silence()
-  el('loadingCourse').textContent=drill?'漂移训练场':chosen.course.name
+  el('loadingCourse').textContent=drill?'漂移训练场':(ranked?.choice??chosen).course.name
   el('wait').hidden=false
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
     const previous=studio
     previous?.dispose()
     studio=undefined
+    if(ranked){
+      race=recording=roadTest=undefined
+      ranked.recorder=createRankRecorder()
+      await prepareWorld(ranked.choice.course.id)
+      el('resetCar').hidden=true
+      el('race').classList.add('ranked')
+      el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
+      beginCountdown(3)
+      if(document.hidden||portrait.matches)pause()
+      return
+    }
     if(drill){
       const {track}=await prepareWorld('practice')
       race=recording=roadTest=undefined
@@ -548,7 +670,13 @@ async function start(drill?:Drill){
     beginCountdown(3)
     if(document.hidden || matchMedia('(orientation:portrait)').matches)pause()
   }catch(error){
-    console.error(error);garage()
+    console.error(error)
+    if(ranked){
+      panel('赛道加载失败','请确认浏览器已开启硬件加速。',[['返回榜单',returnToBoard]],returnToBoard)
+      el('wait').hidden=true
+      return
+    }
+    garage()
     panel('赛道加载失败','请在支持 WebGL 2 的浏览器中打开，确认硬件加速已启用。',[['重试',()=>start(drill)],['返回',hide]])
   }
 }
@@ -579,6 +707,14 @@ function pause(manual=false){
 }
 function drawPaused(){
   const d=world!.drive
+  if(ranked){
+    const {initial,choice}=ranked
+    panel(initial.kind==='weekly'?'每周挑战':'暂停挑战',row(choice.course.name,clock(d.elapsed))+
+      row(choice.label,handlingLabel())+'<p>单圈挑战不能复位，可以重新开始。</p>',
+      [['继续比赛',resume],['重新开始',start],['返回榜单',returnToBoard],['按键设置',settings]],resume)
+    el('panel').className='pausing'
+    return
+  }
   if(studio?.drill){
     const {reel}=studio
     const choices:Choice[]=[['继续训练',resume],['再练一次',retryDrill],['回大厅',garage],
@@ -651,6 +787,7 @@ function raceResult(){
 function finish(){
   const d=world!.drive
   mode='finish';clear();audio.silence();audio.cue('finish')
+  if(ranked){void finishRank(ranked,d.lastLap);return}
   if(roadTest){
     panel('试车完成 · 不计纪录',roadTest.report(d),[['再跑一圈',start],['返回大厅',garage]],garage)
     return
@@ -686,7 +823,7 @@ function finish(){
   startShot()
 }
 function respawn(){
-  if(mode==='drive'){
+  if(mode==='drive'&&!ranked){
     take?.reset()
     audio.silence()
     taps.clear();tappedKeys.clear();queuedSprays=0
@@ -814,7 +951,7 @@ function readInput():DriveInput{
   const current={
     throttle:!brake&&(touch||isDown('throttle')),
     brake,
-    steer:profile!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
+    steer:drivingProfile()!=='assist'?steeringAxis(left,right,lastDirection,taps.has('left')||taps.has('right'))
       :Number(right)-Number(left)||Number(taps.has('right'))-Number(taps.has('left')),
     drift:isDown('drift')||taps.has('drift'),driftTap:taps.has('drift'),
     nitro:isDown('nitro'),nitroTap:taps.has('nitro'),
@@ -862,6 +999,7 @@ function frame(now:number){
       const current=readInput()
       if(race)race.step(current)
       else {
+        ranked?.recorder.capture(current)
         d.step(roadTest?.input(d,current)??current)
         roadTest?.sample(d)
         recording?.capture(d)
