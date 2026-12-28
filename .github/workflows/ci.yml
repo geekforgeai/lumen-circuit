@@ -30,6 +30,8 @@ jobs:
       - run: npm run verify
       - name: Exercise desktop and touch controls in Chrome
         run: npm run test:browser
+      - name: Check portable and Makers music, touch controls and playback settings
+        run: npm run test:audio
       - name: Save the portable game
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

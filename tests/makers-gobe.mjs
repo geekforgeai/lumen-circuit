@@ -25,9 +25,10 @@ try{
       if(url.origin!==root){external++;return r.abort()}
       if(url.pathname==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:Buffer.from(files['index.html'])})
       if(url.pathname.startsWith('/assets/')){
-        const image=files[url.pathname.slice(1)]
-        assert.ok(image,'Missing game texture: '+url.pathname)
-        return r.fulfill({contentType:'image/'+url.pathname.split('.').pop(),body:Buffer.from(image)})
+        const asset=files[url.pathname.slice(1)]
+        assert.ok(asset,'Missing game asset: '+url.pathname)
+        const contentType=url.pathname.endsWith('.mp3')?'audio/mpeg':'image/'+url.pathname.split('.').pop()
+        return r.fulfill({contentType,body:Buffer.from(asset)})
       }
       if(url.pathname==='/lumen/gobe-sdk.js'){
         downloads++

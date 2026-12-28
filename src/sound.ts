@@ -24,6 +24,7 @@ export class RaceSound {
   private lastControl=-Infinity
   private noise!:AudioBuffer
   private muted=false
+  private level=.55
   private disabled=false
 
   unlock(){
@@ -31,6 +32,7 @@ export class RaceSound {
     try{
       if(!this.context) this.setup()
       if(this.context?.state!=='running')void this.context?.resume().catch(()=>{})
+      return this.context
     }catch{this.disable()}
   }
   private disable(){
@@ -41,7 +43,7 @@ export class RaceSound {
   private setup(){
     const c=this.context=new AudioContext()
     this.main=c.createGain()
-    this.main.gain.value=this.muted?0:.55
+    this.main.gain.value=this.muted?0:this.level
     this.main.connect(c.destination)
     this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate)
     const data=this.noise.getChannelData(0)
@@ -91,10 +93,11 @@ export class RaceSound {
       tone.start(c.currentTime);this.tones.push(tone)
     }
   }
-  mute(value:boolean){
-    this.muted=value
-    if(value)this.silence()
-    if(this.context)this.main.gain.setTargetAtTime(value?0:.55,this.context.currentTime,.015)
+  mute(value:boolean,volume=100){
+    this.level=.55*volume/100
+    this.muted=value||this.level===0
+    if(this.muted)this.silence()
+    if(this.context)this.main.gain.setTargetAtTime(this.muted?0:this.level,this.context.currentTime,.015)
   }
   silence(){
     this.engine.reset()

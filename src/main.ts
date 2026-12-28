@@ -22,6 +22,10 @@ import { drawGarageCar, openGarage, openTracks, scenes } from './showroom'
 import { createWorld } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
+import {readMix,Soundtrack} from './music'
+import {createAudioView} from './audio-view'
+import coastline from './assets/coastline.mp3'
+import overdrive from './assets/overdrive.mp3'
 import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, releaseKey, steeringAxis, throttleLabels, type Action } from './bindings'
 import { createRace, type Difficulty } from './race'
 import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type GhostRun } from './ghost'
@@ -61,7 +65,7 @@ let queuedSprays=0
 let throttleKey='', sprayKey=''
 let lastDirection=0
 let mode:Mode='garage', world:World | undefined, hud:ReturnType<typeof createHud> | undefined
-let touch=matchMedia('(pointer:coarse)').matches, muted=false
+let touch=matchMedia('(pointer:coarse)').matches
 let last=0, count=0, remaining=0, seenCount=0
 const budget=new RenderBudget()
 let prePause:'drive'|'count'='drive'
@@ -70,6 +74,7 @@ let returnTo:'drive'|'pause'|'finish'='drive'
 const resting={throttle:false,brake:false,steer:0,drift:false,nitro:false,spray:false}
 let record:RecordData=scores.time, storageOK=true
 const audio=new RaceSound()
+const music=new Soundtrack({lobby:coastline,race:overdrive})
 const canvas=el('world') as HTMLCanvasElement
 const overlay=el('overlay'),controls=el('utilities'),countText=el('count')
 const keys=new Set<string>()
@@ -151,25 +156,56 @@ for(const id of profiles)el(id).onclick=()=>{
   if(mode!=='garage'||!overlay.hidden||editing())return
   selectHandling(id);save();el(id).blur()
 }
-muted=!!(opts.muted??read('lumen.harbor.trial.v1').muted)
+const mix=readMix(opts.audio,!!(opts.muted??read('lumen.harbor.trial.v1').muted))
+const isQuiet=()=>!(mix.music&&mix.musicVolume||mix.effects&&mix.effectsVolume)
 if(Object.hasOwn(levels,opts.level))selected=opts.level
 showGhost=opts.ghost!==false
 function save(key=optionKey){
   try{
     const value=key===storeKey?record:key===raceKey?standingsRecord:{
-      muted,builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,...display,
+      audio:mix,muted:isQuiet(),builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,...display,
     }
     localStorage.setItem(key,JSON.stringify(value))
     storageOK=true
   }catch{storageOK=false}
 }
-function setAudio(value:boolean){
-  muted=value
-  audio.mute(muted)
-  el('audio').classList.toggle('muted',muted)
-  el('audio').setAttribute('aria-pressed',String(!muted))
+function unlockAudio(){
+  if(!document.hidden&&!isQuiet())music.connect(audio.unlock())
 }
-setAudio(muted)
+function applyMix(){
+  audio.mute(!mix.effects,mix.effectsVolume)
+  music.configure(mix)
+  el('audio').classList.toggle('muted',isQuiet())
+  el('audio').title=isQuiet()?'声音设置 · 已静音':'声音设置'
+}
+let lastSample=-Infinity
+const mixer=createAudioView({
+  read:()=>mix,
+  change(patch){
+    Object.assign(mix,patch)
+    applyMix()
+    unlockAudio()
+    if((patch.effects||patch.effectsVolume)&&performance.now()-lastSample>120){
+      lastSample=performance.now()
+      audio.cue('click')
+    }
+    save()
+  },
+  leave:syncMusic
+})
+function syncMusic(){
+  if(mode==='finish'||mode==='garage')music.setScene('lobby')
+  else if(mode==='loading')music.setScene('grid')
+  else if(mode==='pause'||mode==='replay'||!overlay.hidden)music.setScene(mixer.visible()?'preview':'paused')
+  else music.setScene(mode==='drive'?'race':'grid')
+}
+function openMixer(){
+  unlockAudio()
+  music.retry()
+  mixer.open()
+  syncMusic()
+}
+applyMix()
 function clear(){
   keys.clear();pads.clear();taps.clear();tappedKeys.clear()
   lastDirection=0
@@ -214,6 +250,7 @@ function chooseTrack(){
 }
 function hide(){
   overlay.hidden=true; controls.hidden=mode!=='garage'
+  syncMusic()
   ;(document.activeElement as HTMLElement|null)?.blur()
 }
 let backAction=hide
@@ -232,6 +269,7 @@ function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
   })
   overlay.hidden=false
   controls.hidden=true
+  syncMusic()
   el('panel').scrollTop=0
   el('content').scrollTop=0
   ;(el('choices').firstElementChild as HTMLButtonElement)?.focus({preventScroll:true})
@@ -362,7 +400,7 @@ const rooms=createRooms({
   async load(course){
     endShot()
     clearResults?.();clearResults=undefined
-    mode='loading';clear();hide();audio.unlock();audio.silence()
+    mode='loading';clear();hide();unlockAudio();audio.silence()
     el('loadingCourse').textContent=tracks.find(t=>t.id===course)!.name
     el('wait').hidden=false
     race=recording=roadTest=undefined
@@ -569,15 +607,15 @@ function showGarage(screen:'garage'|'other'){
   studio?.dispose()
   studio=undefined
   if(import.meta.env.DEV){roadTest?.close();roadTest=undefined}
-  mode='garage';clear();hide()
+  mode='garage';mixer.close();clear();hide()
   canvas.hidden=true;el('race').hidden=true;el('garage').hidden=false;el('wait').hidden=true
   el('loadingCourse').textContent=chosen.course.name
   countText.textContent='';audio.silence()
 }
 function beginCountdown(seconds:number){
   budget.resetWindow()
-  hide()
   count=seconds;seenCount=0;mode='count';last=performance.now();remaining=0
+  hide()
   countText.textContent=String(seconds)
   syncRace(false)
 }
@@ -707,6 +745,7 @@ function exitReview(){
   world.resetView()
   world.traces.hide()
   mode=returnTo
+  syncMusic()
   if(returnTo==='drive')beginCountdown(2)
   else{
     syncRace(false)
@@ -719,7 +758,7 @@ function exitReview(){
 async function start(drill?:Drill){
   if(mode==='loading')return
   social.screen('racing')
-  mode='loading';clear();hide();audio.unlock();audio.silence()
+  mode='loading';clear();hide();unlockAudio();audio.silence()
   el('loadingCourse').textContent=drill?'漂移训练场':(challenge?.choice??chosen).course.name
   el('wait').hidden=false
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
@@ -776,6 +815,7 @@ async function start(drill?:Drill){
   }catch(error){
     console.error(error)
     if(challenge){
+      mode='garage'
       panel('赛道加载失败','请确认浏览器已开启硬件加速。',[[challenge.mode==='medal'?'返回奖牌':'返回榜单',returnToBoard]],returnToBoard)
       el('wait').hidden=true
       return
@@ -786,7 +826,7 @@ async function start(drill?:Drill){
 }
 function resume(){
   if(mode!=='pause')return
-  audio.unlock()
+  unlockAudio()
   beginCountdown(prePause==='count'?3:2)
 }
 function pause(manual=false){
@@ -802,7 +842,9 @@ function pause(manual=false){
     choices.push([rooms.id?'离开房间':'解散房间',()=>panel('确认离开？',
       rooms.id?'离开后本场将记为退赛。':'解散后所有车手都会退出本场比赛。',
       [['继续比赛',hide],['确认离开',rooms.leave]],hide)])
+    choices.push(['声音设置',openMixer])
     panel('联机菜单','比赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
+    el('panel').className='pausing'
     return
   }
   prePause=mode; mode='pause';clear();audio.silence()
@@ -816,7 +858,7 @@ function drawPaused(){
     const title=challenge.mode==='rank'&&challenge.initial.kind==='weekly'?'每周挑战':'暂停挑战'
     panel(title,row(choice.course.name,clock(d.elapsed))+
       row(choice.label,handlingLabel())+'<p>单圈挑战不能复位，可以重新开始。</p>',
-      [['继续比赛',resume],['重新开始',start],[challenge.mode==='medal'?'返回奖牌':'返回榜单',returnToBoard],['按键设置',settings]],resume)
+      [['继续比赛',resume],['重新开始',start],[challenge.mode==='medal'?'返回奖牌':'返回榜单',returnToBoard],['按键设置',settings],['声音设置',openMixer]],resume)
     el('panel').className='pausing'
     return
   }
@@ -825,6 +867,7 @@ function drawPaused(){
     const choices:Choice[]=[['继续训练',resume],['再练一次',retryDrill],['回大厅',garage],
       ['按键设置',settings],['更换练习',trainingMenu]]
     if(reel.ready)choices.push(['慢动作回放',review])
+    choices.push(['声音设置',openMixer])
     const distance=Math.max(0,reel.frames.at(-1)!.distance-spawnAt(studio.drill))
     panel('暂停训练',row(chosen.label+'　/　'+handlingLabel(),clock(reel.frames.at(-1)!.time))+
       row('训练距离',Math.floor(distance)+' m　/　完成 '+Math.floor(distance/reel.length)+' 圈')+
@@ -837,7 +880,7 @@ function drawPaused(){
   const rank=race?race.standings().findIndex(r=>!r.id)+1:0
   const info=rank?'当前第 '+rank+' 名':'本圈进度'
   const choices:Choice[]=[['继续比赛',resume],['重新开始',start],['回大厅',garage],
-    ['按键设置',settings],['音效 · '+(muted?'关':'开'),()=>{setAudio(!muted);save();drawPaused()}]]
+    ['按键设置',settings],['声音设置',openMixer]]
   if(!race)choices.push(['幽灵 · '+(showGhost?'开':'关'),()=>{showGhost=!showGhost;save();drawPaused()}])
   if(studio?.reel.ready)choices.push(['慢动作回放',review])
   panel('暂停比赛',row(title,clock((race?.racers[0].total||0)+d.elapsed))+
@@ -849,6 +892,7 @@ function drawPaused(){
 }
 function friendsResult(result:NetStanding[]){
   mode='finish';clear();audio.silence();audio.cue('finish')
+  mixer.close()
   countText.textContent=''
   const course=world!.course as CourseId
   social.remember(result,rooms.id,course)
@@ -892,6 +936,7 @@ function raceResult(){
 function finish(){
   const d=world!.drive
   mode='finish';clear();audio.silence();audio.cue('finish')
+  syncMusic()
   if(challenge?.mode==='medal'){void finishMedal(challenge,d.lastLap);return}
   if(challenge){void finishRank(challenge,d.lastLap);return}
   if(roadTest){
@@ -942,6 +987,10 @@ function respawn(){
     audio.cue('click')
   }
 }
+// Some mobile browsers only grant audio playback on the release gesture.
+window.addEventListener('pointerdown',unlockAudio,{capture:true,passive:true})
+window.addEventListener('touchend',unlockAudio,{capture:true,passive:true})
+window.addEventListener('keydown',e=>{if(!e.repeat)unlockAudio()},true)
 window.addEventListener('keydown',e=>{
   if(shotTime!==undefined){
     if(['Escape','Enter','Space'].includes(e.code)){e.preventDefault();if(!e.repeat)endShot()}
@@ -1009,7 +1058,7 @@ window.addEventListener('keyup',e=>{
 })
 window.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'&&!touch)setTouch(true)
-  if((e.target as Element).closest('button:not([data-key])')){audio.unlock();audio.cue('click')}
+  if((e.target as Element).closest('button:not([data-key],[data-audio])'))audio.cue('click')
 })
 el('close').onclick=()=>backAction()
 el('guide').onclick=guide
@@ -1027,7 +1076,7 @@ el('visuals').onclick=visuals
 el('skipShot').onclick=endShot
 el('pauseRace').onclick=()=>pause(true)
 el('resetCar').onclick=respawn
-el('audio').onclick=()=>{audio.unlock();setAudio(!muted);save()}
+el('audio').onclick=openMixer
 el('fullscreen').hidden=!document.fullscreenEnabled
 el('fullscreen').onclick=async()=>{
   try {
@@ -1050,8 +1099,12 @@ window.addEventListener('resize',()=>{
 window.addEventListener('blur',()=>{clear();pause()})
 document.addEventListener('visibilitychange',()=>{
   budget.resetWindow()
+  music.background(document.hidden)
   if(document.hidden){endShot();clear();audio.silence();pause()}
 })
+window.addEventListener('pagehide',()=>{music.background(true);audio.silence()})
+window.addEventListener('pageshow',()=>music.background(document.hidden))
+window.addEventListener('online',()=>music.retry())
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
 function readInput():DriveInput{
@@ -1098,7 +1151,7 @@ function frame(now:number){
       countText.textContent=count<=0?'GO!':String(seenCount)
       if(overlay.hidden&&!document.hidden)audio.cue(count<=0?'go':'tick')
     }
-    if(count<=0)mode='drive'
+    if(count<=0){mode='drive';syncMusic()}
   }else{
     count-=dt
     if(count<-.54) countText.textContent=''
@@ -1131,6 +1184,7 @@ function frame(now:number){
       else if(d.airFlash>airFlash)audio.cue('combo')
       else if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
       else if(d.nitro>nitro)audio.cue('boost')
+      music.driving(!d.airborne&&(d.sliding||Math.abs(d.slipAngle)>.19),d.nitro>0||d.mini>0)
       audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
         world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s),
         !isDown('brake')&&(touch||isDown('throttle')),d.airborne,d.nitro)

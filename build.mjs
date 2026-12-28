@@ -4,7 +4,7 @@ import { zipSync, strToU8 } from 'fflate'
 const result = await build({
   entryPoints: ['src/main.ts'], bundle: true, write:false, minify:true, format:'iife',
   define:{'import.meta.env.DEV':'false'},
-  loader:{'.png':'dataurl','.webp':'dataurl'}, target:['chrome100','safari16','firefox110'],
+  loader:{'.png':'dataurl','.webp':'dataurl','.mp3':'dataurl'}, target:['chrome100','safari16','firefox110'],
   legalComments:'inline'
 })
 const html = await readFile('index.html','utf8')
@@ -13,7 +13,7 @@ if(relayOrigin && (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relayOrigin)||new
   throw new Error('LUMEN_RELAY_ORIGIN must be an HTTPS origin without credentials or a path')
 }
 let inline = relayOrigin?html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relayOrigin}">`):html
-for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results','rank-view','medal-view','medal-result']){
+for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results','rank-view','medal-view','medal-result','audio-view']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }

@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="./src/rank-view.css">
 <link rel="stylesheet" href="./src/medal-view.css">
 <link rel="stylesheet" href="./src/medal-result.css">
+<link rel="stylesheet" href="./src/audio-view.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -113,7 +114,7 @@
     <button id="assist" aria-pressed="false" title="保留原版转向和弯道辅助">原版辅助</button>
   </div>
   <button id="visuals" class="ico" aria-label="画面设置" title="画面设置"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="18" rx="3"/><path d="M11 28h10m-5-5v5M8 18l5-5 4 4 6-7"/></svg></button>
-  <button id="audio" class="ico" aria-label="音效" title="开关音效">
+  <button id="audio" class="ico" aria-label="声音设置" aria-haspopup="dialog" aria-controls="audioView" title="声音设置">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 12h6l8-7v22l-8-7H3z"/><path class="wave" d="M21 11q4 5 0 10m4-14q8 9 0 18"/><path class="off" d="m22 12 7 8m0-8-7 8"/></svg>
   </button>
   <button id="fullscreen" class="ico" aria-label="全屏" title="切换全屏">
