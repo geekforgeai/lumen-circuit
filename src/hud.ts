@@ -52,7 +52,9 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
   const tanks=[el('tank1'),el('tank2')]
   const km=el('km'),timer=el('time'),rpm=el('rpm'),race=el('race'),tip=el('tip'),pop=el('pop')
   const sprayButton=el('sprayButton')
-  const compact=()=>el('app').classList.contains('compactRace')
+  const app=el('app'),streaks=el('streaks')
+  const compact=()=>app.classList.contains('compactRace')
+  let lastSpeed=-1,lastWake=-1
   const set=(e:HTMLElement,v:string)=>{if(e.textContent!==v)e.textContent=v}
   const markers=teamColors.map(color=>{
     const mark=document.createElementNS('http://www.w3.org/2000/svg','circle')
@@ -92,8 +94,18 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     const speed=Math.round(Math.abs(state.speed)*3.6)
     set(km,String(speed))
     set(timer,clock(time))
-    rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
-    el('streaks').style.opacity=String(state.boost*.9)
+    if(lastSpeed!==speed){
+      rpm.style.strokeDashoffset=String(100-Math.min(speed/3.32,100))
+      lastSpeed=speed
+    }
+    // Static, masked peripheral streaks share one compositor layer. Quantise
+    // opacity so a steady run doesn't keep repainting the entire viewport.
+    const rush=Math.max(0,Math.min(1,(speed-166)/80))
+    const wake=Math.round(30*Math.max(.22*rush*rush,state.boost*.73))
+    if(wake!==lastWake){
+      streaks.style.opacity=String(wake/30)
+      lastWake=wake
+    }
     if(!compact()){
       move('dot',point(track.sample(state.s,state.offset)))
       el('mapped').setAttribute('stroke-dashoffset',String(1-progress))
@@ -144,13 +156,13 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
         position.dataset.rank=String(rank)
         position.innerHTML='<em>'+rank+'</em> / 6'
       }
-      set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport?' · '+handling:''))
-      set(compare,me.times.length?'上圈　'+clock(d.lastLap):course.name)
+      set(el('lap'),'LAP　'+Math.min(3,d.lap)+' / 3'+(sport&&!minimal?' · '+handling:''))
+      set(compare,minimal?'':me.times.length?'上圈　'+clock(d.lastLap):course.name)
     }else{
       position.dataset.rank=''
       set(position,course.name)
       set(el('lap'),sport?'计时 · '+handling:'计时挑战')
-      set(compare,ghost?'幽灵　'+clock(ghost):lapLength)
+      set(compare,ghost?'幽灵　'+clock(ghost):minimal?'':lapLength)
     }
     const split=el('delta')
     const gap=delta==null?'':Math.abs(delta).toFixed(2)

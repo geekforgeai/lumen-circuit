@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { shapeCar, type Model } from './car-designs.ts'
 import { coachworkFinish, suspension } from './paint-light.ts'
+import { raceReflections } from './car-reflections.ts'
+import { createPlumeGeometry } from './wake.ts'
 
 type Point = [number, number, number]
 type Profile = (u: number, v: number) => Point
@@ -421,7 +423,6 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   jets.name='jets'
   jets.position.set(0,.313,2.313)
   body.add(jets)
-  const pos:number[]=[],rgba:number[]=[],index:number[]=[]
   for(const side of sides){
     for(const x of compact?[]:model.tailLights){
       const light=new THREE.Sprite(rear)
@@ -434,25 +435,8 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
     halo.position.set(side*.29,.313,2.36)
     halo.scale.setScalar(.64)
     body.add(halo)
-    // Thin luminous core, cyan sheath and three increasingly diffuse outer layers.
-    for(const width of compact?[.05,.115]:[.036,.082,.117,.16,.209]){
-      const core=width<.05
-      const offset=pos.length/3
-      for(let j=0;j<=8;j++)for(let i=0;i<=12;i++){
-        const t=j/8, angle=i*PI/6
-        const r=width*(1+.24*sin(PI*t)-.87*t)*Math.min(1,.075/width+5*t)
-        const opacity=core?.89:.58*(.082/width)**2.47
-        pos.push(side*(.29+.08*t)+cos(angle)*r,sin(angle)*r,t*(core?.68:1))
-        rgba.push(core?.73:0,core?1:.67,1,(1-t)*opacity)
-        const a=offset+j*13+i
-        if(i<12&&j<8) index.push(a,a+1,a+13,a+1,a+14,a+13)
-      }
-    }
   }
-  const tubes=new THREE.BufferGeometry()
-  tubes.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
-  tubes.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4))
-  tubes.setIndex(index)
+  const tubes=createPlumeGeometry(compact)
   const plume=new THREE.MeshBasicMaterial({
     vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
   })
@@ -538,8 +522,9 @@ function assemble(model:Model, compact:boolean, ghost:boolean|'official', color?
     glass.opacity=model.id===16?.42:.81
     glass.depthWrite=model.id!==16
   }
+  const coat=coachworkFinish(model.id,compact)
   chassis.add(
-    new THREE.Mesh(paint.bake(palette),coachworkFinish(model.id,compact)),
+    new THREE.Mesh(paint.bake(palette),coat),
     new THREE.Mesh(blackwork.bake(),bare),
     new THREE.Mesh(windows.bake(),glass),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),
@@ -594,5 +579,9 @@ function assemble(model:Model, compact:boolean, ghost:boolean|'official', color?
     flames(time,speed,boost)
   }
   update(0,0,0,0,0)
-  return {root,update}
+  const reflections=!compact&&driver?raceReflections(coat,glass):undefined
+  return {root,update,
+    setEnvironment:reflections?.setEnvironment??(()=>{}),
+    setQuality:reflections?.setQuality??(()=>{}),
+  }
 }

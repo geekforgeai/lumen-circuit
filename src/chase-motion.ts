@@ -12,6 +12,10 @@ export function impactStrength(before:number,after:number){
   return Math.max(.18,Math.min(1,(Math.abs(before)-Math.abs(after))/10))
 }
 
+function ease(dt:number,rate:number){
+  return 1-Math.exp(-dt*rate)
+}
+
 // The eye follows the direction of travel, with a smaller, separately damped
 // contribution from the nose. A countersteer can rotate the car sharply
 // without swinging the whole view across the next corner.
@@ -22,10 +26,13 @@ export class ChaseMotion {
   private speed=0
   private hit=0
   private shock=0
+  private pace=0
   kick=0
   fov=48
   roll=0
   yaw=0
+  pan=0
+  rise=0
   back=6.58
   load=0
   boost=0
@@ -37,7 +44,7 @@ export class ChaseMotion {
     if(!dt&&this.started)return
     const snap=!this.started
     this.started=true
-    const ease=(rate:number)=>snap?1:1-Math.exp(-dt*rate)
+    const time=snap?Infinity:dt
     const speed=Math.abs(q.speed)
     if(snap)this.shock=0
     else if(q.hit>this.hit)this.shock=impactStrength(this.speed,speed)
@@ -49,22 +56,31 @@ export class ChaseMotion {
     const high=Math.max(0,Math.min(1,(speed-53)/30))
     const fast=high*high*(3-2*high)
     const depth=q.free?Math.min(1,Math.abs(slip))*Math.min(1,speed/42):0
-    this.load+=(depth-this.load)*ease(depth>this.load?13:8)
-    this.boost+=(q.boost-this.boost)*ease(q.boost>this.boost?15:7)
+    this.load+=(depth-this.load)*ease(time,depth>this.load?13:8)
+    this.boost+=(q.boost-this.boost)*ease(time,q.boost>this.boost?15:7)
     const direct=tangent-(q.free?q.travelYaw:0)
     if(snap||!q.free)this.travel=direct
-    else this.travel+=angleGap(this.travel,direct)*ease(13+3*this.load)
+    else this.travel+=angleGap(this.travel,direct)*ease(time,13+3*this.load)
     const bias=q.free?(.17+.066*this.load)*slip:q.heading*.23
-    this.nose+=(bias-this.nose)*ease(q.free?11:9)
+    this.nose+=(bias-this.nose)*ease(time,q.free?11:9)
     this.yaw=this.travel-this.nose
 
     const flight=Math.min(1,q.airHeight*.3)
     const surge=q.burstFlash*(q.burstKind==='combo'?2.4:q.burstKind==='double'?1.9:1.35)
-    const target=48+flight*4+Math.min(5,speed*.085)+1.45*fast+q.boost*5.7+surge+this.load*2.8
+    // Lower and close the camera as the lens widens. This keeps the car
+    // legible on a phone while the sides of the road move past faster.
+    const u=Math.max(0,Math.min(1,(speed-14)/46))
+    this.pace+=(u*u*(3-2*u)-this.pace)*ease(time,5)
+    const target=48+flight*4+Math.min(5,speed*.085)+1.45*fast+q.boost*5.7+surge+this.load*2.8+.55*this.pace
     // A quick attack makes the second spray visible over nitro. Decay is
     // slower to keep the horizon from snapping back between consecutive jets.
-    this.fov=reduced?53:this.fov+(target-this.fov)*ease(target>this.fov?12:6)
-    this.roll=reduced?0:this.roll+(-q.drift*(.011+.016*this.load)-this.roll)*ease(8)
-    this.back=6.58+flight*1.55+(reduced?0:Math.min(60,speed)*.002+this.boost*.18+fast*.17+this.load*.48)
+    this.fov=reduced?53:this.fov+(target-this.fov)*ease(time,target>this.fov?12:6)
+    this.roll=reduced?0:this.roll+(-q.drift*(.011+.016*this.load)-this.roll)*ease(time,8)
+    this.back=6.58+flight*1.55+(reduced?0:-.62*this.pace+.4*this.boost+.08*this.load)
+    this.rise=reduced?0:-.13*this.pace-.045*this.load
+    // Look into a slide independently of the orbit. This leaves space on
+    // the exit side without pulling the car or camera toward the centreline.
+    const lead=Math.max(-1,Math.min(1,slip))*(q.free?depth:.48*Math.abs(q.drift))*(1-flight)
+    this.pan=reduced?0:this.pan+(.135*lead-this.pan)*ease(time,8.5)
   }
 }

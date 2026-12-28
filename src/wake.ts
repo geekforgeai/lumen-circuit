@@ -1,5 +1,45 @@
 import * as T from 'three'
 
+/** Both nozzles share one indexed mesh. Each successive shell extends
+ * beyond the last, leaving a short white core and a cooler transparent tip.
+ * Keep red > .5 reserved for the core in fitKit's custom flame colours. */
+export function createPlumeGeometry(compact:boolean){
+  const points:number[]=[],colours:number[]=[],indices:number[]=[]
+  const around=compact?8:10,along=compact?6:12
+  const widths=[.054,.105,.148,.203]
+  const lengths=[.31,.58,.72,.79]
+  const opacity=[.96,.72,.35,.11]
+  for(const side of [-1,1])for(let layer=0;layer<(compact?2:4);layer++){
+    const core=layer===0
+    for(let j=0;j<=along;j++){
+      const t=j/along,z=t*lengths[layer]
+      const cool=T.MathUtils.smoothstep(z,.06,.38)
+      const shock=Math.cos(6*Math.PI*t)
+      const flare=1+.28*Math.sin(t*Math.PI)-.94*t
+      const radius=widths[layer]*flare*(.93+.07*shock)*Math.min(1,.088/widths[layer]+4*t)
+      const intensity=opacity[layer]*(1-t*t)*(.89+.11*shock)
+      const centre=side*(.29+.17*z*z)
+      const start=points.length/3
+      for(let k=0;k<around;k++){
+        const a=k*Math.PI*2/around
+        const r=radius*(1+.085*t*Math.sin(3*a+t*6))
+        points.push(centre+Math.cos(a)*r,Math.sin(a)*r+.018*z,z)
+        if(core)colours.push(.84,.99,1,intensity)
+        else colours.push(.26*cool,(layer===1?.78:.45)*(1-.96*cool),1,intensity)
+        if(j<along){
+          const u=start+k,v=start+(k+1)%around
+          indices.push(u,v,u+around,v,v+around,u+around)
+        }
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,4))
+  geometry.setIndex(indices)
+  return geometry
+}
+
 // One indexed mesh surrounds the existing jets. Draw ranges switch off the
 // asphalt glow in flight and the finer eddies on fill-rate limited devices.
 export function createWake(car:T.Group, color:number){
@@ -7,7 +47,7 @@ export function createWake(car:T.Group, color:number){
   const tint=new T.Color(color)
   const white=new T.Color(1,1,1)
   const air=tint.clone().lerp(white,.55)
-  const core=tint.clone().lerp(white,.83)
+  const core=tint.clone().lerp(white,.38)
   const sides=[-1,1]
 
   // Feather both edges to zero, keeping the luminous centreline crisp.
@@ -23,8 +63,8 @@ export function createWake(car:T.Group, color:number){
       const swell=Math.sin(Math.PI*t*1.66)
       const x=1.02+.48*t+.16*fade+(detail?.07:0)
       const y=.58+.29*swell+.1*t+(detail?.1*fade:0)
-      const width=detail?.014:.064
-      row(side*x,y,-1.16+4.85*t,width,.32*side*width,air,(detail?.54:.29)*fade,i===0)
+      const width=detail?.012:.054
+      row(side*x,y,-1.16+4.85*t,width,.32*side*width,air,(detail?.31:.16)*fade,i===0)
     }
   }
   streamline(true)
@@ -35,13 +75,13 @@ export function createWake(car:T.Group, color:number){
   // centre gap between nozzles to make the two lobes readable at speed.
   for(const side of sides)for(let i=0;i<=18;i++){
     const t=i/18,fade=Math.sin(t*Math.PI)
-    const x=side*(.29+.29*t),z=1.96+3.25*t
-    row(x,.03,z,.28+.43*fade,0,tint,.35*fade,i===0)
+    const x=side*(.29+.19*t),z=2+2.92*t
+    row(x,.03,z,.22+.23*fade,0,tint,.34*fade,i===0)
   }
   const ground=indices.length
   for(const side of sides)for(let i=0;i<=18;i++){
     const t=i/18
-    row(side*(.29+.26*t),.034,2.15+2.66*t,.19,0,core,.18*Math.sin(t*Math.PI),i===0)
+    row(side*(.29+.16*t),.034,2.15+2.36*t,.19,0,core,.23*Math.sin(t*Math.PI),i===0)
   }
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))

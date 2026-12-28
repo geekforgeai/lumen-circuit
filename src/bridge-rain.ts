@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { buildCourse } from './courses.ts'
 import { seeded } from './harbor.ts'
+import { bridgeTowers } from './course-bridge.ts'
 
 // The bridge deck is level. Intersect a mirrored view ray with the heights
 // of the cyan handrail, lilac ribbon and amber studs. The asphalt texture
@@ -16,7 +17,14 @@ const wetDeck=`
   float blue=abs(abs(x+lateral)-10.13);
   float pink=abs(abs(x+lateral*.42)-9.96);
   float gold=abs(abs(x+lateral*.17)-9.91);
-  float glint=clamp(.68+noise.y*.70+noise.x*.45,.12,1.);
+  // Thin sheets of water alternate with dark, rough asphalt. Reuse the
+  // droplet texture at a second scale only on the high detail path.
+  float film=.62;
+  if(rainDetail>.5){
+    float pool=texture2D(rainTile,metres*vec2(.004,.002)).r;
+    film=smoothstep(.18,.84,pool+noise.y*.26);
+  }
+  float glint=clamp(.45+.36*film+noise.y*.88+noise.x*.58,.09,1.);
   float stud=abs(fract(vMapUv.y*4.+.5)-.5);
   float beacon=1.-smoothstep(.02,.37,stud);
   float range=length(delta);
@@ -24,7 +32,7 @@ const wetDeck=`
   vec3 neon=vec3(.055,.53,1.)/(1.+blue*blue*6.);
   neon+=vec3(.66,.10,.74)/(1.+pink*pink*8.);
   neon+=vec3(.88,.40,.07)*beacon/(1.+gold*gold*8.);
-  vec3 wet=diffuseColor.rgb*vec3(.56,.71,.90)+vec3(.012,.025,.085)*glint;
+  vec3 wet=diffuseColor.rgb*vec3(.52,.65,.80)+vec3(.008,.019,.066)*glint;
   wet+=neon*glint;
 
   // Distant city lights reflect along the view direction. Sample fixed
@@ -33,7 +41,24 @@ const wetDeck=`
   vec2 windows=textureLod(rainTile,bearing*.78+noise*.004,0.).rg;
   float streak=smoothstep(.68,.93,windows.x)*smoothstep(.38,.85,glint);
   vec3 lights=mix(vec3(.06,.34,.96),vec3(.9,.34,.15),smoothstep(.55,.74,windows.y));
-  wet+=lights*streak*.41*smoothstep(2.,9.,range)*(1.-smoothstep(18.,53.,range));
+  wet+=lights*streak*.55*smoothstep(2.,9.,range)*(1.-smoothstep(18.,53.,range));
+
+  // Mirror the nearest actual bridge tower about the deck. Intersect
+  // the reflected eye ray with the plane across the road at the pylon.
+  if(rainDetail>.5&&towerFade>0.&&range<39.){
+    vec2 along=rainTower.zw;
+    vec2 toTower=rainTower.xy-roadPoint.xz;
+    float reach=dot(delta,along);
+    float k=dot(toTower,along)/max(.05,reach);
+    float h=k*cameraPosition.y;
+    vec2 right=vec2(-along.y,along.x);
+    float d=abs(dot(delta*k-toTower,right)+roughness*2.);
+    float beam=abs(d-(12.06-.342*h));
+    float portal=1.-smoothstep(.12,.9,abs(h-28.)+max(0.,d-3.));
+    float mask=smoothstep(.1,1.,reach)*smoothstep(.3,2.,h)*(1.-smoothstep(27.,32.,h));
+    wet+=vec3(.13,.53,.92)*towerFade*mask*glint*(.46+.54*film)*
+         (1./(1.+beam*beam*3.)+portal*.68);
+  }
 
   // The rear lights cast short, broken cones towards the camera. Work in
   // the car's own basis so they follow yaw and don't stick to the lane.
@@ -41,10 +66,13 @@ const wetDeck=`
   vec2 rel=roadPoint.xz-rainAxle.xy;
   float depth=dot(rel,back);
   float acrossCar=dot(rel,vec2(back.y,-back.x));
-  float tail=abs(abs(acrossCar+roughness*.56)-.71);
+  vec2 viewer=cameraPosition.xz-rainAxle.xy;
+  float rear=dot(viewer,back);
+  float parallax=dot(viewer,vec2(back.y,-back.x))/max(1.,rear);
+  float tail=abs(abs(acrossCar-depth*parallax+roughness*.70)-.71);
   float glow=smoothstep(-.1,.46,depth)*(1.-smoothstep(.8,4.7,depth));
-  glow*=smoothstep(0.,2.,dot(cameraPosition.xz-rainAxle.xy,back));
-  wet+=vec3(.98,.037,.071)*glow*glint/(1.+tail*tail*14.);
+  glow*=smoothstep(0.,2.,rear);
+  wet+=vec3(1.15,.023,.042)*glow*glint/(1.+tail*tail*18.);
   if(rainDetail>.5 && range<19.){
     vec2 cell=roadPoint.xz*.91;
     vec2 seed=textureLod(rainTile,(floor(cell)+.5)/128.,0.).rg;
@@ -130,6 +158,8 @@ export function createBridgeRain(scene:T.Scene,camera:T.PerspectiveCamera,
   const deck=pavement.material
   const before=deck.onBeforeCompile
   const clock={value:0},axle={value:new T.Vector4()},detail={value:1}
+  const towers=bridgeTowers.map(s=>track.sample(s))
+  const tower={value:new T.Vector4()},fade={value:0}
   const {mesh,flow,count}=showers(scene,clock,axle)
   const pixels=new Uint8Array(128*128*2),random=seeded()
   for(let i=0;i<pixels.length;i++)pixels[i]=random()*256
@@ -141,10 +171,11 @@ export function createBridgeRain(scene:T.Scene,camera:T.PerspectiveCamera,
   noise.needsUpdate=true
   deck.onBeforeCompile=function(shader,renderer){
     before.call(this,shader,renderer)
-    Object.assign(shader.uniforms,{rainTile:{value:noise},rainClock:clock,rainAxle:axle,rainDetail:detail})
+    Object.assign(shader.uniforms,{rainTile:{value:noise},rainClock:clock,rainAxle:axle,rainDetail:detail,
+      rainTower:tower,towerFade:fade})
     shader.fragmentShader=`uniform sampler2D rainTile;
-      uniform vec4 rainAxle;
-      uniform float rainDetail,rainClock;
+      uniform vec4 rainAxle,rainTower;
+      uniform float rainDetail,rainClock,towerFade;
     `+shader.fragmentShader.replace('#include <alphamap_fragment>',wetDeck+'\n#include <alphamap_fragment>')
   }
   deck.needsUpdate=true
@@ -153,6 +184,18 @@ export function createBridgeRain(scene:T.Scene,camera:T.PerspectiveCamera,
     const low=mobile||scale<.9
     mesh.geometry.instanceCount=low?Math.floor(count*.46):count
     detail.value=low?0:1
+    fade.value=0
+    if(!low){
+      // No overlap at this range. Fade before switching to another tower.
+      for(const p of towers){
+        const dx=p.x-camera.position.x,dz=p.z-camera.position.z
+        const dist=dx*dx+dz*dz
+        if(dist>=74*74)continue
+        tower.value.set(p.x,p.z,p.tx,p.tz)
+        fade.value=1-T.MathUtils.smoothstep(dist,53*53,74*74)
+        break
+      }
+    }
     clock.value+=dt
     const s=Math.sin(car.rotation.y),c=Math.cos(car.rotation.y)
     axle.value.set(car.position.x+s*2,car.position.z+c*2,s,c)

@@ -5,6 +5,7 @@
 <meta name="lumen-lobby" content="https://lumen-circuit-lobby.zjxlink.chatgpt.site">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091637">
+<meta name="application-version" content="0.19.0">
 <title>逐光环线 · 海岸巡回赛</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
@@ -20,6 +21,7 @@
 <link rel="stylesheet" href="./src/medal-view.css">
 <link rel="stylesheet" href="./src/medal-result.css">
 <link rel="stylesheet" href="./src/audio-view.css">
+<link rel="stylesheet" href="./src/race-film.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -88,7 +90,12 @@
   <div class="bottom">
     <div id="power"><strong>N₂O</strong><div class="tank"><i id="tank1"></i></div><div class="tank"><i id="tank2"></i></div></div>
     <div id="speed">
-      <svg viewBox="0 0 220 90"><path id="scale" pathLength="100" d="M15 82 A123 112 0 0 1 209 41"/><path id="rpm" pathLength="100" d="M15 82 A123 112 0 0 1 209 41"/></svg>
+      <svg viewBox="0 0 220 90" aria-hidden="true">
+        <path class="dial" d="M1 88 Q48 -19 188 13 L179 47 H219 L214 88Z"/>
+        <path id="scale" pathLength="100" d="M7 85 Q54 -14 187 17"/>
+        <path id="rpm" pathLength="100" d="M7 85 Q54 -14 187 17"/>
+        <path class="marks" pathLength="100" d="M7 85 Q54 -14 187 17"/>
+      </svg>
       <div><b id="km">0</b><i>km/h</i></div>
     </div>
   </div>

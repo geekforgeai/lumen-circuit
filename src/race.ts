@@ -16,7 +16,7 @@ export type Racer = {
 }
 
 const NAMES = ['你', '流星', '阿澈', '柚子', '北辰', '海盐']
-const GRID = [[-26,0],[-17,-4.7],[-14,4.7],[-9,0],[-4,6],[0,-5.2]]
+export const GRID = [[-26,0],[-17,-4.7],[-14,4.7],[-9,0],[-4,6],[0,-5.2]] as const
 const LAPS = 3
 const clamp = (x:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,x))
 // Wrap physical gaps (a lapped car is still an obstacle), never race standings.

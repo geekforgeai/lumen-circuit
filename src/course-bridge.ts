@@ -3,6 +3,7 @@ import { Batch, at, dir, paint, seeded, type Frame, type Point } from './harbor.
 import type { Circuit } from './courses.ts'
 
 const cyan=0x48eaff, lilac=0xff8aff, white=0xe8faff, tau=Math.PI*2
+export const bridgeTowers=[540,696,1480,2250] as const
 
 /** Baked emissive strips are expanded slightly by an additive halo.
  * One atlas and one draw avoids bloom passes over the whole screen. */
@@ -108,7 +109,7 @@ export function bridgeScene(scene:T.Scene,track:Circuit){
   observationWheel(b,halo,dir(207,322,Math.PI))
   // Restrict cable anchors to long straights. The towers follow the tangent
   // exactly, keeping the bridge portal centred in the driver's field of view.
-  for(const s of [540,696,1480,2250])stayBridge(b,halo,track.sample(s))
+  for(const s of bridgeTowers)stayBridge(b,halo,track.sample(s))
   const steps=Math.ceil(track.length/1.25)
   for(let i=0;i<steps;i++){
     const f=track.sample(i*track.length/steps),next=track.sample((i+1)*track.length/steps)

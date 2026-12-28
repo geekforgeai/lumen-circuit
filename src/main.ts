@@ -35,6 +35,7 @@ import { createTouchInput } from './touch-input'
 import { createStudio, selectDrill, spawnAt, type Drill } from './training'
 import { TrainingReplay } from './training-replay'
 import { FinishTake,finishDuration } from './finish-take'
+import {createRaceFilm} from './race-film'
 import { insidePassage } from './course-aurora'
 import { impactStrength } from './chase-motion'
 import { RenderBudget } from './render-budget'
@@ -280,7 +281,7 @@ function visuals(){
     ['economy','画面质量','自动','流畅'],
     ['compact','驾驶界面','标准','精简'],
     ['rain','星潮大桥','晴夜','雨夜'],
-    ['film','冲线慢镜头','关闭','开启']
+    ['film','起跑与冲线镜头','关闭','开启']
   ]
   panel('画面设置',settings.map(([key,label,off,on])=>
     '<div class="row viewRow"><b>'+label+'</b><div role="group" aria-label="'+label+'">'+
@@ -358,6 +359,7 @@ function selectRace(){
 }
 let clearResults:(()=>void)|undefined
 let take:FinishTake|undefined
+const film=createRaceFilm(el('app'),el('finishShot'))
 let shotTime:number|undefined,shotFocus:HTMLElement|null=null
 let shotDone:(()=>void)|undefined
 function endShot(){
@@ -370,16 +372,17 @@ function endShot(){
   shotDone?.()
   shotDone=undefined
 }
-function startShot(){
+function startShot(time?:number,previous?:number){
   if(!world||!take?.ready||!display.film||document.hidden||portrait.matches||
     matchMedia('(prefers-reduced-motion: reduce)').matches)return
   shotFocus=document.activeElement as HTMLElement|null
+  film.showRecord(time,previous)
   world.resetView()
   el('finishShot').hidden=false
   el('app').classList.add('cinematic')
   el('skipShot').focus({preventScroll:true})
   shotTime=0
-  world.photo(0,take.sample(0))
+  world.photo(0,take.sample(0),film.hasRecord())
 }
 function animateShot(dt:number){
   if(shotTime===undefined)return
@@ -389,7 +392,7 @@ function animateShot(dt:number){
   const next=shotTime/finishDuration
   const frame=take.sample(next)
   const travelled=(next-prev/finishDuration)*13*(1.55-1.10*next)
-  world.photo(Math.min(.08,travelled/Math.max(10,frame.player.speed)),frame)
+  world.photo(Math.min(.08,travelled/Math.max(10,frame.player.speed)),frame,film.hasRecord())
 }
 const rooms=createRooms({
   social,
@@ -500,7 +503,7 @@ async function startMedal(course:CourseId,kind:MedalKind,goal:MedalTier|RankEntr
 async function finishMedal(run:MedalRun,time:number){
   const {choice,kind,tier,rival}=run,course=choice.course.id
   const result=medalBook.record(course,kind,time)
-  startShot()
+  startShot(time,result.previous)
   if(shotTime!==undefined)await new Promise<void>(resolve=>{shotDone=resolve})
   if(challenge!==run)return
   showGarage('other')
@@ -592,6 +595,7 @@ window.setInterval(()=>{if(mode==='garage'&&!document.hidden)updateWeekly()},600
 
 function garage(){showGarage('garage')}
 function showGarage(screen:'garage'|'other'){
+  film.skip()
   endShot()
   rankSession++
   challenge=undefined
@@ -811,6 +815,7 @@ async function start(drill?:Drill){
     recording?.capture(drive)
     el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
     beginCountdown(3)
+    if(race&&display.film&&!display.economy&&!portrait.matches)film.begin()
     if(document.hidden || matchMedia('(orientation:portrait)').matches)pause()
   }catch(error){
     console.error(error)
@@ -830,6 +835,7 @@ function resume(){
   beginCountdown(prePause==='count'?3:2)
 }
 function pause(manual=false){
+  film.skip()
   if(mode==='replay'){studio?.reel.pause();return}
   if(mode!=='count'&&mode!=='drive')return
   if(rooms.race){
@@ -914,7 +920,8 @@ function raceResult(){
   const ranks=race!.settle()
   const me=race!.racers[0]
   const rank=ranks.indexOf(me)+1
-  const isBest=!standingsRecord[selected]||me.finish<standingsRecord[selected]
+  const previous=standingsRecord[selected]
+  const isBest=!previous||me.finish<previous
   if(isBest)standingsRecord[selected]=me.finish
   standingsRecord.games++
   if(rank===1)standingsRecord.wins++
@@ -932,6 +939,7 @@ function raceResult(){
     '<div class="metrics">极速 '+Math.round(me.d.topSpeed*3.6)+' km/h　·　小喷 '+me.d.miniCount+' 次'+(storageOK?'':'　·　仅本次可见')+'</div>',
     [['再来一局',start],['更换难度',()=>{garage();selectRace()}],['回大厅',garage]],garage)
   el('panel').className='results'
+  startShot(me.finish,previous)
 }
 function finish(){
   const d=world!.drive
@@ -944,12 +952,13 @@ function finish(){
     return
   }
   mergeRecords()
-  if(race){raceResult();startShot();return}
+  if(race){raceResult();return}
   const prior=ghost?.time
   const run=recording?.finish(d.lastLap)
   const replace=!!run&&(!ghost||run.time<ghost.time)
   const note=replace?'正在保存幽灵车…':run?'幽灵已保留，下次挑战可继续追赶。':'本圈超过录制限制，仅保留成绩。'
-  const isBest=!record.best||record.best>d.lastLap
+  const previous=record.best
+  const isBest=!previous||previous>d.lastLap
   const kind=medalKind(profile),targets=officialRuns(chosen.course.id,kind)
   const progress=medalBook.record(chosen.course.id,kind,d.lastLap)
   const tier=earned(targets,progress.best),old=earned(targets,progress.previous)
@@ -975,7 +984,7 @@ function finish(){
       else if(showGhost)message.textContent=prior?'已刷新幽灵车，下次开跑即可挑战。':'已保存首个幽灵车，再跑一圈与它同场。'
     })
   }
-  startShot()
+  startShot(d.lastLap,previous)
 }
 function respawn(){
   if(mode==='drive'&&!challenge){
@@ -1000,6 +1009,7 @@ window.addEventListener('keydown',e=>{
   if(editing()||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return
   const code=keyboardCode(e)
   const action=actionFor(code)
+  if(film.active()&&e.code==='Enter'&&!action&&!e.repeat){e.preventDefault();film.skip();return}
   if(mode==='replay'){
     if(e.code==='Escape' || action==='pause'){
       e.preventDefault()
@@ -1093,7 +1103,7 @@ window.addEventListener('resize',()=>{
     world.resize()
     if(shotTime!==undefined)animateShot(0)
     else if(mode==='replay')drawReview(0,true)
-    else world.render(0)
+    else world.render(0,undefined,false,film.progress(count))
   }
 })
 window.addEventListener('blur',()=>{clear();pause()})
@@ -1194,7 +1204,7 @@ function frame(now:number){
     world.setScale(budget.effectiveScale(display.economy))
   }
   syncRace(mode==='drive')
-  world.render(Math.min(dt,.12))
+  world.render(Math.min(dt,.12),undefined,false,film.progress(count))
   if(!live && !studio?.drill && d.lap>(race?3:1))finish()
 }
 requestAnimationFrame(frame)

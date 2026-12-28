@@ -79,8 +79,22 @@ const begin=async(p,sprint=false)=>{
     await p.click('#choices button:first-child')
   }else await p.locator('#start').click()
   await freezeRace(p)
-  if(sprint)await shot(p,'grid')
-  await step(p,3200)
+  if(sprint){
+    await step(p,500)
+    assert.ok(await p.isVisible('#skipGrid'))
+    assert.equal(await p.locator('#gridShot i:visible').count(),5)
+    assert.equal(await p.textContent('#km'),'0')
+    await shot(p,'grid')
+    const before=await p.textContent('#count')
+    if(await p.evaluate(()=>matchMedia('(pointer:coarse)').matches))await p.tap('#skipGrid')
+    else await p.keyboard.press('Enter')
+    assert.equal(await p.isVisible('#skipGrid'),false)
+    assert.equal(await p.textContent('#count'),before,'skip returns to the same race clock')
+    await step(p,2700)
+  }else{
+    assert.equal(await p.isVisible('#skipGrid'),false,'time trials start immediately')
+    await step(p,3200)
+  }
 }
 async function offlineRank(){
   const p=await open(false)
@@ -706,7 +720,10 @@ async function showroom(){
       await tap('#choices button:first-child')
     }
     await freezeRace(p)
-    await step(p,3200)
+    await step(p,1500)
+    assert.equal(await p.isVisible('#skipGrid'),false,'return to chase view before GO')
+    if(pack)assert.equal(await p.textContent('#km'),'0')
+    await step(p,1700)
     await cruise(p,3870)
     assert.ok(Number(await p.textContent('#km'))>80)
     assert.equal(await p.locator('#map [data-racer]').count(),6)
@@ -739,7 +756,28 @@ async function showroom(){
   await p.close()
   console.log('fifteen cars, tuning, flight, fourteen tracks, trials, bridge grid and persistence verified')
 }
+async function quietGrid(){
+  for(const mode of ['reduced motion','economy']){
+    const p=await open(true)
+    if(mode==='reduced motion')await p.emulateMedia({reducedMotion:'reduce'})
+    else{
+      await p.tap('#visuals')
+      await p.locator('[data-view="economy"]').nth(1).tap()
+      await p.tap('#choices button')
+    }
+    await p.tap('#sprint')
+    await p.tap('[data-level="easy"]')
+    await p.tap('#choices button:first-child')
+    await freezeRace(p)
+    await step(p,300)
+    assert.equal(await p.isVisible('#skipGrid'),false,mode+' bypasses the opening shot')
+    assert.equal(await p.textContent('#km'),'0')
+    await p.close()
+  }
+  console.log('Reduced motion and mobile economy skip the grid pan')
+}
 async function visualOptions(){
+  await quietGrid()
   const p=await open(true)
   const toggle=async(key,index)=>p.locator('[data-view="'+key+'"]').nth(index).tap()
   await p.tap('#visuals')
@@ -780,6 +818,9 @@ async function visualOptions(){
   assert.ok(!await p.isVisible('#race'))
   const time=await p.textContent('#bestTime')
   await step(p,450)
+  assert.ok(await p.isVisible('#shotRecord'))
+  assert.equal(await p.textContent('#shotRecord b'),time)
+  assert.equal(await p.textContent('#shotRecord strong'),'','first run must not fabricate an improvement')
   await shot(p,'visual17-finish')
   await p.tap('#skipShot')
   assert.ok(await p.isVisible('#overlay'))

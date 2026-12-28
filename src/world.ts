@@ -14,6 +14,7 @@ import { createBridgeRain } from './bridge-rain'
 import { MobileFrames } from './render-budget'
 import { angleGap,ChaseMotion } from './chase-motion'
 import type { FinishFrame } from './finish-take'
+import { gridCamera,finishCamera } from './race-film'
 import skyURL from './assets/sky.png'
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
@@ -68,6 +69,22 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
           color=mix(color,vec3(1.,.7,.8),cloud*.36);`:''}
         ${course==='caldera'?'color*=vec3(1.16,.62,.51);':''}
         diffuseColor.rgb=color;
+      `)
+    }
+  }else{
+    // Broad daylight and the small solar disc live in the existing sky
+    // draw. Use a world-space direction, never a screen-space lens flare.
+    sky.material.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 skyRay;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n skyRay=position;')
+      shader.fragmentShader='varying vec3 skyRay;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        vec3 ray=normalize(skyRay);
+        vec3 sun=normalize(vec3(-.41,.19,-1.));
+        vec3 delta=ray-sun;
+        float halo=1./(1.+dot(delta,delta)*650.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.82,1.),.17*(1.-smoothstep(.0,.18,ray.y)));
+        diffuseColor.rgb+=vec3(1.,.71,.37)*halo*(.56+2.6*halo*halo*halo);
       `)
     }
   }
@@ -135,8 +152,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const d=createDrive(track,'assist',model)
   const car=createRaceCar(model,paint)
   fitKit(car.root,kit)
+  car.setEnvironment(course,sky.material.map)
   scene.add(car.root)
-  const fx=createEffects(scene,car.root,kit.flame)
+  const fx=createEffects(scene,car.root,kit.flame,mobile)
   const weather=course==='bridge'&&rain&&circuit?createBridgeRain(scene,camera,circuit,car.root):undefined
   fx.setWet(!!weather)
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
@@ -156,7 +174,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     camera.aspect=w/h
     camera.updateProjectionMatrix()
   }
-  function render(dt:number,frame?:TrainingFrame,overhead=false) {
+  function render(dt:number,frame?:TrainingFrame,overhead=false,grid?:number) {
     if(frames&&!frame){
       const delta=frames.draw(dt,d.elapsed)
       if(delta===undefined)return
@@ -200,7 +218,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const forkLift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
     // Look one switchback ahead during the long mountain descent.
     const lift=apexLift+forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
-    const height=2.18+flight*.95+lift+kick+(reduce.matches?0:chase.boost*.04+load*.28)
+    const height=2.18+chase.rise+flight*.95+lift+kick+(reduce.matches?0:chase.boost*.04+load*.28)
     camera.position.set(x+Math.sin(a)*back,ground+altitude+height-grade*back,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
@@ -213,11 +231,12 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
     const tilt=reduce.matches?0:chase.boost*.014-.023*load
-    camera.rotation.set(grade-.163-flight*.09-lift*.066+tilt,a,roll+kick*.14,'YXZ')
+    camera.rotation.set(grade-.163-flight*.09-lift*.066+tilt,a-chase.pan,roll+kick*.14,'YXZ')
     if(overhead){
       camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
     }
+    if(grid!==undefined)gridCamera(camera,track,state,grid)
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
     weather?.update(dt,speed,scale)
@@ -226,7 +245,8 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   }
   // A short tracking pan from the open side of the finish straight. Sample
   // the real road grade and stay inside the barriers even near the rail.
-  function photo(dt:number,{player:q,others:pack,t,side}:FinishFrame){
+  function photo(dt:number,frame:FinishFrame,record=false){
+    const {player:q,others:pack}=frame
     const p=track.sample(q.s,q.offset),y=(p.y??0)+(q.airHeight??0)
     const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
     car.root.position.set(x,y,z)
@@ -234,13 +254,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.rotateY(-q.heading)
     placeShadow(car.root,q.airHeight??0)
     car.update(dt,q.speed,q.steer,q.boost,q.drift)
-    const sideGap=side*Math.min(5.85,track.halfWidth-1.4-side*q.offset)
-    const lead=6.6-t*4.55
-    const cp=track.sample(q.s+lead,q.offset+sideGap)
-    camera.position.set(cp.x-cp.tz*(q.offset+sideGap),(cp.y??0)+1.34+.52*(1-t),cp.z+cp.tx*(q.offset+sideGap))
-    camera.fov=(36-3*t)/Math.min(1,Math.max(.65,camera.aspect/1.78))
-    camera.updateProjectionMatrix()
-    camera.lookAt(x+p.tx*.55,y+.81,z+p.tz*.55)
+    finishCamera(camera,track,frame,record)
     camera.updateMatrixWorld()
     sky.position.copy(camera.position)
     track.update(visualTime+=dt)
@@ -261,7 +275,11 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     traces.hide()
     render(0)
   }
-  function setScale(n:number){fx.setQuality(n);if(n!==scale){ scale=n;resize() } }
+  function setScale(n:number){
+    fx.setQuality(n)
+    car.setQuality(n)
+    if(n!==scale){ scale=n;resize() }
+  }
   // prepareWorld sets the chosen quality and handling, then calls reset().
   // Drawing here as well used to submit a redundant full-size startup frame.
   resize()
