@@ -30,7 +30,7 @@ async function player(name,mode,mobile=false,idle=false,slow=false){
   const p=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.3:0.65,
     viewport:mobile?{width:844,height:390}:{width:1152,height:648}})
   p.setDefaultTimeout(20000)
-  const traffic={signalling:0,host:0,join:0,input:0,state:0,directory:[]}
+  const traffic={signalling:0,host:0,join:0,input:0,state:0,directory:[],social:[]}
   p.on('pageerror',e=>errors.push(e.message))
   p.on('websocket',socket=>{
     if(new URL(socket.url()).pathname==='/lumen/peerjs'){traffic.signalling++;return}
@@ -47,7 +47,13 @@ async function player(name,mode,mobile=false,idle=false,slow=false){
       errors.push('Unexpected external HTTP request')
       return route.abort()
     }
-    if(req.url()===site.origin+'/lumen/directory')traffic.directory.push(req.postDataJSON().op)
+    if(req.url()===site.origin+'/lumen/directory'){
+      const {op,action,state}=req.postDataJSON()
+      // The services share one endpoint. Record only the kind of traffic,
+      // never a driver's private key or their room credentials.
+      if(op==='social')traffic.social.push({action,state})
+      else traffic.directory.push(op)
+    }
     return route.continue()
   })
   // Keep the relay on native WebSockets. Only rewrite the external PeerJS
@@ -208,9 +214,11 @@ async function race(host,guest){
     assert.ok(result.includes('蓝鲸')&&result.includes('海星'))
   }
   // Loading must withdraw once. Racing and results need no lobby updates.
-  for(const {directory} of [a,b]){
+  for(const {directory,social} of [a,b]){
     assert.ok(directory.includes('leave'))
     assert.deepEqual(directory.slice(directory.indexOf('leave')),['leave'])
+    assert.deepEqual(social.filter(s=>s.state==='racing'),[{action:'sync',state:'racing'}],
+      'each driver announces racing once without a social heartbeat')
   }
   await option(h,'返回房间').click()
   await option(g,'返回房间').tap()

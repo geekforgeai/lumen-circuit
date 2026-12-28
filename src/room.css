@@ -12,8 +12,8 @@
     linear-gradient(0deg,#02132f 0%,#03183bd6 12%,transparent 31%,transparent 81%,#07163788)
 }
 #roomDialog[data-screen=room]::before{
-  background:linear-gradient(108deg,#021333e8 0%,#071a408c 35%,transparent 62%),
-    linear-gradient(0deg,#02132ffc 0%,#071941ed 15%,#081c4494 36%,transparent 54%,transparent 79%,#041434b5)
+  background:linear-gradient(108deg,#021333ab 0%,#071a405a 35%,transparent 62%),
+    linear-gradient(0deg,#02132ffc 0%,#071941cf 13%,transparent 43%,transparent 82%,#041434a1)
 }
 #roomDialog .show-safe{z-index:2}
 #roomDialog .show-head{left:3%;right:3%}
@@ -148,7 +148,7 @@
   letter-spacing:.12em;font-variant-numeric:tabular-nums
 }
 #roomCode::placeholder{letter-spacing:.035em}
-#roomJoin,#roomCar,#roomCancel,#roomExitQuick,.room-prompt button{
+#roomJoin,#roomCar,#roomChat,#roomCancel,#roomExitQuick,.room-prompt button{
   transform:skew(-14deg);border:var(--rim);border-radius:.47rem;
   background:linear-gradient(160deg,#174c81,#092950);box-shadow:0 .25rem .22rem #03122c6b;
   font-size:max(13px,1.85rem);font-weight:950
@@ -193,9 +193,16 @@
 
 /* A six digit room code can be copied separately from the invite URL. */
 .room-share{margin-left:auto;display:flex;gap:1.2rem}
+.room-occupancy{
+  display:flex;align-items:center;gap:.55em;border-left:var(--line);
+  margin-left:1.1rem;padding-left:1.8rem;transform:skew(-13deg);font:900 2.5rem/1.3 Arial,sans-serif
+}
+.show-head .room-occupancy svg{
+  width:1.2em;fill:none;stroke:currentColor;stroke-width:2.6;transform:skew(13deg)
+}
 .room-lan{
-  position:absolute;right:3%;top:15%;font-size:var(--small);color:#fff5af;
-  background:#031731d9;padding:.25em .75em;border-radius:.3rem
+  position:absolute;right:3%;top:15%;font-size:var(--small);color:#b5f9ff;
+  background:#031731cc;padding:.25em .75em;border-radius:.3rem;transform:skew(-10deg)
 }
 #roomDialog .room-share button{
   display:flex;gap:.54em;justify-content:center;align-items:center;
@@ -203,70 +210,84 @@
   transform:skew(-13deg);border:var(--line);white-space:nowrap
 }
 #roomDialog .room-share svg{
-  fill:none;stroke:currentColor;width:1.34em;transform:skew(13deg)
+  fill:none;stroke:currentColor;width:1.34em;transform:skew(13deg);height:1.34em
 }
+#roomDialog :is(#roomQR,#roomInvite){padding:0;width:max(32px,4.15rem)}
 #roomCopy strong{
   color:var(--y);letter-spacing:.065em;
   font:1000 max(17px,2.36rem)/1 Arial,sans-serif
 }
-#roomDialog #roomInvite{
+#roomDialog #roomFriends{
   background:linear-gradient(140deg,#74faff,#14d7fb);color:#071933;border-color:#d6fffc
 }
 .room-roster{
-  list-style:none;position:absolute;left:4%;top:17%;height:64.5%;width:49%;
-  margin:0;padding:0;display:grid;grid-template-rows:repeat(6,minmax(0,1fr));gap:.62rem
+  list-style:none;position:absolute;left:3.5%;top:15%;height:66%;width:48.5%;
+  margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-rows:repeat(6,minmax(0,1fr));gap:.9rem 1.7rem
 }
+.room-roster[data-count="1"]{grid-template-rows:1.5fr repeat(3,1fr)}
+.room-roster[data-count="2"]{grid-template-rows:repeat(2,1.3fr) repeat(2,1fr)}
+.room-roster[data-count="3"]{grid-template-rows:repeat(3,1.4fr) repeat(2,1fr)}
+.room-roster[data-count="4"]{grid-template-rows:repeat(4,1.4fr) 1fr}
+.room-roster[data-count="5"]{grid-template-rows:repeat(5,1.2fr) 1fr}
+.room-roster[data-count="6"]{row-gap:.5rem}
 .room-slot{
   position:relative;isolation:isolate;display:flex;align-items:center;
-  padding:0 2rem 0 1.7rem;gap:1rem;font-size:var(--text)
+  min-height:0;min-width:0;padding:0 1.7rem;gap:1rem;font-size:max(12px,1.75rem)
 }
+.room-slot:not(.empty){grid-column:1/-1}
+.room-roster:is([data-count="1"],[data-count="3"],[data-count="5"]) .room-slot:last-child{grid-column:1/-1}
 .room-slot::before{
   content:'';position:absolute;inset:0;transform:skew(-11deg);z-index:-1;
-  background:linear-gradient(107deg,#0e3b72 2%,#061d48f5 45%,#031535fa);
+  background:linear-gradient(107deg,#082954f7 2%,#031c46ed 45%,#031535fa);
   border:var(--line);border-radius:.6rem;box-shadow:0 .26rem .34rem #0314305c
 }
 .room-slot.mine::before{
-  border-color:var(--c);border-left:.48rem solid var(--y);
-  background:linear-gradient(105deg,#15cced75,#045793fa 33%,#0c224efc 95%)
+  border:max(2px,.25rem) solid var(--c);box-shadow:0 0 .9rem #31dbff88;
+  background:linear-gradient(105deg,#15ccedac,#045793fa 33%,#052759fc 95%)
 }
-.room-number{
-  width:6%;text-align:center;color:#88cefa;font:1000 2.34rem/1 Arial,sans-serif;
-  transform:skew(-13deg)
+.room-avatar{display:flex;align-items:center;flex:none;height:100%;aspect-ratio:1;min-width:0;max-width:17%}
+.room-avatar img{
+  border:var(--line);border-radius:50%;width:100%;aspect-ratio:1;object-fit:cover;
+  background:linear-gradient(135deg,#152857,#0f60ac)
 }
-.room-slot.mine .room-number{color:var(--y)}
-.room-thumb{width:26%;height:94%;display:grid;place-items:center}
-.room-thumb canvas{position:absolute;width:24%;height:96%;object-fit:contain;pointer-events:none}
-.room-driver{flex:1;min-width:0}
+#roomDialog .room-avatar:disabled{filter:none;opacity:1}
+.room-avatar:enabled:hover img{border-color:white}
+.room-thumb{position:relative;width:28%;height:100%}
+.room-thumb canvas{position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.room-driver{flex:1;min-width:0;border-left:var(--line);padding-left:1.4rem;transform:skew(-10deg)}
 .room-driver div,.room-driver small{display:flex;gap:.48em;align-items:center}
 .room-driver bdi{
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:max(13px,1.76rem);font-weight:950
+  font-size:max(13px,2.04rem);font-weight:950;line-height:1.18
 }
 .room-driver div span{
-  padding:.12em .4em;border-radius:.21em;color:#041b3d;
-  font-size:var(--small);background:var(--c);transform:skew(-10deg)
+  padding:.12em .4em;border-radius:.21em;color:#041b3d;flex:none;
+  font-size:var(--small);background:var(--c)
 }
 .room-driver small,.room-state small{
   font-size:var(--small);color:#cae9ff;margin-top:.32em;line-height:1.1
 }
 .room-driver i{width:.82em;height:.82em;border-radius:50%;box-shadow:inset 0 .13em .14em #fff9}
-.room-state{display:grid;justify-items:end;color:#d3e5fa}
+.room-state{display:grid;justify-items:end;color:white;min-width:19%;white-space:nowrap}
 .room-state b{transform:skew(-9deg)}
 .room-state .owner{color:var(--y)}
-.room-state .ready{color:#45ffca}
+.room-state .owner::before{
+  content:'';display:inline-block;margin-right:.32em;width:1.1em;height:.9em;background:currentColor;
+  clip-path:polygon(0 18%,24% 49%,50% 0,76% 49%,100% 18%,91% 97%,9% 97%)
+}
+.room-state .ready{color:#44fff7}
+.room-state .ready::before{content:'✓';margin-right:.15em}
 .room-state .away,.room-state .slow{color:#ffac89}
-.room-empty,.room-slot.empty>:not(.room-number,.room-empty){display:none}
+.room-empty,.room-slot.empty>:not(.room-empty){display:none}
 .room-slot.empty::before{background:#021635a8;border:var(--line);border-style:dashed}
-.room-slot.empty .room-number{color:#6594bc}
+.room-slot.empty{padding:0}
 .room-slot.empty .room-empty{
-  display:flex;align-items:center;gap:.9em;color:#bddaf4;
-  margin-left:5%;font-weight:700;letter-spacing:.06em
+  display:flex;align-items:center;justify-content:center;gap:.52em;color:white;
+  width:100%;height:100%;font-weight:900;letter-spacing:.04em;transform:skew(-11deg)
 }
-.room-empty::before{
-  content:'';display:block;width:1.23em;height:1.23em;transform:skew(-8deg);
-  background:linear-gradient(#9acef4,#9acef4) center/100% 18% no-repeat,
-    linear-gradient(#9acef4,#9acef4) center/18% 100% no-repeat
-}
+.room-empty:enabled:hover{color:var(--c);background:#06426caa}
+.room-empty:enabled::before{content:'+';font:1000 1.5em/1 Arial}
 
 /* Keep the middle and upper right open to the chosen circuit. */
 .room-course{
@@ -274,6 +295,13 @@
   gap:1.6rem;justify-items:center
 }
 .room-route{display:flex;align-items:center;justify-content:center;gap:2.7rem}
+.room-flag,.room-course.guest .course-stars{display:none}
+.room-course.guest{display:flex;align-items:center;justify-content:center;bottom:24%;gap:2rem}
+.room-course.guest .room-route{gap:1rem}
+.room-course.guest .room-flag{
+  display:block;width:3.8rem;height:3.8rem;fill:none;stroke:currentColor;stroke-width:2.2;
+  transform:skew(-16deg);filter:drop-shadow(0 .2rem .23rem #062055)
+}
 .room-route h3{
   margin:0;font-size:3.38rem;letter-spacing:.04em;line-height:1.25;
   transform:skew(-14deg);font-weight:1000;-webkit-text-stroke:.02em;
@@ -299,24 +327,36 @@
   font-weight:900;border-radius:.22rem
 }
 .room-laps button[aria-pressed=true]{background:#65f4ff;color:#031837}
-.room-guest-laps{font-size:var(--text);padding:.45em 1.7em;letter-spacing:.07em}
+.room-guest-laps{font-size:1.98rem;padding:.2em .7em;line-height:1.25;letter-spacing:.07em;background:var(--c);color:#041a40}
 .room-actions{
-  position:absolute;bottom:4%;height:11%;left:4%;right:3.5%;
-  display:flex;justify-content:space-between;align-items:center
+  position:absolute;bottom:4.5%;height:12%;left:3.5%;right:3.5%;
+  display:flex;align-items:center;gap:2.8rem
 }
-#roomCar,#roomExitQuick{display:flex;align-items:center;justify-content:center;gap:.65em;height:81%;width:19%}
-#roomCar svg{transform:skew(14deg);width:1.34em}
+#roomCar,#roomChat,#roomExitQuick{display:flex;align-items:center;justify-content:center;gap:.65em;height:81%;width:19%;white-space:nowrap}
+#roomCar svg,#roomChat svg{transform:skew(14deg);width:1.34em}
+#roomChat{width:17%}
+#roomDialog .room-actions .show-race,.room-countdown{margin-left:auto}
 #roomDialog .room-actions .show-race{
-  position:static;height:100%;width:29%;font-size:max(16px,2.76rem)
+  position:static;height:100%;width:34%;font-size:max(17px,3.2rem)
 }
 #roomDialog #roomReady[aria-pressed=true]{
   background:var(--g);border:var(--rim);color:white
 }
 #roomDialog :disabled{cursor:default;filter:grayscale(.65);opacity:.7}
 #roomDialog[data-screen=room] #roomMessage{
-  left:23%;width:43%;top:90.5%;transform:translateY(-50%);
+  left:41.5%;width:21%;top:89.5%;transform:translateY(-50%);font-size:var(--small);
   color:#d9f7ff;text-align:center;text-wrap:pretty
 }
+#roomBubble{
+  position:absolute;top:24%;right:3%;padding:.7em 1.2em;display:flex;gap:.8em;align-items:center;
+  border:var(--line);border-radius:.5rem;background:linear-gradient(150deg,#154875f7,#021431ef);
+  box-shadow:0 .6rem 1.2rem #010d294a;font-size:max(13px,1.8rem);transform:skew(-8deg);pointer-events:none
+}
+#roomBubble bdi{color:var(--c);font-size:.85em}
+#roomPhrases h3{font-size:1.35em;color:#61f2ff;transform:skew(-12deg);margin:0}
+#roomPhrases section{display:grid;grid-template-columns:1fr 1fr;gap:.75em;margin-top:1em}
+#roomPhrases button{padding:.84em .3em;font-size:1em}
+#roomPhrases #roomChatClose{font:700 1.5em/1 Arial;padding:.16em .4em;transform:none}
 .room-prompt{
   position:absolute;inset:0;margin:auto;max-width:86%;width:max(300px,38rem);
   color:white;background:linear-gradient(135deg,#0e3766,#051433);border:var(--rim);
@@ -349,7 +389,7 @@
 @media(max-width:750px){
   #roomDialog .room-share button{padding:0 .65em}
   #roomDialog .room-share{gap:.5rem}
-  #roomDialog .room-share svg{display:none}
+  #roomDialog #roomFriends svg,#roomDialog .room-occupancy svg{display:none}
   #roomGuide{font-size:12px}
 }
 @media(max-height:440px){
@@ -363,7 +403,7 @@
   .room-slot{padding:.2rem 1.6rem .2rem 1.2rem}
   .room-driver small,.room-state small{margin-top:.2em}
   .room-course{gap:1.1rem}
-  #roomCar,#roomExitQuick{height:100%}
+  #roomCar,#roomChat,#roomExitQuick{height:100%}
 }
 @media(max-width:700px){
   .room-hosts svg,.listing-count svg{display:none}
@@ -381,16 +421,17 @@
   .room-driver bdi{font-size:12px}
   .room-driver div span{font-size:9px}
   .room-thumb{width:22%}
-  .room-thumb canvas{width:22%}
+  .room-driver{padding-left:.86rem}
   .room-route{gap:2rem}
-  #roomCar{gap:.3em;font-size:12px}
+  #roomCar,#roomChat{gap:.3em;font-size:12px}
+  .room-occupancy{display:none}
   #roomDialog[data-screen=room] #roomMessage{font-size:10px}
 }
 @media(max-width:500px){
-  #roomDialog #roomCopy svg,#roomDialog #roomInvite svg,#roomCar svg{display:none}
+  #roomDialog #roomCopy svg,#roomCar svg,#roomChat svg{display:none}
   #roomDialog .room-share button{padding:0 .35em}
   .room-route{gap:1.5rem}
-  .room-thumb,.room-number{display:none}
+  .room-thumb{display:none}
   .room-entry{grid-template-columns:37% minmax(0,1fr)}
   .room-hosts button{font-size:11px}
   .room-mode{font-size:10px;padding:.6em}

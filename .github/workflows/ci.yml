@@ -75,6 +75,8 @@ jobs:
         run: npm run test:friends
       - name: Test six-player lobby and quick match on the standalone server
         run: npm run test:lobby
+      - name: Test friend requests, invitations, rematches and touch interactions
+        run: npm run test:social
 
   deploy:
     needs: [verify, multiplayer]

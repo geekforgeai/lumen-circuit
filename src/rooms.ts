@@ -7,9 +7,11 @@ import { createDirectory, type Pair, type RoomKind } from './directory'
 import { allowGobe,onlineHost,relayHost } from './endpoint'
 import { directSupport,relayJoinDeadline,type Route } from './transport'
 import { probeRelay } from './relay-probe'
-import { createRoomView } from './room-view'
+import { createRoomView, phrases } from './room-view'
+import type { social } from './social'
 
 type Hooks={
+  social?:typeof social
   readInput?:()=>DriveInput
   home:()=>void
   selected:()=>Pick<NetPlayer,'car'|'paint'|'kit'|'profile'> & {course:CourseId}
@@ -29,6 +31,8 @@ const failures:Record<string,string>={
 }
 
 export function createRooms(hooks:Hooks){
+  const social=hooks.social
+  const lastChat=new Map<number,number>()
   let phase:Phase='off', host=false, self=0, code='', name='', message=''
   let lobby:Lobby={players:[],course:'harbor',laps:1}
   let stop:(()=>void)|undefined,upstream:Link|undefined,watch:number|undefined
@@ -51,6 +55,12 @@ export function createRooms(hooks:Hooks){
   const me=()=>member(self)
   const pending=new Set<Link>()
   const view=createRoomView({
+    invite:()=>social?.openCard(),
+    say(index){
+      if(phase!=='lobby'||!me()?.online)return
+      if(host)chat(self,index)
+      else upstream?.send({t:'say',index})
+    },
     assist(active){
       companion=active
       if(phase==='home'){message=active?'手机已连接，现在可以使用公网好友房间码':'';show()}
@@ -62,6 +72,7 @@ export function createRooms(hooks:Hooks){
       if(phase!=='home'||kind==='quick'||directory.state.status!=='online')return
       name=cleanName(n)
       if(!name)return
+      social?.rename(name)
       try{localStorage.setItem('lumen.friend.name',name)}catch{}
       queuedSince=now();quickCourse=course;kind='quick';message='';code=''
       // A relay-only player cannot meet the quick-match host deadline
@@ -113,6 +124,26 @@ export function createRooms(hooks:Hooks){
     },
     start(){if(kind!=='quick')startRace()}
   })
+  function chat(id:number,index:unknown){
+    const sender=member(id)
+    if(!sender?.online||phase!=='lobby'||typeof index!=='number'||
+      !Number.isInteger(index)||!phrases[index]||now()-(lastChat.get(id)??-Infinity)<1200)return
+    lastChat.set(id,now())
+    if(host)broadcast({t:'say',id,index})
+    if(!social?.state.blocked.some(b=>b.uid===sender.uid))view.say(id,index)
+  }
+  // A first-time player may enter a room before their public ID arrives.
+  // Send the optional card once it is ready, outside the driving loop.
+  social?.subscribe(()=>{
+    const own=me(),card=social.state.me
+    if(phase!=='lobby'||!own||!card.uid||!own.online||
+      (own.uid===card.uid&&own.avatar===card.avatar&&own.name===card.name))return
+    name=card.name
+    if(host){
+      Object.assign(own,{uid:card.uid,avatar:card.avatar,name})
+      publish()
+    }else upstream?.send({t:'card',p:myInfo()})
+  })
   function startRace(){
     if(!host||phase!=='lobby'||!canLaunch(lobby))return
     round++;loaded.clear();finalState=undefined;awaitingFinal.clear()
@@ -121,7 +152,8 @@ export function createRooms(hooks:Hooks){
   }
   function myInfo():NetPlayer{
     const {car,paint,kit,profile}=hooks.selected()
-    return {id:self,name,car,paint,kit,profile}
+    const card=social?.state.me
+    return {id:self,name,car,paint,kit,profile,...(card?{uid:card.uid||undefined,avatar:card.avatar}:{})}
   }
   function announce(){
     if(warming||companion||sealed||phase==='loading'||phase==='race'||phase==='results'){
@@ -151,6 +183,8 @@ export function createRooms(hooks:Hooks){
   }
   function show(){
     if(phase==='off')return
+    social?.screen(phase==='lobby'?'room':phase==='home'&&kind!=='quick'?'lobby':
+      phase==='results'?'results':phase==='race'||phase==='loading'?'racing':'other')
     announce()
     if(phase==='race'||phase==='results'||phase==='loading')return
     const queued=kind==='quick'&&phase!=='lobby'?(now()-queuedSince)/1000:-1
@@ -177,6 +211,7 @@ export function createRooms(hooks:Hooks){
     for(const p of lobby.players)p.ready=p.id===0
   }
   function clear(){
+    lastChat.clear()
     stop?.();stop=undefined
     clearInterval(watch)
     upstream=undefined
@@ -192,7 +227,8 @@ export function createRooms(hooks:Hooks){
     kind='private';avoid='';failedPairs=0
   }
   function toDirectory(){
-    if(!host)upstream?.send({t:'bye'})
+    if(host)broadcast({t:'reject',reason:'closed'})
+    else upstream?.send({t:'bye'})
     clear();endQueue();phase='home';message='';code=''
     hooks.home();show()
   }
@@ -225,6 +261,7 @@ export function createRooms(hooks:Hooks){
     directory.open()
     code=invite(location.hash)
     try{name=cleanName(localStorage.getItem('lumen.friend.name'))}catch{}
+    name=name||social?.state.me.name||''
     phase='home'
     message=code?'房间码已填好，输入昵称后加入':''
     show()
@@ -235,6 +272,7 @@ export function createRooms(hooks:Hooks){
     if(match)lobby.course=match.course
     name=cleanName(n)
     if(!name || (join!==undefined && !/^\d{6}$/.test(join))){fail('请检查昵称和六位房间码');return}
+    social?.rename(name)
     try{localStorage.setItem('lumen.friend.name',name)}catch{}
     host=!join;code=match?.code||join||roomCode();ticket=randomKey()
     joinDeadline=!host&&relayHost()?relayJoinDeadline(networkMode()==='online'&&!onlineHost()&&allowGobe()):20000
@@ -366,6 +404,15 @@ export function createRooms(hooks:Hooks){
       return
     }
     const m=member(id)!
+    if(p.t==='say'){chat(id,p.index);return}
+    if(p.t==='card'&&phase==='lobby'){
+      const next=player(p.p,id)
+      if(next?.uid&&(!m.uid||m.uid===next.uid)){
+        Object.assign(m,{name:next.name,uid:next.uid,avatar:next.avatar})
+        publish()
+      }
+      return
+    }
     if(p.t==='bye'){drop(id,true);return}
     if(p.t==='received'&&p.round===round){awaitingFinal.delete(link);return}
     if(p.t==='pong' && slot.pingAt===p.time){
@@ -397,6 +444,7 @@ export function createRooms(hooks:Hooks){
     return link?.route==='relay'&&networkMode()==='online'&&!!relayHost()
   }
   function guestPacket(p:Packet){
+    if(p.t==='say'&&typeof p.id==='number'){chat(p.id,p.index);return}
     if(p.t==='resumeRoom'&&upstream?.route==='domestic'&&self>0){
       if(typeof p.challenge==='string'&&/^[a-f0-9]{32}$/.test(p.challenge))
         upstream.send({t:'join',v:version,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
@@ -487,6 +535,7 @@ export function createRooms(hooks:Hooks){
   async function load(){
     const current=round,key=ticket
     phase='loading';loadAt=now();retiring=false;view.hide();announce()
+    social?.screen('racing')
     try{
       const world=await hooks.load(lobby.course)
       if(phase!=='loading'||round!==current||ticket!==key)return
@@ -619,7 +668,35 @@ export function createRooms(hooks:Hooks){
     else{retiring=true;upstream?.send({t:'retire',round})}
   }
   window.addEventListener('pagehide',()=>{if(phase!=='off')leave()})
-  return {open,back,leave,retire,
+  function join(code:string){
+    if(phase==='off')open()
+    if(phase!=='home'||kind==='quick')return false
+    void view.confirmRoute().then(proceed=>{
+      if(proceed&&phase==='home')connect(social?.state.me.name||name,code)
+    })
+    return true
+  }
+  async function hostInvitation(){
+    if(phase==='off')open()
+    if(kind==='quick')return
+    if(phase==='home'){
+      if(!await view.confirmRoute()||phase!=='home')return
+      connect(social?.state.me.name||name)
+      const start=now()
+      while(waitingForRoom()&&now()-start<90000)await new Promise(r=>setTimeout(r,150))
+    }
+    if(phase==='lobby'&&!sealed&&me()?.online&&lobby.players.length<capacity)
+      return {code,course:lobby.course,laps:lobby.laps}
+  }
+  function waitingForRoom(){return phase==='connecting'}
+  function again(){
+    if(phase!=='results'||kind==='quick')return
+    back()
+    // A guest can opt into another race. Never ready the other seats.
+    if(!host)upstream?.send({t:'ready',ready:true,revision})
+    else if(canLaunch(lobby))startRace()
+  }
+  return {open,back,leave,retire,join,hostInvitation,again,toDirectory,
     get race(){return phase==='race'?game:undefined},
     get label(){return kind==='quick'?'快速匹配':kind==='public'?'公开赛':'好友赛'},
     get quick(){return kind==='quick'},

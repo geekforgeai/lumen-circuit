@@ -1,3 +1,5 @@
+import {parseSocial,social} from './social.mjs'
+
 // One serializable directory per network and protocol version. The caller
 // supplies server time and commits each dispatch atomically. No connection
 // objects, timers or client clocks belong in this state.
@@ -117,6 +119,12 @@ function summary(state,token,error){
 export function dispatch(state,body,now,courses){
   const invalid={online:0,waiting:0,rooms:[],error:'invalid'}
   if(!body||typeof body!=='object'||Array.isArray(body)||!Array.isArray(courses)||!courses.length)return invalid
+  // Node and LAN hosts keep a separate, process-local address book. Normal
+  // matchmaking never publishes these names, IDs, leases or private rooms.
+  if(body.op==='social'){
+    const input=parseSocial(body,courses)
+    return input?social(state.social??={},input,now):{error:'invalid'}
+  }
   if(body.v!==VERSION)return {...invalid,error:'version'}
   const {token,seq,op,ready,code,avoid}=body
   if(typeof token!=='string'||!/^[0-9a-f]{32}$/.test(token)||

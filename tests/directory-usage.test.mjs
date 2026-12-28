@@ -25,13 +25,15 @@ function harness(t,{metered=true}={}){
     }
   })
   const window=Object.assign(new EventTarget(),{setTimeout,clearTimeout,setInterval,clearInterval})
-  const calls=[],server={}
+  const calls=[],socialCalls=[],server={}
   const fixtures={
     document,window,location:new URL(origin),performance:{now:Date.now},
+    localStorage:{getItem:()=>null,setItem(){}},
     async fetch(url,opts){
       assert.equal(url,origin+'/lumen/directory')
       const body=JSON.parse(opts.body)
-      calls.push(body)
+      if(body.op==='social')socialCalls.push({action:body.action,state:body.state})
+      else calls.push(body)
       const result=dispatch(server,body,Date.now(),tracks)
       return Response.json(result)
     }
@@ -49,7 +51,7 @@ function harness(t,{metered=true}={}){
     document.hidden=value
     document.dispatchEvent(new Event('visibilitychange'))
   }
-  return {calls,server,tick,hidden,ops:()=>calls.map(c=>c.op)}
+  return {calls,socialCalls,server,tick,hidden,ops:()=>calls.map(c=>c.op)}
 }
 
 test('Makers reuses fresh listings and pauses hidden or idle browsing until interaction',async t=>{
@@ -207,24 +209,32 @@ test('the unmetered directory keeps its short refresh interval',async t=>{
   d.close()
 })
 
-// Only replace the view and transport. The actual room state machine should
-// withdraw during loading and stay silent through racing and results.
+// Only replace the view, art and transport. The directory must withdraw on
+// load. Social presence updates once on entry, then sleeps until results.
 test('public room withdraws once at load, resumes on abort or rematch, and never polls in-race',async t=>{
-  const bundle=await build({entryPoints:['src/rooms.ts'],format:'esm',bundle:true,write:false,plugins:[{
+  const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
+      export {createRooms} from './src/rooms.ts'
+      export {social} from './src/social.ts'
+    `},format:'esm',bundle:true,write:false,plugins:[{
     name:'test-room-io',setup(builder){
-      builder.onResolve({filter:/^\.\/(link|room-view)(\.ts)?$/},args=>({path:args.path,namespace:'test'}))
+      builder.onResolve({filter:/^\.\/(link|room-view|social-art)(\.ts)?$/},args=>({path:args.path,namespace:'test'}))
       builder.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`
-        export function createRoomView(actions){window.actions=actions;return {show(){},hide(){}}}
+        export const phrases=['hello']
+        export function avatar(){}
+        export function portrait(){}
+        export function createRoomView(actions){window.actions=actions;return {show(){},hide(){},say(){}}}
         export function networkMode(){return 'online'}
         export function openLink(code,host,events){window.events=events;return ()=>{}}
       `}))
     }
   }]})
-  const {createRooms}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
-  const {calls,server,tick,ops}=harness(t)
+  const {calls,socialCalls,server,tick,hidden,ops}=harness(t)
+  const {createRooms,social}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  social.init({})
   const track=getCourse('harbor')
   let finished=false,samples=0
   const rooms=createRooms({
+    social,
     readInput(){
       samples++
       return {throttle:true,steer:0,brake:false,drift:false,nitro:false}
@@ -258,6 +268,9 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   send({t:'loaded',round:2})
   assert.ok(rooms.race)
   const n=calls.length
+  const presence=socialCalls.length
+  assert.ok(social.state.me.uid)
+  assert.deepEqual(socialCalls.at(-1),{action:'sync',state:'racing'})
   assert.equal(ops().at(-1),'leave')
   // There is no animation frame in this harness. If rendering stalls, the
   // transport clock must keep sampling the foreground driver after GO.
@@ -282,17 +295,20 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   performance.now=clock
   await tick(3000)
   const previous=samples
-  document.hidden=true
+  hidden(true)
   await tick(300)
   assert.equal(samples,previous,'background input must stay neutral')
-  document.hidden=false
+  hidden(false)
   await tick(30000)
   document.dispatchEvent(new Event('keydown'))
+  window.dispatchEvent(new Event('keydown'))
   await tick(30000)
+  assert.equal(socialCalls.length,presence,'driving must not restart the social poller')
   rooms.retire()
   send({t:'retire',round:2})
   await tick(100)
   assert.equal(finished,true)
+  assert.deepEqual(socialCalls.at(-1),{action:'sync',state:'room'},'social presence resumes at results')
   await tick(30000)
   assert.equal(calls.length,n)
   rooms.back()

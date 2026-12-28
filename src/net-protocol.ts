@@ -28,7 +28,12 @@ export function player(value:unknown,id:number):NetPlayer|undefined{
   if(paint!==undefined && (typeof paint!=='number'||!Number.isInteger(paint)||paint<0||paint>0xffffff))return
   const kit=readKit(value.kit)
   if(value.kit!==undefined&&!kit)return
-  return {id,name,car,paint,profile,kit}
+  // Public card references are optional for older peers. They never grant
+  // authority to perform an action on behalf of a player.
+  const result:NetPlayer={id,name,car,paint,profile,kit}
+  if(typeof value.uid==='string' && /^\d{8}$/.test(value.uid))result.uid=value.uid
+  if(typeof value.avatar==='number' && Number.isInteger(value.avatar) && value.avatar>=0 && value.avatar<6)result.avatar=value.avatar
+  return result
 }
 export function parseLobby(value:unknown,self:number):Lobby|undefined{
   if(!object(value)||!validRace(value.course,value.laps))return

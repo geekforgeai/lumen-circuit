@@ -2,6 +2,9 @@ import garageURL from './assets/garage.png'
 import stageURL from './assets/showroom.webp'
 import { selection, tracks, vehicles, type CourseId } from './catalog'
 import { createRooms } from './rooms'
+import {social} from './social'
+import {mountSocialView} from './social-view'
+import {showSocialResults} from './social-results'
 import { invite } from './net-protocol'
 import type { NetStanding } from './net-race'
 import { getCourse } from './courses'
@@ -87,6 +90,7 @@ let length=getCourse(chosen.course.id).length
 const distance=(laps=1)=>(length*laps/1000).toFixed(2)+' km'
 function updateLobby(){
   const {car,course,paint,label}=chosen
+  social.setCar(car.id)
   length=getCourse(course.id).length
   el('carBadge').textContent=label
   el('trackBadge').textContent=course.name+'　/　'+distance()
@@ -111,6 +115,7 @@ function selectHandling(next:Handling){
   storeKey='lumen.harbor.trial.'+suffix
   raceKey='lumen.harbor.sprint.'+suffix
   mergeRecords()
+  if(record.best)social.recordLap(chosen.course.id,record.best)
   for(const id of profiles)el(id).setAttribute('aria-pressed',String(id===profile))
 }
 selectHandling(opts.profile==='assist'||opts.profile==='sport'?opts.profile:'deep')
@@ -263,12 +268,15 @@ function selectRace(){
   for(const b of options)b.onclick=()=>select(b.dataset.level as Difficulty)
   select(selected)
 }
+let clearResults:(()=>void)|undefined
 const rooms=createRooms({
+  social,
   readInput,
   home:garage,
   selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,kit:currentKit(),profile}),
   garage:openCar,
   async load(course){
+    clearResults?.();clearResults=undefined
     mode='loading';clear();hide();audio.unlock();audio.silence()
     el('loadingCourse').textContent=tracks.find(t=>t.id===course)!.name
     el('wait').hidden=false
@@ -291,7 +299,11 @@ const rooms=createRooms({
   },
   finish:friendsResult
 })
+mountSocialView()
+social.init({host:rooms.hostInvitation,join:rooms.join})
 function garage(){
+  clearResults?.();clearResults=undefined
+  social.screen('garage')
   studio?.dispose()
   studio=undefined
   if(import.meta.env.DEV){roadTest?.close();roadTest=undefined}
@@ -418,6 +430,7 @@ function exitReview(){
 
 async function start(drill?:Drill){
   if(mode==='loading')return
+  social.screen('racing')
   mode='loading';clear();hide();audio.unlock();audio.silence()
   el('loadingCourse').textContent=drill?'漂移训练场':chosen.course.name
   el('wait').hidden=false
@@ -521,19 +534,12 @@ function drawPaused(){
 function friendsResult(result:NetStanding[]){
   mode='finish';clear();audio.silence();audio.cue('finish')
   countText.textContent=''
-  const me=result.find(p=>p.id===rooms.id)!
-  const lines=result.map((r,i)=>{
-    const best=r.times.length?clock(Math.min(...r.times)):'—'
-    const car=vehicles.find(v=>v.id===r.car)!
-    return '<div class="scoreLine'+(r===me?' player':'')+'"><b>'+(r.finish?i+1:'—')+
-      '</b><span class="driverName"></span><span>'+car.name+'</span><span>'+(r.finish?clock(r.finish):'未完赛')+'</span><span>'+best+'</span></div>'
-  }).join('')
-  panel(rooms.label+(me.finish?' · 第 '+(result.indexOf(me)+1)+' 名':'结算'),
-    '<div class="podium"><b>'+tracks.find(t=>t.id===world!.course)!.name+'　/　'+rooms.laps+' 圈</b><i>'+result.length+' 人竞速</i></div>'+
-    '<div class="scoreLine titles"><span>#</span><span>车手</span><span>赛车</span><span>总用时</span><span>最佳圈</span></div>'+lines,
-    [[rooms.quick?'返回大厅':'返回房间',rooms.back]],rooms.back)
-  el('panel').className='results friend-results'
-  el('content').querySelectorAll('.driverName').forEach((s,i)=>{s.textContent=result[i].name})
+  const course=world!.course as CourseId
+  social.remember(result,rooms.id,course)
+  social.screen('results')
+  hide()
+  clearResults=showSocialResults({result,self:rooms.id,course,laps:rooms.laps,
+    quick:rooms.quick,back:rooms.back,again:rooms.again,leave:rooms.toDirectory})
 }
 function raceResult(){
   const ranks=race!.settle()
@@ -574,6 +580,7 @@ function finish(){
   const isBest=!record.best||record.best>d.lastLap
   record.laps++;record.minis+=d.miniCount;record.speed=Math.max(record.speed,Math.round(d.topSpeed*3.6))
   if(isBest)record.best=d.lastLap
+  social.recordLap(chosen.course.id,d.lastLap)
   save(storeKey)
   panel(isBest?'刷新个人纪录':'冲线成功',
     row(chosen.course.name+'　/　单圈计时',chosen.label)+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
@@ -602,6 +609,7 @@ function respawn(){
   }
 }
 window.addEventListener('keydown',e=>{
+  if(clearResults)return
   if(editing()||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return
   const code=keyboardCode(e)
   const action=actionFor(code)
