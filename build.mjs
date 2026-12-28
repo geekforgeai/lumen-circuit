@@ -13,7 +13,7 @@ if(relayOrigin && (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relayOrigin)||new
   throw new Error('LUMEN_RELAY_ORIGIN must be an HTTPS origin without credentials or a path')
 }
 let inline = relayOrigin?html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relayOrigin}">`):html
-for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training']){
+for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }

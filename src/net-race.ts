@@ -4,7 +4,7 @@ import type {Kit} from './custom.ts'
 
 type Drive=ReturnType<typeof createDrive>
 type Pose=Pick<Drive,'s'|'offset'|'speed'|'heading'|'steer'|'drift'|'boost'|'airHeight'|'airPitch'>
-export type NetPlayer={id:number,name:string,car:number,paint?:number,kit?:Kit,profile:Handling}
+export type NetPlayer={id:number,name:string,car:number,paint?:number,kit?:Kit,profile:Handling,uid?:string,avatar?:number}
 export type NetStanding=NetPlayer & {
   state:Pose,lap:number,times:number[],total:number,finish:number,dnf:boolean,distance:number
 }

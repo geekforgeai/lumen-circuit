@@ -174,11 +174,11 @@ function prepareThumbnails(requested=vehicles){
 }
 
 // Several friends can pick the same car. Never move a live garage tile into the roster.
-export function carThumbnail(id:number,paint?:number,kit?:Kit){
-  if((paint!==undefined||kit)&&!shared?.canvas.isConnected){
+export function carThumbnail(id:number,paint?:number,kit?:Kit,width=236){
+  if((paint!==undefined||kit||width>236)&&!shared?.canvas.isConnected){
     const stage=getStudio()
-    stage.resize(236,120,true)
-    stage.display(id,paint,true,true,kit)
+    stage.resize(width,Math.round(width*120/236),true)
+    stage.display(id,paint,true,width<=236,kit)
     const canvas=document.createElement('canvas')
     stage.snapshot(canvas)
     stage.clear()

@@ -3,10 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { registerHooks } from 'node:module'
 
 export const client = new AsyncLocalStorage()
+export const phrases = ['hello']
 export function createRoomView(controls) {
   const p = client.getStore()
   p.controls = controls
-  return { hide() {}, show(view) { p.view = view } }
+  return { hide() {}, say() {}, show(view) { p.view = view } }
 }
 
 export async function loadRooms() {

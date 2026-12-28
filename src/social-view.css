@@ -1,0 +1,238 @@
+/* The garage keeps its controls on a single lower rail; the two social
+   shortcuts share the existing sound and fullscreen toolbar. */
+#socialBar,#socialDock{display:flex;align-items:center;gap:1rem}
+#socialBar .ico{width:auto;gap:.7rem;padding:0 1.2rem;font-weight:950;white-space:nowrap}
+#socialBar bdi{max-width:13rem;overflow:hidden;text-overflow:ellipsis}
+#socialMe img{height:130%;width:auto;transform:skew(17deg);margin-left:-.55rem}
+.sv-avatar{border:solid max(1px,.14rem) #9dedff;border-radius:50%;object-fit:cover;aspect-ratio:1;background:#0d284c}
+#socialFriends svg{width:2.2rem}
+#socialFriends i{width:.6em;height:.6em;background:#2eff67;border-radius:50%}
+#socialFriends.sv-disconnected i{background:#90a6bf}
+#socialFriends.sv-pending:after{content:"";position:absolute;right:-.38em;top:-.34em;width:.7em;height:.7em;background:var(--y);border-radius:50%;border:solid .12em #082040}
+#socialDock{position:absolute;z-index:1;bottom:max(4.8%,var(--safe-bottom));left:max(3.5%,var(--safe-left));right:max(3%,var(--safe-right));justify-content:space-between}
+#socialDock .garage-tools,#socialDock .identity{position:static;transform:none}
+#socialDock #handling{height:max(32px,3.6rem)}
+#socialDock #chooseTrack{font-size:0;width:max(30px,3.5rem);padding:0;margin-right:-.76rem;border-right:0;border-radius:.35rem 0 0 .35rem}
+#socialDock #chooseTrack svg{width:67%;transform:skew(15deg)}
+#socialDock #trackBadge{border-left:none;padding-left:.5rem;border-radius:0 .35rem .35rem 0}
+#garage #startTip{display:none}
+#garage #actions{top:29%;gap:1.25rem;left:max(4.2%,var(--safe-left))}
+#garage #actions button:not(.yellow){height:5.05rem;font-size:2.3rem}
+#garage .logo{top:3%;left:max(3.2%,var(--safe-left))}
+#garage.sv-shift :is(#actions,#socialDock),#garage.sv-shift~#utilities{visibility:hidden}
+#backdrop,#lobbyCar{transition:transform .28s ease-out}
+#garage.sv-shift :is(#backdrop,#lobbyCar){transform:translateX(-32vw)}
+#garage.sv-shift:after{opacity:.15}
+@media(max-width:920px){
+  #socialDock #handling button{font-size:max(10px,1.33rem);padding:0 .64em}
+  #socialDock .garage-tools button{width:10.5rem;font-size:max(10px,1.44rem);gap:.38rem}
+  #socialDock #stats{width:max(30px,4.8rem)}
+  #socialDock #trackBadge{font-size:max(10px,1.4rem)}
+  #socialDock #carBadge{font-size:max(11px,1.55rem)}
+}
+@media(max-width:700px){
+  #socialDock .garage-tools button{font-size:0;width:6.3rem}
+  #socialDock .garage-tools svg{width:62%}
+  #socialDock #handling button{font-size:10px;padding:0 .48em}
+  #socialBar .ico{font-size:max(12px,2.1rem)}
+  #socialBar bdi{max-width:12rem}
+  #socialBar,#utilities{gap:1.4rem}
+}
+@media(max-width:560px){
+  #socialDock .identity button{padding:0 .5rem}
+  #socialDock #handling{position:absolute;right:0;bottom:calc(100% + 1rem)}
+}
+@media(max-aspect-ratio:14/10){
+  #garage .logo{top:9%}
+  #garage #actions{top:31%;gap:1.7rem}
+  #garage #actions button:not(.yellow){height:5.8rem}
+}
+
+/* All networking and profile data stay outside the presentation layer.
+   A native modal also insulates fields and key navigation from racing. */
+#socialDialog{position:fixed;margin:0;inset:0;padding:0;border:0;color:white;background:transparent;
+  max-height:none;max-width:none;width:100%;height:100%;overflow:hidden;
+  --rim:max(1.4px,.16rem) solid var(--c);
+  --deep:linear-gradient(120deg,#0c3672,#04183d 64%);
+  --sky:linear-gradient(145deg,#8affff,#00ebff);
+  --sv-edge:max(3rem,var(--safe-left));font-size:max(13px,1.9rem)}
+#socialDialog::backdrop{background:#01112dad;backdrop-filter:blur(.48rem)}
+#socialDialog.sv-clear::backdrop{background:transparent;backdrop-filter:none}
+.sv-body{position:absolute;inset:0;display:grid;place-items:center}
+.sv-body svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;width:1.3em;height:1.25em;flex:none}
+.sv-body button{font-weight:950}
+.sv-body button:disabled{filter:saturate(.52);opacity:.76;cursor:default}
+.sv-body button:focus-visible{outline-offset:-.22rem}
+.sv-body h2{display:inline-block;font-weight:1000;font-size:4.6rem;letter-spacing:.04em;line-height:1.1;position:relative;text-shadow:.055em .06em #061637;transform:skew(-17deg,-2deg)}
+.sv-body h2:after{content:'';position:absolute;top:99%;left:1%;right:-17%;height:.38em;background:#ffe20a;clip-path:polygon(0 80%,23% 21%,100% 0,32% 100%,48% 41%)}
+.sv-body footer,.sv-error{display:flex;align-items:center;gap:1.5rem}
+.sv-body .sv-btn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;gap:.54em;
+  transform:skew(-16deg);font-size:2rem;padding:0 1.2em;height:max(34px,4.4rem);border-radius:.4rem;
+  background:var(--g);border:var(--rim);-webkit-text-stroke:.022em}
+.sv-body .sv-btn svg{transform:skew(14deg)}
+.sv-body .sv-cyan{color:#051835;background:var(--sky);border-color:#74ffff}
+.sv-body .yellow{color:#06214a;background:linear-gradient(145deg,#fff536,#ffcd00);border-color:#fff492}
+.sv-body small{font-size:max(10px,1.15rem);color:#add5f3}
+.sv-body bdi{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 .12em;transform:skew(-13deg)}
+.sv-toast{position:absolute;max-width:82%;bottom:12%;left:50%;transform:translateX(-50%);background:#021630f5;
+  padding:.58em 1.4em;border-left:solid .33rem var(--y);border-radius:.28rem;box-shadow:0 .2em .8em #0313276e;
+  pointer-events:none;color:#ffed7d;line-height:1.4;z-index:5;text-align:center}
+.sv-toast:empty{display:none}
+#roomDialog .sv-toast{bottom:17%;font-size:max(13px,1.65rem);width:max-content}
+.sv-nudge{position:absolute;top:max(.75rem,var(--safe-top));left:50%;transform:translateX(-50%) skew(-12deg);z-index:5;min-height:34px;
+  color:#06183a;background:var(--y);padding:.65em 1.4em;font-size:max(12px,1.5rem);border-radius:.4rem;box-shadow:0 .2rem 1rem #0010318c}
+#socialDialog[data-waiting] .sv-body:after{content:'';position:absolute;top:0;left:0;width:100%;height:max(2px,.28rem);background:var(--y);animation:loading .8s infinite alternate;transform-origin:left}
+.sv-state{display:inline-flex;align-items:center;gap:.48em;font-size:1.68rem;font-weight:800;white-space:nowrap}
+.sv-state:before{content:'';width:.64em;height:.64em;border-radius:50%;background:#1df747;box-shadow:0 0 .6em #26fb5840}
+.sv-state[data-state=racing]:before{background:#ff9b00}
+.sv-state[data-state=room]:before{background:#37f8ff}
+.sv-state[data-state=offline]:before{background:#a7b5c8;box-shadow:none}
+.sv-error{justify-content:center;color:#ffe376;font-size:max(11px,1.4rem);padding:.4rem}
+.sv-error .sv-btn{font-size:1em;height:max(28px,2.6rem)}
+
+/* Slanted drawer matches the aspect of the garage instead of scaling the
+   whole interface down to the height of the longest friend list. */
+.sv-drawer{position:absolute;top:0;bottom:0;right:0;width:max(45vw,44rem);color:white;
+  display:flex;flex-direction:column;padding:max(1.6rem,var(--safe-top)) max(2.5rem,var(--safe-right)) max(1.2rem,var(--safe-bottom)) 5.5rem}
+.sv-drawer:before,.sv-drawer:after{content:'';position:absolute;inset:0;z-index:-1;clip-path:polygon(9rem 0,100% 0,100% 100%,0 100%)}
+.sv-drawer:before{background:#38edff}
+.sv-drawer:after{background:linear-gradient(130deg,#0b3775,#04193f 50%,#08295d);left:max(2px,.23rem)}
+.sv-drawer header{padding-left:6rem;margin-bottom:2rem}
+.sv-close{font:900 4.2rem/1 Arial;align-self:flex-start;min-width:40px;min-height:34px}
+.sv-tabs{margin-left:3.5rem;display:flex;gap:1rem;justify-content:space-between;border-bottom:solid .13rem #47c9f9a8}
+.sv-tabs button{position:relative;font-size:max(12px,1.91rem);height:max(34px,4.2rem);transform:skew(-14deg);padding:0 .38em;white-space:nowrap}
+.sv-tabs button[aria-pressed=true]{color:var(--y);-webkit-text-stroke:.025em}
+.sv-tabs button[aria-pressed=true]:after{content:'';background:currentColor;height:.4rem;position:absolute;bottom:-.12rem;left:0;right:0}
+.sv-list{padding:0 .5rem 0 3rem;list-style:none;margin:.3rem 0 .7rem;flex:1;overflow:auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#2bb8df80 transparent}
+.sv-list button{touch-action:pan-y}
+.sv-list li{display:flex;align-items:center;gap:1.2rem;height:25%;min-height:max(47px,7.6rem);border-bottom:1px solid #5ad5ff50}
+.sv-list .sv-empty{height:100%;border:none;justify-content:center;text-align:center;font-size:max(13px,1.66rem);color:#acd9ff}
+.sv-list li:has([data-state=offline]){color:#becce6}
+.sv-list [data-state=offline]:before{background:#a7b5c8}
+.sv-list li:has([data-state=offline]) .sv-avatar{filter:grayscale(1)}
+.sv-empty a{color:#44edff;display:inline-block;padding:.45em}
+.sv-list .sv-btn{font-size:max(12px,1.92rem);padding:0 1em;height:max(32px,3.7rem)}
+.sv-person{display:flex;gap:1.45rem;align-items:center;text-align:left;min-width:0;flex:1;height:100%}
+.sv-person>span{min-width:0}
+.sv-person .sv-avatar{width:max(40px,6.75rem);flex:none}
+.sv-person bdi{font-size:max(15px,2.42rem);line-height:1.45}
+.sv-person .sv-state{font-size:max(11px,1.58rem);margin-left:.4rem}
+.sv-drawer footer,.sv-edit footer{justify-content:center;gap:2.6rem}
+.sv-drawer footer .sv-btn{height:max(35px,4.3rem);font-size:max(14px,2rem)}
+.sv-drawer .sv-btn:is(.sv-copy,.sv-quiet){font-size:max(11px,1.35rem);height:max(22px,2.8rem);padding:0;border:0;background:none;color:#90eafa}
+.sv-drawer small{display:flex;gap:.9rem;justify-content:center;align-items:center;min-height:2.9rem;line-height:1.15}
+.sv-drawer small .sv-copy{font-size:inherit}
+.sv-query{padding:1.2rem 0 0 4rem;display:flex;gap:1.4rem}
+.sv-body input{font-family:inherit;font-size:max(16px,1.8rem);font-weight:800;line-height:1.3;
+  min-width:0;flex:1;min-height:max(34px,4.2rem);border:solid .14rem #87d4fd;color:white;
+  padding:0 1em;border-radius:.45rem;background:#03142f;user-select:text;-webkit-user-select:text;touch-action:auto}
+.sv-body input:focus{outline:2px solid var(--y)}
+.sv-body input::placeholder{color:#92bddf}
+
+.sv-card{position:absolute;inset:0;isolation:isolate;background:#05183d;text-shadow:.04em .07em .2em #01112d}
+.sv-bg,.sv-card:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.sv-card .sv-bg{transform:translateX(19%) scaleX(-1);-webkit-mask-image:linear-gradient(to right,black 70%,transparent);mask-image:linear-gradient(to right,black 70%,transparent)}
+.sv-card:before{content:'';background:linear-gradient(90deg,#021438fa,#061d4ac7 21%,transparent 56%),linear-gradient(0deg,#081c48d9,transparent 36%);z-index:-1}
+.sv-card .show-head{left:var(--sv-edge);right:max(3rem,var(--safe-right));top:max(3%,var(--safe-top))}
+.sv-card .show-head button{font-size:1.5rem}
+.sv-card .show-head button[data-act=more]{margin-left:auto;font-size:2rem;letter-spacing:.05em}
+.sv-card .show-head button svg{stroke:white}
+.sv-info{position:absolute;left:calc(var(--sv-edge) + 1rem);top:21%;width:38%;display:flex;flex-direction:column;align-items:flex-start;gap:.7rem}
+.sv-info .sv-name{display:flex;gap:2rem;align-items:center;width:100%}
+.sv-name bdi{font-size:4.6rem;font-weight:1000;line-height:1.12}
+.sv-name .sv-state{font-size:2rem;color:#62ffe2}
+.sv-name .sv-state[data-state=offline]{color:#c1ccdb}
+#socialId{font-size:2.08rem;font-style:italic;font-variant-numeric:tabular-nums;color:#b9eaff;user-select:text;-webkit-user-select:text}
+.sv-info :is(.sv-model,.sv-lap){display:flex;align-items:center;gap:1.4rem;color:#bfe8ff;font-size:1.78rem;font-weight:800}
+.sv-info svg{width:3.8rem;height:3.3rem;color:white}
+.sv-info .sv-model{margin-top:1rem;padding-top:1.5rem;border-top:.2rem solid #38fbfd;width:27rem}
+.sv-model b,.sv-info>b{font-size:2.25rem;transform:skew(-12deg);color:white;white-space:nowrap}
+.sv-info>b{margin-left:1.8rem}
+.sv-info strong{color:#27f8ff;font:1000 4.1rem/1 'Arial Black',Arial,sans-serif;transform:skew(-16deg)}
+.sv-car{position:absolute;width:51%;left:22.5%;bottom:18%;filter:drop-shadow(0 .75rem .38rem #000929cc)}
+.sv-car canvas{display:block;width:100%}
+.sv-driver{position:absolute;bottom:0;right:-6%;height:99%;width:45%;object-fit:contain;object-position:center bottom;filter:drop-shadow(-.28rem 0 .4rem #011b442b)}
+.sv-driver.sv-medallion{object-fit:cover;right:6%;width:27rem;height:27rem;bottom:31%;border:solid .28rem #6befff;border-radius:50%;background:linear-gradient(155deg,#0d316c,#066dac);box-shadow:0 1rem 4rem #01113675}
+.sv-card footer,.sv-card small{position:absolute;left:calc(1rem + var(--sv-edge));bottom:max(7%,var(--safe-bottom))}
+.sv-card footer .sv-btn{font-size:2.65rem;height:max(40px,6rem);margin-right:.65rem}
+.sv-card small{bottom:max(1.4%,var(--safe-bottom))}
+.sv-options{position:absolute;z-index:3;right:max(3rem,var(--safe-right));top:13%;display:flex;flex-direction:column;gap:.8rem;padding:1.1rem 2rem;background:#03173eef;border-radius:.8rem}
+.sv-edit{background:var(--deep);padding:2.6rem 4rem;max-height:94%;overflow:auto;touch-action:pan-y;display:grid;gap:1.35rem;border:var(--rim);border-radius:.7rem}
+.sv-edit h2{font-size:3.25rem;margin-bottom:1rem;justify-self:start}
+.sv-edit small{text-align:center}
+.sv-faces{padding:.35rem;display:flex;gap:1.05rem}
+.sv-faces button{width:7rem;border-radius:50%;border:solid .26rem transparent;padding:.3rem}
+.sv-faces button[aria-pressed=true]{border-color:var(--y)}
+.sv-faces img{display:block;width:100%}
+
+.sv-invitation{position:relative;width:79rem;height:34.6rem;isolation:isolate;overflow:hidden;--cut:polygon(0 4.2rem,4.2rem 0,100% 0,100% calc(100% - 4.2rem),calc(100% - 4.2rem) 100%,0 100%);
+  background:var(--c);clip-path:var(--cut);border-radius:.75rem}
+.sv-invitation .sv-bg{inset:.2rem auto .2rem .2rem;width:62%;height:calc(100% - .4rem);clip-path:var(--cut);object-position:77% center}
+.sv-invitation:before{content:'';position:absolute;inset:.18rem;background:linear-gradient(100deg,transparent 31%,#04183dfc 52%,#02163a);clip-path:var(--cut);z-index:-1;border-radius:.66rem}
+.sv-invitation .sv-driver{left:2%;bottom:.18rem;height:98%;width:43%}
+.sv-invitation .sv-medallion{width:23rem;height:23rem;left:8%;bottom:16%}
+.sv-count,.sv-offer>div{display:flex;gap:1rem;align-items:center;white-space:nowrap}
+.sv-count{position:absolute;top:4%;right:3%;color:#bdf7ff;font-style:italic;font-variant-numeric:tabular-nums}
+.sv-offer{position:absolute;left:52%;top:6.7%;bottom:10%;width:45%;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between}
+.sv-offer h2{font-size:5rem;margin-bottom:1.4rem}
+.sv-offer>div{font-size:2.28rem;transform:skew(-10deg);max-width:100%}
+.sv-offer bdi{font-size:2.75rem;color:var(--c);transform:none;overflow:hidden;text-overflow:ellipsis}
+.sv-offer>div:nth-of-type(2){font-size:3.08rem}
+.sv-offer strong{background:#94fbff;color:#071d48;font-size:2rem;padding:.18em .65em;border-radius:.23em}
+.sv-offer>div:nth-of-type(3){color:#98d6ff;letter-spacing:.06em}
+.sv-offer footer{gap:1.1rem;margin-top:1.1rem;align-self:flex-end;margin-right:1.1rem}
+.sv-offer .sv-btn{height:max(37px,5.55rem);font-size:2.2rem;padding:0 1.25em}
+@media(max-height:500px){
+  .sv-drawer{width:max(47vw,47rem);padding-top:max(1rem,var(--safe-top));padding-bottom:max(.5rem,var(--safe-bottom))}
+  .sv-drawer header{margin-bottom:1rem}
+  .sv-drawer .sv-list li{min-height:max(47px,7.4rem)}
+  .sv-drawer .sv-btn{font-size:max(12px,1.84rem)}
+  .sv-drawer small{font-size:10px}
+  .sv-list .sv-person .sv-avatar{width:6.65rem}
+  .sv-drawer footer{gap:1.6rem}
+  .sv-card .sv-driver{height:96%}
+  .sv-card .sv-medallion{height:26rem}
+  .sv-info{top:20%;gap:.58rem}
+  .sv-card footer{bottom:max(8%,var(--safe-bottom))}
+  .sv-card .sv-btn{padding:0 1em}
+  .sv-invitation{width:85rem;height:38rem}
+  .sv-offer footer .sv-btn{font-size:2.42rem}
+}
+@media(max-width:690px){
+  .sv-drawer{width:54vw;padding-right:max(1.8rem,var(--safe-right))}
+  .sv-tabs{gap:.4rem}
+  .sv-tabs button{font-size:11px;padding:0 .25em}
+  .sv-drawer .sv-btn,.sv-list .sv-btn{padding:0 .75em}
+  .sv-drawer .sv-copy{padding:0}
+  .sv-card footer .sv-btn{height:5.6rem}
+  .sv-offer footer .sv-btn{padding:0 .91em}
+  .sv-drawer .sv-person .sv-avatar{width:6rem}
+  .sv-drawer small{font-size:9px}
+}
+@media(orientation:portrait){
+  .sv-drawer{width:100%;padding:5rem}
+  .sv-drawer:after,.sv-drawer:before{clip-path:none}
+  .sv-drawer h2{font-size:8rem}
+  .sv-drawer .sv-tabs button{font-size:15px}
+  .sv-drawer .sv-person .sv-avatar{width:42px}
+  .sv-drawer .sv-list li{min-height:62px}
+  .sv-drawer .sv-btn,.sv-edit .sv-btn{font-size:14px}
+  .sv-drawer .sv-copy{font-size:11px}
+  .sv-edit{width:90vw}
+  .sv-edit h2{font-size:6rem}
+  .sv-faces button{width:12rem}
+  .sv-invitation{width:96vw;height:55rem}
+  .sv-offer{left:40%;width:58%}
+  .sv-count{font-size:10px}
+  .sv-card .sv-driver{height:65%}
+  .sv-card .sv-medallion{height:27rem}
+  .sv-card .sv-info{width:78%;top:16%}
+  .sv-info .sv-name bdi{font-size:7rem}
+  .sv-info .sv-model,.sv-info .sv-lap,.sv-info b,.sv-info #socialId{font-size:4rem;width:auto}
+  .sv-info strong{font-size:7rem}
+  .sv-car{width:73%;left:0;bottom:20%}
+}
+@media(prefers-reduced-motion:no-preference){
+  .sv-drawer,.sv-invitation,.sv-card{animation:sv-enter .23s ease-out both}
+  @keyframes sv-enter{from{opacity:0;translate:1.2rem 0}}
+}

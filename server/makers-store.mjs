@@ -1,9 +1,10 @@
 import {dispatch} from './directory.mjs'
+import {parseSocial,readSocial,social} from './social.mjs'
 
 // Pages Blob has no conditional writes. Each invocation publishes its own
 // lease before inspecting a strongly consistent list. A contender may write
 // ONLY if it sees itself as the sole live claimant. Never cache these reads.
-const prefix='v6/',claim=prefix+'claim-',snapshot=prefix+'state-'
+const lobbyPrefix='v6/',socialPrefix='social-v1/'
 const strong={consistency:'strong'}
 const privateWrite={cacheControl:'private, no-store'}
 // A contender may see a clock slightly ahead of an existing holder. Keep
@@ -12,7 +13,6 @@ const lease=2400,waitLimit=3600,skew=500
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const busy=()=>({online:0,waiting:0,rooms:[],error:'busy'})
 const stamp=n=>String(n).padStart(16,'0')
-const expires=key=>Number(key.slice(claim.length,claim.length+16))
 
 // A failed cleanup cannot invalidate an already committed snapshot. Both
 // old snapshots and abandoned claims are collected by subsequent writers.
@@ -20,7 +20,9 @@ async function remove(store,key){
   try{await store.delete(key)}catch{}
 }
 
-async function attempt(store,body,courses,limit){
+async function attempt(store,prefix,run,limit){
+  const claim=prefix+'claim-',snapshot=prefix+'state-'
+  const expires=key=>Number(key.slice(claim.length,claim.length+16))
   const end=Math.min(Date.now()+lease,limit)
   const ticket=stamp(end)+'-'+crypto.randomUUID()
   const mine=claim+ticket
@@ -46,7 +48,7 @@ async function attempt(store,body,courses,limit){
       garbage=keys.filter(k=>k.startsWith(claim)&&expires(k)+skew<=now).concat(versions)
       const state=head?await store.get(head,{...strong,type:'json'}):{}
       if(!state||Date.now()>=end)return busy()
-      const result=dispatch(state,body,Date.now(),courses)
+      const result=run(state,Date.now())
       if(result.error)return result
 
       // Fence delayed PUTs with an immutable, ordered key. Two processes
@@ -65,15 +67,49 @@ async function attempt(store,body,courses,limit){
   }
 }
 
-export async function exchange(store,body,courses){
-  // Invalid input should not consume the free storage operation budget.
-  const check=dispatch({},body,Date.now(),courses)
-  if(check.error)return check
+async function commit(store,prefix,run){
   const limit=Date.now()+waitLimit
   for(let retry=0;retry<12&&Date.now()<limit;retry++){
-    const result=await attempt(store,body,courses,limit)
+    const result=await attempt(store,prefix,run,limit)
     if(result)return result
     await pause(40+Math.random()*Math.min(320,60*(retry+1)))
   }
   return busy()
+}
+
+async function exchangeSocial(store,input){
+  // Persist a one-way fingerprint, never the device's bearer credential.
+  const bytes=new TextEncoder().encode('lumen-social-v1:'+input.owner)
+  const hash=await crypto.subtle.digest('SHA-256',bytes)
+  input.owner=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
+  if(input.action==='sync'){
+    // Checking for new invitations usually needs only two reads. When a
+    // writer retires this head between list/get, re-read under the lease.
+    const prefix=socialPrefix+'state-'
+    const {blobs,cursor}=await store.list({...strong,prefix,paginate:true})
+    if(cursor)return {error:'busy'}
+    const head=blobs.map(b=>b.key).filter(k=>k.startsWith(prefix)).sort().pop()
+    const state=head?await store.get(head,{...strong,type:'json'}):{}
+    const result=state&&readSocial(state,input,Date.now())
+    if(result)return result
+  }
+  const result=await commit(store,socialPrefix,(state,now)=>{
+    let charged=false
+    const reply=social(state,input,now,()=>{charged=true})
+    // A failed ID search spends rate budget, while an unknown credential,
+    // a throttled client or an invalid operation cannot force a blind write.
+    return reply.error&&!charged?reply:{reply}
+  })
+  return result.error?{error:result.error}:result.reply
+}
+
+export async function exchange(store,body,courses){
+  // Invalid input should not consume the free storage operation budget.
+  if(body?.op==='social'){
+    const input=parseSocial(body,courses)
+    return input?exchangeSocial(store,input):{error:'invalid'}
+  }
+  const check=dispatch({},body,Date.now(),courses)
+  if(check.error)return check
+  return commit(store,lobbyPrefix,(state,now)=>dispatch(state,body,now,courses))
 }
