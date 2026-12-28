@@ -7,6 +7,7 @@ import {createServer} from 'node:http'
 import {chromium} from 'playwright-core'
 import {createGameServer} from '../server/http.mjs'
 import {attachSignal} from '../signal.mjs'
+import {paceSoftwareFrames} from './ci-render.mjs'
 
 const site=new URL('http://127.0.0.1'),origins=new Set()
 const html=(await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8'))
@@ -30,6 +31,7 @@ async function player(name,mode,mobile=false,idle=false,slow=false){
   const p=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.3:0.65,
     viewport:mobile?{width:844,height:390}:{width:1152,height:648}})
   p.setDefaultTimeout(20000)
+  if(!slow&&!idle)await paceSoftwareFrames(p)
   const traffic={signalling:0,host:0,join:0,input:0,state:0,directory:[],social:[]}
   p.on('pageerror',e=>errors.push(e.message))
   p.on('websocket',socket=>{

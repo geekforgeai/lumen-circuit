@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {chromium} from 'playwright-core'
 import {attachSignal,createLanDirectory} from '../signal.mjs'
+import {paceSoftwareFrames} from './ci-render.mjs'
 
 const html=await readFile(new URL('../dist/逐光环线.html',import.meta.url))
 const directory=createLanDirectory()
@@ -26,6 +27,7 @@ async function driver(mobile){
     deviceScaleFactor:process.env.CI?0.3:1,hasTouch:mobile,isMobile:mobile,
   })
   page.setDefaultTimeout(18000)
+  await paceSoftwareFrames(page)
   // Observe the guest's real data channel so we can force one interrupted
   // stream without taking down the signalling server or replacing the clock.
   if(url.endsWith('lan=1'))await page.addInitScript(()=>{

@@ -5,6 +5,7 @@ import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {chromium} from 'playwright-core'
 import {createGameServer} from '../server/http.mjs'
+import {paceSoftwareFrames} from './ci-render.mjs'
 
 const site=new URL('http://127.0.0.1'),origins=new Set()
 const server=createGameServer({site,origins},await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8'))
@@ -18,6 +19,7 @@ async function player(touch){
   const p=await browser.newPage({hasTouch:touch,isMobile:touch,deviceScaleFactor:process.env.CI?0.5:1,
     viewport:touch?{width:844,height:390}:{width:1280,height:720}})
   p.setDefaultTimeout(19000)
+  await paceSoftwareFrames(p)
   p.on('pageerror',e=>faults.push(e.message))
   p.on('request',r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==site.origin)faults.push('unexpected external request')})
   const click=selector=>touch?p.tap(selector):p.click(selector)
