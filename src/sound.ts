@@ -5,6 +5,8 @@ export class RaceSound {
   private motor!: GainNode
   private wind!: GainNode
   private hiss!: GainNode
+  private reflection!:GainNode
+  private gear=0
   private tones: OscillatorNode[] = []
   private noise!:AudioBuffer
   private muted=false
@@ -36,6 +38,14 @@ export class RaceSound {
     this.wind=noise(430,.52)
     this.hiss=noise(1390,5.6)
     this.motor=gain()
+    // A single filtered early reflection for the covered part of the course.
+    // Keep UI, countdown and finish cues dry.
+    const wall=c.createBiquadFilter(),delay=c.createDelay(.1)
+    wall.type='lowpass';wall.frequency.value=1900
+    delay.delayTime.value=.072
+    this.reflection=gain()
+    this.motor.connect(wall);this.hiss.connect(wall);this.wind.connect(wall)
+    wall.connect(delay).connect(this.reflection)
     const body=c.createBiquadFilter()
     body.type='lowpass';body.frequency.value=460;body.Q.value=.7
     body.connect(this.motor)
@@ -52,16 +62,21 @@ export class RaceSound {
   }
   silence(){
     if(!this.context)return
-    for(const g of [this.wind,this.motor,this.hiss])g.gain.setTargetAtTime(0,this.context.currentTime,.027)
+    for(const g of [this.wind,this.motor,this.hiss,this.reflection])g.gain.setTargetAtTime(0,this.context.currentTime,.027)
   }
-  update(speed:number,drift:number,boost:number){
+  update(speed:number,drift:number,boost:number,slip:number,wet:boolean,enclosed:boolean){
     if(!this.context)return
     const t=this.context.currentTime,v=Math.abs(speed),load=Math.min(1,v/66)
-    const pitch=35+load*58+((v+4)%17)*1.72+boost*11
+    // Gear hysteresis avoids a repeated change of note at a steady speed.
+    while(this.gear<5&&v>14*(this.gear+1)+2)this.gear++
+    while(this.gear>0&&v<14*this.gear-1)this.gear--
+    const pitch=36+load*58+(v-14*this.gear)*1.74+boost*11
     this.tones.forEach((o,i)=>o.frequency.setTargetAtTime(pitch*[1,2.02,3.004][i],t,.085))
     this.motor.gain.setTargetAtTime(.046+load*.107+boost*.018,t,.048)
-    this.wind.gain.setTargetAtTime(.24*load*load,t,.12)
-    this.hiss.gain.setTargetAtTime(.42*Math.abs(drift)*Math.min(v/23,1),t,.035)
+    this.wind.gain.setTargetAtTime((enclosed?.17:.24)*load*load,t,.12)
+    const scrub=Math.min(1,Math.max(Math.abs(drift),Math.abs(slip)*.64))
+    this.hiss.gain.setTargetAtTime(((wet?.32:.42)*scrub+(wet?.14*load:0))*Math.min(v/23,1),t,.055)
+    this.reflection.gain.setTargetAtTime(enclosed?.42:0,t,.09)
   }
   cue(event:'click'|'tick'|'go'|'hit'|'finish'|'boost'|'glow'|'single'|'double'|'combo'|'cut'){
     const c=this.context

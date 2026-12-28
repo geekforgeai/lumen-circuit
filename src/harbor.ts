@@ -373,6 +373,7 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
     panels.uv.push(0,low,1,low,1,high,0,high)
   }
   const pavement=ground.draw(scene,asphalt(spring))
+  pavement.name='road-surface'
   // Keep the sun glint in world space as the car turns. On the bridge the
   // light comes from the rail and the small amber markers every five metres.
   if(sunset || night)pavement.material.onBeforeCompile=shader=>{

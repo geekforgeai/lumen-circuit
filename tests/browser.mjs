@@ -626,6 +626,59 @@ async function showroom(){
   await p.close()
   console.log('fifteen cars, tuning, flight, fourteen tracks, trials, bridge grid and persistence verified')
 }
+async function visualOptions(){
+  const p=await open(true)
+  const toggle=async(key,index)=>p.locator('[data-view="'+key+'"]').nth(index).tap()
+  await p.tap('#visuals')
+  for(const key of ['economy','compact'])await toggle(key,1)
+  await shot(p,'visual17-options')
+  await p.tap('#choices button')
+  await p.tap('#assist')
+  await p.tap('#chooseCar')
+  await p.tap('[data-car="99"]')
+  await p.tap('#carConfirm')
+  await p.tap('#chooseTrack')
+  await p.tap('[data-course="bridge"]')
+  await p.tap('[data-event="trial"]')
+  await p.tap('#courseConfirm')
+  await freezeRace(p)
+  await step(p,3200)
+  await cruise(p,11500)
+  assert.equal(await p.isVisible('#map'),false)
+  assert.ok(await p.isVisible('#sprayButton'))
+  assert.ok(Number(await p.textContent('#km'))>100)
+  await shot(p,'visual17-wet')
+  await p.tap('#pauseRace')
+  await p.locator('#choices button').filter({hasText:'回大厅'}).tap()
+  await unfreeze(p)
+  await p.tap('#visuals')
+  await toggle('rain',0)
+  await toggle('economy',0)
+  await p.tap('#choices button')
+  await p.tap('#start')
+  await freezeRace(p)
+  await step(p,3200)
+  await cruise(p,11500)
+  await shot(p,'visual17-clear')
+  // Stop on the first actual finish render, even on a software GPU.
+  for(let i=0;i<45&&!await p.isVisible('#skipShot');i++)await cruise(p,1500)
+  assert.ok(await p.isVisible('#skipShot'))
+  assert.ok(!await p.isVisible('#overlay'))
+  assert.ok(!await p.isVisible('#race'))
+  const time=await p.textContent('#bestTime')
+  await step(p,450)
+  await shot(p,'visual17-finish')
+  await p.tap('#skipShot')
+  assert.ok(await p.isVisible('#overlay'))
+  assert.equal(await p.textContent('#bestTime'),time)
+  await p.reload()
+  await p.tap('#visuals')
+  for(const [key,index] of [['economy',0],['compact',1],['rain',0],['film',1]]){
+    assert.equal(await p.locator('[data-view="'+key+'"]').nth(index).getAttribute('aria-pressed'),'true')
+  }
+  await p.close()
+  console.log('Touch display preferences, rain, clear bridge, finish pan and skip verified')
+}
 async function training(touch){
   const p=await open(touch)
   const activate=selector=>touch?p.tap(selector):p.click(selector)
@@ -745,12 +798,13 @@ async function training(touch){
   console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
 }
 try{
-  if(process.argv.includes('--training')){await training(false);await training(true)}
+  if(process.argv.includes('--visuals'))await visualOptions()
+  else if(process.argv.includes('--training')){await training(false);await training(true)}
   else if(process.argv.includes('--showroom'))await showroom()
   else{
     if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false)}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true)}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true);await visualOptions()}
   }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

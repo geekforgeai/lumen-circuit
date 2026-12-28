@@ -10,6 +10,7 @@ function studio(){
   const half=T.DataUtils.toHalfFloat
   const rgba=(c:T.Color)=>[half(c.r),half(c.g),half(c.b),half(1)]
   const lamp=rgba(new T.Color(6,7,8))
+  const skylight=rgba(new T.Color(4.8,3.8,2.4))
   const pillar=rgba(new T.Color(0x102844))
   const sky=new T.Color(0x325492),horizon=new T.Color(0xc3e6ff)
   const wall=new T.Color(0x06142f),floor=new T.Color(0x8da5cf)
@@ -20,7 +21,10 @@ function studio(){
       const strip=(u>15 && u<119 && ((y>42 && y<53)||(y>66 && y<71)))||
         (u>16 && u<26 && y>82 && y<121)
       const post=u<11 && y>64 && y<136
-      data.set(strip?lamp:post?pillar:row,((255-y)*512+x)*4)
+      // Warm slatted sunlight near the seaward bay. As the model turns,
+      // the canopy ribs sweep over glass and paint without another pass.
+      const roof=x>267 && x<408 && y>74 && y<116 && (x+y*.33)%19<6
+      data.set(roof?skylight:strip?lamp:post?pillar:row,((255-y)*512+x)*4)
     }
   }
   const light=new T.DataTexture(data,512,256,T.RGBAFormat,T.HalfFloatType)

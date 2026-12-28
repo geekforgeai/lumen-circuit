@@ -172,3 +172,21 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
   #actions{gap:.78rem}
   #difficulty button{height:5.25rem;font-size:2.1rem}
 }
+
+/* Keep the racing surface legible on small screens. */
+.compactRace #map,.compactRace #keys{display:none}
+.compactRace #compare:empty{display:none}
+.compactRace #centerControls .ico{opacity:.68}
+#content .viewRow{min-height:clamp(38px,5rem,72px);font-size:max(12px,1.55rem)}
+.viewRow div{display:flex;gap:.35rem;padding:.28rem;border-radius:.55rem;background:#031635aa}
+.viewRow button{border-radius:.34rem;width:max(56px,6.4rem);height:max(30px,3rem);font-weight:800;color:#b4d4ed}
+.viewRow button[aria-pressed=true]{color:#031631;background:linear-gradient(135deg,#84ffff,#18d6f7)}
+#app.cinematic :is(#race,#overlay){display:none}
+#finishShot{position:absolute;inset:0;background:linear-gradient(#06112333,transparent 18% 75%,#06112342);z-index:5}
+#skipShot{display:flex;align-items:center;justify-content:center;gap:.55em;
+  position:absolute;right:max(3.6%,var(--safe-right));bottom:max(5%,var(--safe-bottom));
+  min-height:38px;height:3.5rem;padding:0 1.35em;transform:skew(-12deg);
+  color:white;font-weight:800;font-size:max(14px,1.55rem);border:1px solid #7cf9ff;
+  border-radius:.45rem;background:#061737d6}
+#skipShot svg{color:var(--c)}
+@media(prefers-reduced-motion:reduce){#streaks{display:none}}

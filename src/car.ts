@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { shapeCar, type Model } from './car-designs.ts'
+import { coachworkFinish, suspension } from './paint-light.ts'
 
 type Point = [number, number, number]
 type Profile = (u: number, v: number) => Point
@@ -270,6 +271,32 @@ function details(body:Parts, trim:Parts, light:Parts){
   body.box(deepBlue,[0,1.347,1.975],[2.025,.046,.024],.01)
 }
 
+// Perforations and the swept steel band rotate with the rim. Keep the outer
+// face behind the spokes so switching rim styles retains the same brake fit.
+function rotor(wheel:Parts) {
+  wheel.cyl(0x8793a5,[.139,0,0],.212,.009,true)
+  for(let i=0;i<24;i++){
+    const a=i*PI/12
+    wheel.patch(0x26334c,1,1,(u,v)=>{
+      const r=.17+.02*v,t=a+.059*u+.043*v
+      return [.144,r*cos(t),r*sin(t)]
+    },true)
+  }
+  wheel.cyl(0x30394d,[.144,0,0],.119,.003,true)
+}
+
+function brakeCaliper() {
+  const brake=new Parts()
+  // The top of each spoke is at x >= .165. Fit between that and the disc.
+  brake.patch(0xf13726,3,12,(u,v)=>{
+    const a=(u-.5)*.96,r=.139+.089*v-.018*(2*u-1)**2
+    return [.149+.006*sin(PI*v),r*sin(a),r*cos(a)]
+  })
+  brake.box(0x87132a,[.149,0,.223],[.009,.087,.014])
+  brake.box(0xffc68e,[.156,0,.19],[.002,.085,.008])
+  return brake.bake()
+}
+
 /** Interchangeable wheel assemblies. +X faces out; all variants retain the
  * stock tyre datum so steering, smoke and contact shadows stay aligned. */
 export function createRimGeometry(style:number,compact=false) {
@@ -284,15 +311,7 @@ export function createRimGeometry(style:number,compact=false) {
   wheel.ring(lip,[.155,0,0],.268,.014,true)
   if(!compact){
     wheel.ring(alloy,[.159,0,0],.282,.004,true)
-    // Vent holes rotate with the brake disc, never with a static caliper.
-    wheel.cyl(0x687282,[.139,0,0],.205,.009,true)
-    for(let i=0;i<20;i++){
-      const a=i*PI/10
-      wheel.patch(0x273754,1,1,(u,v)=>{
-        const r=.174+.014*v,t=a+.078*u
-        return [.144,r*cos(t),r*sin(t)]
-      },true)
-    }
+    rotor(wheel)
   }
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
@@ -333,6 +352,7 @@ function rims(compact:boolean,id:number) {
   wheel.ring(0x384054,[.126,0,0],.245,.022,true)
   wheel.ring(id===88?0x12ecff:finish,[.142,0,0],.268,id===88?.02:.013,true)
   wheel.ring(id===88?0xa5ffff:id===39?0xff5787:alloy,[.153,0,0],.281,.005,true)
+  if(!compact)rotor(wheel)
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
     const rake=id===31?.47:id===56?.22:0
@@ -485,14 +505,14 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
     vertexColors:true,roughness,metalness,side:THREE.DoubleSide,
   })
   const bare=finish(.51,.16)
-  const glass=finish(.155,.38)
+  const glass=finish(compact?.155:.095,compact?.38:.48)
   if(model.id===16||model.id===28||model.id===35||model.id===53){
     glass.transparent=true
     glass.opacity=model.id===16?.42:.81
     glass.depthWrite=model.id!==16
   }
   chassis.add(
-    new THREE.Mesh(paint.bake(palette),[39,28,35,53,81].includes(model.id)?finish(.206,.156):finish(.26,.08)),
+    new THREE.Mesh(paint.bake(palette),coachworkFinish(model.id,compact)),
     new THREE.Mesh(blackwork.bake(),bare),
     new THREE.Mesh(windows.bake(),glass),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),
@@ -500,12 +520,19 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   chassis.children.forEach((mesh,i)=>mesh.name=['paint','trim','glass','lamps'][i])
   const wheels:THREE.Mesh[]=[]
   const wheelGeo=rims(compact,model.id)
+  const caliper=compact?undefined:brakeCaliper()
+  const wheelMaterial=compact?bare:finish(.35,.31)
   for(const axis of sides)for(const side of sides) {
-    const wheel=new THREE.Mesh(wheelGeo,bare)
+    const wheel=new THREE.Mesh(wheelGeo,wheelMaterial)
     wheel.name='wheel'
     wheel.position.set(side*.862,rw,axis>0?axle:model.frontAxle)
     wheel.rotation.order='YXZ'
     wheel.scale.x=side
+    if(caliper){
+      const fixed=new THREE.Mesh(caliper,bare)
+      fixed.name='caliper'
+      wheel.add(fixed)
+    }
     wheels.push(wheel)
     root.add(wheel)
   }
@@ -520,19 +547,22 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
       }
     })
   }
-  let time=0, steerAngle=0, spin=0
-  function update(dt:number,speed:number,steer:number,boost:number,drift:number){
+  const pose=suspension()
+  let time=0,spin=0
+  function update(dt:number,speed:number,steer:number,boost:number,drift:number,slip?:number){
     time+=dt
     spin=(spin-speed*dt/rw)%(2*PI)
-    steerAngle=THREE.MathUtils.damp(steerAngle,-steer*.32+drift*.45,15,dt)
+    const {steering,roll,pitch,heave}=pose(dt,speed,steer,boost,drift,slip)
     for(const wheel of wheels){
       wheel.rotation.x=spin
-      if(wheel.position.z<0) wheel.rotation.y=steerAngle
+      const front=wheel.position.z<0
+      if(front)wheel.rotation.y=steering
+      // Counter-rotate only the caliper. It still follows the steering knuckle.
+      if(caliper)wheel.children[0].rotation.x=(front?0:PI)-spin
     }
-    const v=clamp01(speed/31)
-    chassis.rotation.z=THREE.MathUtils.damp(chassis.rotation.z,(steer*.019+drift*.013)*v,8,dt)
-    chassis.rotation.x=THREE.MathUtils.damp(chassis.rotation.x,.009*boost,10,dt)
-    chassis.position.y=.0026*v*sin(time*35)
+    chassis.rotation.z=roll
+    chassis.rotation.x=pitch
+    chassis.position.y=heave
     flames(time,speed,boost)
   }
   update(0,0,0,0,0)

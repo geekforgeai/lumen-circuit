@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import {colors as flames} from './custom'
+import {colors as flames} from './custom.ts'
+import {createWake} from './wake.ts'
 import type { createDrive } from './drive'
 
 const burstColors={single:0x00deff,double:0xff8515,combo:0xc74cff}
@@ -18,12 +19,21 @@ function exhaustPulse(car:THREE.Group,flame:number) {
   for(const side of [-1,1]){
     for(let i=0;i<=24;i++){
       const a=i*Math.PI/12, x=Math.cos(a), y=Math.sin(a)
-      strip(side*.32+x*.17,y*.17,.21,x*.049,y*.049,.87,i===0)
+      strip(side*.32+x*.148,y*.148,.16,x*.04,y*.04,.82,i===0)
+    }
+    for(let i=0;i<=16;i++){
+      const a=i*Math.PI/8, x=Math.cos(a), y=Math.sin(a)
+      strip(side*.4+x*.19,y*.19,.57,x*.051,y*.051,.32,i===0)
     }
     for(const edge of [-1,1]) for(let i=0;i<=12;i++){
       const t=i/12, width=.076*(1-t)+.018
       const rim=.076+.125*Math.sin(Math.PI*Math.sqrt(t))-.061*t
-      strip(side*(.29+.2*t+edge*rim),-.084*t,t,width,.28*width*edge*side,1-t*t,i===0)
+      strip(side*(.29+.2*t+edge*rim),-.065*t,t,width,.28*width*edge*side,.83*(1-t*t),i===0)
+    }
+    // A broad translucent sheath over the narrow permanent engine flame.
+    for(let i=0;i<=16;i++){
+      const t=i/16
+      strip(side*(.29+.19*t),0,t,.13+.15*Math.sin(Math.PI*t),0,.68*(1-t*t),i===0)
     }
   }
   const geometry=new THREE.BufferGeometry()
@@ -35,17 +45,22 @@ function exhaustPulse(car:THREE.Group,flame:number) {
     side:THREE.DoubleSide, forceSinglePass:true,
   })
   const pulse=new THREE.Mesh(geometry,material)
+  pulse.name='jetPulse'
   pulse.visible=false
-  pulse.position.set(0,.3,2.313)
+  const jets=car.getObjectByName('jets')
+  if(jets)pulse.position.copy(jets.position)
+  else pulse.position.set(0,.313,2.313)
   pulse.renderOrder=2
-  car.add(pulse)
+  const chassis=jets?.parent??car
+  chassis.add(pulse)
+  material.color.setHex(flames[flame]??flames[0])
   return (kind:Burst|'',flash:number)=>{
     pulse.visible=flash>.01 && kind!==''
     if(!pulse.visible||!kind) return
-    const length=kind==='combo'?2.65:kind==='double'?2.15:1.65
-    pulse.scale.z=length*(.56+.44*flash)
-    material.color.setHex(flames[flame] && flame?flames[flame]:burstColors[kind])
-    material.opacity=Math.sqrt(flash)
+    const length=kind==='combo'?3.32:kind==='double'?2.96:2.28
+    // A short pressure front travels away from the pipes as the burst fades.
+    pulse.scale.z=length*(1-.38*flash)
+    material.opacity=Math.sqrt(flash)*(kind==='single'?.68:1)
   }
 }
 
@@ -62,11 +77,25 @@ function skidMarks(scene: THREE.Scene) {
   geometry.setIndex(indices)
   geometry.setAttribute('position',vertices)
   geometry.setAttribute('color',colors)
+  // A one-row tyre footprint adds soft edges and two shallow tread grooves.
+  const rgba=new Uint8Array(32*4).fill(255)
+  for(let i=0;i<32;i++){
+    const edge=Math.min(i,31-i)
+    rgba[4*i+3]=edge===8?158:Math.round(255*Math.min(1,edge/3))
+  }
+  const print=new THREE.DataTexture(rgba,32,1)
+  print.minFilter=print.magFilter=THREE.LinearFilter
+  print.needsUpdate=true
+  const uv=new THREE.BufferAttribute(new Float32Array(count*8*2),2)
+  for(let i=0;i<count*8;i++)uv.setXY(i,i%2,.5)
+  geometry.setAttribute('uv',uv)
   const marks=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    map:print,
     vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
   }))
   marks.frustumCulled=false
+  marks.name='tyrePrints'
   marks.visible=false
   marks.renderOrder=-2
   scene.add(marks)
@@ -95,7 +124,7 @@ function skidMarks(scene: THREE.Scene) {
         vertices.setXYZ(at+2,x+c*w,y+bank*w+.018,z-s*w)
       }
       life[slot]=5.5
-      strength[slot]=.61*amount
+      strength[slot]=.72*amount
       heat[slot]=load
       slot=(slot+1)%count
       vertices.needsUpdate=true
@@ -112,7 +141,7 @@ function skidMarks(scene: THREE.Scene) {
       if(energy>.005)lit=true
       for(let k=0;k<8;k++){
         colors.setXYZW(i*8+k,.011,.015,.023,alpha)
-        hot.setXYZW(i*8+k,.05,.78,1,(k%2===+(k>=4))?energy:0)
+        hot.setXYZW(i*8+k,.48,.67,1,(k%2===+(k>=4))?energy*.17:0)
       }
     }
     ribbon.visible=lit
@@ -166,7 +195,12 @@ function particles(scene:THREE.Scene,smoke:boolean) {
         loc=position.xy;
         life=shape.y;
         #if SMOKE
-          view.xy+=loc*shape.x*(.54+1.65*(1.-life));
+          vec2 spread=vec2(1.24,.72)*shape.x*(.59+1.6*(1.-life));
+          view.xy+=loc*spread;
+          // Rotate the billows in opposite directions without another texture.
+          float angle=velocity.x+velocity.z*.5+(1.-life)*velocity.y;
+          vec2 axis=vec2(cos(angle),sin(angle));
+          loc=mat2(axis,vec2(-axis.y,axis.x))*loc;
         #else
           sparkColor=tint;
           vec2 v=(modelViewMatrix*vec4(velocity,0.)).xy;
@@ -186,7 +220,7 @@ function particles(scene:THREE.Scene,smoke:boolean) {
           vec2 p=loc+vec2(.0,.09*sin(10.*loc.x+5.*life));
           float curl=sin(11.*p.y+life*6.)*sin(9.*p.x-life*5.);
           float radial=1.-smoothstep(.04,1.,length(p)+.064*curl);
-          gl_FragColor=vec4(mix(vec3(.44,.6,.88),vec3(1.),life),radial*life*(.44+.08*curl));
+          gl_FragColor=vec4(mix(vec3(.58,.68,.82),vec3(1.),life),radial*life*(.34+.075*curl));
         #else
           float core=max(0.,1.-abs(loc.y));
           float a=core*sqrt(max(0.,1.-abs(loc.x)))*min(1.,life*3.);
@@ -197,6 +231,7 @@ function particles(scene:THREE.Scene,smoke:boolean) {
       }`,
   })
   const mesh=new THREE.Mesh(geom,material)
+  mesh.name=smoke?'tyreMist':'sparks'
   mesh.visible=mesh.frustumCulled=false
   mesh.renderOrder=smoke?1:2
   scene.add(mesh)
@@ -243,62 +278,76 @@ function particles(scene:THREE.Scene,smoke:boolean) {
 export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0) {
   const marks=skidMarks(scene), smoke=particles(scene,true), sparks=particles(scene,false)
   const pulse=exhaustPulse(car,flame)
+  const wake=createWake(car,flames[flame]??flames[0])
+  let detail=true,wet=false
+  // Previous axle basis in world coordinates. Interpolating this basis for
+  // sub-frame emissions keeps smoke on the skid even with large sideslip.
+  let trail=false,px=0,py=0,pz=0,ps=0,pc=0,pbank=0
   let lastHeight=0,lastFlight=0
   let haze=0, flashes=0, lastHit=0, lastBurst=0, lastCut=0
   function update(dt:number,d:Pick<ReturnType<typeof createDrive>,
-    'speed'|'drift'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'|'airHeight'|'airFlash'|'landFlash'|'slipAngle'>) {
-    if(dt<=0) return
+    'speed'|'drift'|'boost'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'|'airHeight'|'airFlash'|'landFlash'|'slipAngle'>) {
     const {speed,drift,glow,burstKind,burstFlash,cutFlash}=d
     const hit=Math.max(d.hit,d.contact)
     const flight=Math.max(d.airFlash,d.landFlash)
     if(flight)pulse(d.landFlash?'double':'combo',flight)
     else pulse(burstKind,burstFlash)
-    const c=Math.cos(car.rotation.y), s=Math.sin(car.rotation.y)
     const slip=Math.min(1,Math.abs(d.slipAngle)*1.6)
+    wake.update(speed,d.boost,Math.max(flight,burstFlash),slip,d.airHeight>0,detail)
+    if(dt<=0)return
+    const matrix=car.matrix.elements
+    const c=matrix[0],s=-matrix[2]
     const strength=d.airHeight?0:Math.min(1,Math.abs(drift)*1.3+slip*.5)*Math.min(1,Math.abs(speed)/13)
     const heat=strength*slip*Math.min(1,Math.max(0,(speed-28)/29))
-    const x=car.position.x+s*1.36, z=car.position.z+c*1.36
-    const y=car.position.y+1.36*car.matrix.elements[9]
-    const bank=car.matrix.elements[1]
-    marks.update(dt,x,z,s,c,strength,y,bank,heat)
+    const x=car.position.x+matrix[8]*1.36, z=car.position.z+matrix[10]*1.36
+    const y=car.position.y+matrix[9]*1.36
+    const bank=matrix[1]
+    marks.update(dt,x,z,s,c,strength*(wet?.46:1),y,bank,detail&&!wet?heat:0)
     const step=Math.min(dt,.1)
-    haze+=step*strength*(24+Math.min(25,Math.abs(speed)*.5))
+    const budget=detail?1:.55
     if(!d.airHeight){
-      haze+=step*heat*22
-      flashes+=step*(27*strength+heat*94+glow*164)
-      if(lastHeight>0){haze+=4;flashes+=15}
+      haze+=step*budget*(wet?.2:1)*(strength*(20+Math.min(37,Math.abs(speed)*.62))+heat*18)
+      flashes+=step*budget*(wet?.16:1)*(8*strength+heat*42+glow*75)
+      if(lastHeight>0){haze+=3*budget;flashes+=12*budget}
     }
     lastHeight=d.airHeight
     const impact=hit>lastHit+.04
     lastHit=hit
-    for(let i=Math.floor(haze);i>0;i--){
-      const d=Math.random()*Math.abs(speed)*step
-      for(const side of [-1,1]) smoke.emit(x+side*c*.86+d*s,z-side*s*.86+d*c,s,c,side,false,y+bank*side*.86)
+    const samples=Math.floor(haze)
+    const connected=trail&&(x-px)**2+(z-pz)**2<100
+    for(let i=0;i<samples;i++){
+      const t=connected?i/samples:0
+      const ax=x+(px-x)*t,ay=y+(py-y)*t,az=z+(pz-z)*t
+      const sx=s+(ps-s)*t,cx=c+(pc-c)*t,b=bank+(pbank-bank)*t
+      for(let side=-1;side<=1;side+=2)
+        smoke.emit(ax+side*cx*.862,az-side*sx*.862,sx,cx,side,false,ay+b*side*.862)
     }
+    trail=strength>.04
+    px=x;py=y;pz=z;ps=s;pc=c;pbank=bank
     haze%=1
     for(let i=Math.floor(flashes);i>0;i--){
       const side=Math.random()>.5+heat*.28*Math.sign(d.slipAngle)?1:-1
       sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false,y+bank*side*.95,i%3?0xff9714:0xffe875)
     }
     flashes%=1
-    if(impact) for(let i=0;i<Math.ceil(32*hit);i++){
+    if(impact) for(let i=0;i<Math.ceil(28*hit*budget);i++){
       const side=i%2?1:-1
       const d=1.2+Math.random()*1.8
       sparks.emit(x+side*c*1.02-s*d,z-side*s*1.02-c*d,s,c,side,true,y)
     }
     if(flight>lastFlight){
-      for(let i=0;i<26;i++){
+      for(let i=0;i<20*budget;i++){
         const side=i%2?1:-1
         sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:d.landFlash?0xffb846:0x2edfff)
       }
     }else if(burstKind&&burstFlash>lastBurst){
       const count=burstKind==='combo'?22:burstKind==='double'?16:10
-      for(let i=0;i<count;i++){
+      for(let i=0;i<count*budget;i++){
         const side=i%2?1:-1
         sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:burstColors[burstKind])
       }
     }
-    if(cutFlash>lastCut) for(let i=0;i<16;i++){
+    if(cutFlash>lastCut) for(let i=0;i<12*budget;i++){
       const side=i%2?1:-1
       sparks.emit(x+side*c*.86,z-side*s*.86,s,c,side,false,y,0x49ffee)
     }
@@ -308,8 +357,11 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0) {
     smoke.update(dt)
     sparks.update(dt)
   }
-  return { update, reset(){
-    marks.reset(); smoke.reset(); sparks.reset()
+  function setQuality(scale:number){detail=scale>.875}
+  function setWet(value:boolean){wet=value}
+  return { update,setQuality,setWet,reset(){
+    marks.reset(); smoke.reset(); sparks.reset(); wake.reset()
+    trail=false
     pulse('',0)
     lastHeight=lastFlight=haze=flashes=lastHit=lastBurst=lastCut=0
   }}

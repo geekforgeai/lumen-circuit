@@ -21,6 +21,8 @@ import type { DriveInput, Handling } from './drive'
 import { createTouchInput } from './touch-input'
 import { createStudio, selectDrill, spawnAt, type Drill } from './training'
 import { TrainingReplay } from './training-replay'
+import { FinishTake,finishDuration } from './finish-take'
+import { insidePassage } from './course-aurora'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish' | 'replay'
 type Control = Action | 'spray' // Touch has a separate spray button and automatic throttle.
@@ -80,6 +82,11 @@ function mergeRecords(){
   for(const k of ['wins','games'] as const)standingsRecord[k]=higher(standingsRecord[k],stats[k])
 }
 const opts=read(optionKey)
+const display={
+  rain:opts.rain!==false, film:opts.film!==false,
+  compact:opts.compact===true, economy:opts.economy===true
+}
+el('app').classList.toggle('compactRace',display.compact)
 let chosen=selection(opts)
 const builds=loadBuilds(opts.builds)
 // v0.11 stored only the active car's paint. Migrate it before switching cars.
@@ -130,7 +137,7 @@ showGhost=opts.ghost!==false
 function save(key=optionKey){
   try{
     const value=key===storeKey?record:key===raceKey?standingsRecord:{
-      muted,builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,
+      muted,builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,...display,
     }
     localStorage.setItem(key,JSON.stringify(value))
     storageOK=true
@@ -209,6 +216,28 @@ function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
   ;(el('choices').firstElementChild as HTMLButtonElement)?.focus({preventScroll:true})
 }
 function row(label:string,value:string){return '<div class="row"><b>'+label+'</b><i>'+value+'</i></div>'}
+function visuals(){
+  const settings:[keyof typeof display,string,string,string][]=[
+    ['economy','画面质量','自动','流畅'],
+    ['compact','驾驶界面','标准','精简'],
+    ['rain','星潮大桥','晴夜','雨夜'],
+    ['film','冲线慢镜头','关闭','开启']
+  ]
+  panel('画面设置',settings.map(([key,label,off,on])=>
+    '<div class="row viewRow"><b>'+label+'</b><div role="group" aria-label="'+label+'">'+
+    [off,on].map((name,i)=>'<button type="button" data-view="'+key+'" aria-pressed="'+(display[key]===!!i)+'">'+name+'</button>').join('')+
+    '</div></div>').join('')+'<p>精简模式隐藏小地图和键位表。雨夜只改变画面，不影响抓地力。</p>',
+    [['完成',hide]])
+  for(const [key] of settings){
+    const buttons=el('content').querySelectorAll<HTMLButtonElement>('[data-view="'+key+'"]')
+    buttons.forEach((btn,i)=>btn.onclick=()=>{
+      display[key]=!!i
+      buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))
+      el('app').classList.toggle('compactRace',display.compact)
+      save()
+    })
+  }
+}
 function guide(){
   const jet=touch?'小喷':'油门',nitro=touch?'N₂O':keyLabel('nitro')
   const [first,second]=throttleLabels()
@@ -269,6 +298,37 @@ function selectRace(){
   select(selected)
 }
 let clearResults:(()=>void)|undefined
+let take:FinishTake|undefined
+let shotTime:number|undefined,shotFocus:HTMLElement|null=null
+function endShot(){
+  if(shotTime===undefined)return
+  shotTime=undefined
+  el('finishShot').hidden=true
+  el('app').classList.remove('cinematic')
+  shotFocus?.focus({preventScroll:true})
+  shotFocus=null
+}
+function startShot(){
+  if(!world||!take?.ready||!display.film||document.hidden||portrait.matches||
+    matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  shotFocus=document.activeElement as HTMLElement|null
+  world.resetView()
+  el('finishShot').hidden=false
+  el('app').classList.add('cinematic')
+  el('skipShot').focus({preventScroll:true})
+  shotTime=0
+  world.photo(0,take.sample(0))
+}
+function animateShot(dt:number){
+  if(shotTime===undefined)return
+  const prev=shotTime
+  shotTime+=dt*1000
+  if(shotTime>=finishDuration||!world||!take){endShot();return}
+  const next=shotTime/finishDuration
+  const frame=take.sample(next)
+  const travelled=(next-prev/finishDuration)*13*(1.55-1.10*next)
+  world.photo(Math.min(.08,travelled/Math.max(10,frame.player.speed)),frame)
+}
 const rooms=createRooms({
   social,
   readInput,
@@ -276,6 +336,7 @@ const rooms=createRooms({
   selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,kit:currentKit(),profile}),
   garage:openCar,
   async load(course){
+    endShot()
     clearResults?.();clearResults=undefined
     mode='loading';clear();hide();audio.unlock();audio.silence()
     el('loadingCourse').textContent=tracks.find(t=>t.id===course)!.name
@@ -302,6 +363,7 @@ const rooms=createRooms({
 mountSocialView()
 social.init({host:rooms.hostInvitation,join:rooms.join})
 function garage(){
+  endShot()
   clearResults?.();clearResults=undefined
   social.screen('garage')
   studio?.dispose()
@@ -332,6 +394,13 @@ function syncRace(active:boolean){
     const wait=Number.isFinite(live.left)?'　剩余 '+Math.ceil(live.left)+' 秒':''
     const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 等待其他车手'+wait:wait?'首车已冲线'+wait:''
     world!.traffic(contenders)
+    const finishLine=world!.track.length*rooms.laps
+    // A guest can predict crossing before the host confirms the last gate.
+    // Preserve the approach, but seal the shot only from an accepted result.
+    if(me.finish||d.raceDistance<finishLine){
+      take?.capture((me.finish?me.distance:d.raceDistance)-finishLine,me.finish?me.state:d,contenders,
+        ()=>order.filter(p=>p!==me&&p.finish).map(p=>({...p,id:p.id+1})))
+    }
     hud!.display(active&&!me.finish&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
       {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,label:rooms.label,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
     return
@@ -345,6 +414,8 @@ function syncRace(active:boolean){
     delta=ghostDelta(ghost,d)
   }
   world!.traffic(contenders)
+  take?.capture(d.raceDistance-world!.track.length*(race?3:1),d,contenders,
+    ()=>pack?.filter(r=>r.id&&r.finish).map(r=>({id:r.id,name:r.name,state:r.d}))??[])
   hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,showGhost&&!roadTest?ghost?.time:undefined,delta)
   if(studio?.drill){
     const {reel}=studio
@@ -355,14 +426,16 @@ function syncRace(active:boolean){
 let onlineWorld=false
 async function prepareWorld(course:CourseId|'practice',online=false){
   canvas.hidden=false
-  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint || world.kit!==kitId(currentKit())){
+  if(online || onlineWorld || !world || world.course!==course || world.model!==chosen.car.id || world.paint!==chosen.paint || world.kit!==kitId(currentKit())||
+    (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,chosen.car.id,chosen.paint,currentKit())
-    world.setScale(scale)
+    world=await createWorld(canvas,course,chosen.car.id,chosen.paint,currentKit(),display.rain)
     onlineWorld=online
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:chosen.course)
   }else world.resize()
+  world.setScale(display.economy?.75:scale)
+  take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
   world.traffic([])
   world.drive.profile=profile
   world.reset()
@@ -540,6 +613,15 @@ function friendsResult(result:NetStanding[]){
   hide()
   clearResults=showSocialResults({result,self:rooms.id,course,laps:rooms.laps,
     quick:rooms.quick,back:rooms.back,again:rooms.again,leave:rooms.toDirectory})
+  // A final packet can arrive between animation frames. Freeze the confirmed
+  // winner order before showing the local camera, never delay network replies.
+  const me=result.find(p=>p.id===rooms.id)
+  if(me?.finish){
+    take?.capture(me.distance-world!.track.length*rooms.laps,me.state,
+      result.filter(r=>r!==me&&!r.dnf&&!r.finish).map(r=>({...r,id:r.id+1})),
+      ()=>result.filter(r=>r!==me&&r.finish).map(r=>({...r,id:r.id+1})))
+    startShot()
+  }
 }
 function raceResult(){
   const ranks=race!.settle()
@@ -572,7 +654,7 @@ function finish(){
     return
   }
   mergeRecords()
-  if(race){raceResult();return}
+  if(race){raceResult();startShot();return}
   const prior=ghost?.time
   const run=recording?.finish(d.lastLap)
   const replace=!!run&&(!ghost||run.time<ghost.time)
@@ -599,9 +681,11 @@ function finish(){
       else if(showGhost)message.textContent=prior?'已刷新幽灵车，下次开跑即可挑战。':'已保存首个幽灵车，再跑一圈与它同场。'
     })
   }
+  startShot()
 }
 function respawn(){
   if(mode==='drive'){
+    take?.reset()
     taps.clear();tappedKeys.clear();queuedSprays=0
     if(rooms.race)rooms.race.respawn()
     else world!.reset(race?.respawn??(()=>world!.drive.respawn()))
@@ -609,6 +693,10 @@ function respawn(){
   }
 }
 window.addEventListener('keydown',e=>{
+  if(shotTime!==undefined){
+    if(['Escape','Enter','Space'].includes(e.code)){e.preventDefault();if(!e.repeat)endShot()}
+    return
+  }
   if(clearResults)return
   if(editing()||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return
   const code=keyboardCode(e)
@@ -685,6 +773,8 @@ el('chooseTrack').onclick=el('trackBadge').onclick=chooseTrack
 el('sprint').onclick=selectRace
 el('friends').onclick=rooms.open
 el('bindings').onclick=settings
+el('visuals').onclick=visuals
+el('skipShot').onclick=endShot
 el('pauseRace').onclick=()=>pause(true)
 el('resetCar').onclick=respawn
 el('audio').onclick=()=>{audio.unlock();setAudio(!muted);save()}
@@ -700,10 +790,15 @@ portrait.addEventListener('change',e=>{if(e.matches)pause()})
 window.addEventListener('resize',()=>{
   if(portrait.matches)pause()
   pads.resize()
-  if(world && !canvas.hidden){world.resize();if(mode==='replay')drawReview(0);else world.render(0)}
+  if(world && !canvas.hidden){
+    world.resize()
+    if(shotTime!==undefined)animateShot(0)
+    else if(mode==='replay')drawReview(0)
+    else world.render(0)
+  }
 })
 window.addEventListener('blur',()=>{clear();pause()})
-document.addEventListener('visibilitychange',()=>{if(document.hidden){clear();pause()}})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){endShot();clear();pause()}})
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
 function readInput():DriveInput{
@@ -726,6 +821,11 @@ function readInput():DriveInput{
 
 function frame(now:number){
   requestAnimationFrame(frame)
+  if(shotTime!==undefined){
+    animateShot(Math.max(0,(now-last)/1000))
+    last=now
+    return
+  }
   if(mode==='replay'){
     drawReview(Math.min(.25,Math.max(0,(now-last)/1000)))
     last=now
@@ -775,10 +875,11 @@ function frame(now:number){
     else if(d.airFlash>airFlash)audio.cue('combo')
     else if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
     else if(d.nitro>nitro)audio.cue('boost')
-    if(overlay.hidden)audio.update(d.speed,d.drift,d.boost)
+    if(overlay.hidden)audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
+      world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s))
   }
   lowTime+=dt;frames++
-  if(lowTime>1.8){
+  if(lowTime>1.8&&!display.economy){
     const fps=frames/lowTime
     if(fps<27 && scale>.76){scale=Math.max(.75,scale-.125);world.setScale(scale)}
     else if(fps>54 && scale<1){scale=Math.min(1,scale+.0625);world.setScale(scale)}
