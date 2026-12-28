@@ -5,7 +5,7 @@ import {scenes} from './showroom'
 import {networkMode,openDirect} from './link'
 import {mountPhone,assisted,startPair,unpair} from './companion'
 import {directSupport} from './transport'
-import {relayHost,onlineHost} from './endpoint'
+import {allowGobe,hasGobe,relayHost,onlineHost} from './endpoint'
 import {probeRelay} from './relay-probe'
 import type {DirectoryState,RoomKind} from './directory'
 import {createRoomList} from './lobby-view'
@@ -38,7 +38,7 @@ type RoomActions={
   quick:(name:string,course:CourseId|'any')=>void
   cancel:()=>void
   refresh:()=>void
-  join:(code:string,name:string)=>void
+  join:(code:string,name:string,listed?:boolean)=>void
   leave:()=>void
   car:()=>void
   config:(course:CourseId,laps:number)=>void
@@ -195,15 +195,24 @@ export function createRoomView(actions:RoomActions){
       <p>仅限本人手机与可信 Wi-Fi。配对码两分钟有效，请勿转发。配对后手机会与异地车手直连。</p>
       <div><button id="pairStop">断开配对</button><button id="pairClose">返回大厅</button></div>
     </dialog>
+    <dialog class="room-prompt" id="roomDomestic" aria-labelledby="domesticTitle">
+      <h3 id="domesticTitle">启用华为国内中转？</h3>
+      <p>优先尝试玩家直连。允许后，建房时会同时向华为联机对战服务登记房间。客人直连受限时优先尝试华为，再尝试新加坡备用线路。</p>
+      <p>华为软件技术有限公司的联机对战 SDK（JS 版）将处理随机玩家标识、设备和网络信息、房间与比赛数据，并可能收集 SDK 版本、平台和连接事件用于诊断。可在网络诊断中更改选择。</p>
+      <p><a href="https://developer.huawei.com/consumer/cn/doc/games-guides/gameobe-sdksecurity-js-0000002395190653/" target="_blank" rel="noopener noreferrer">SDK 隐私声明 ↗</a>　<a href="https://developer.huawei.com/consumer/cn/doc/AppGallery-connect-Library/gameobe-sdkdownload-jssdk-0000001226603167/" target="_blank" rel="noopener noreferrer">开源软件说明 ↗</a></p>
+      <div><button id="roomDecline">暂不启用</button><button id="roomAccept">同意并启用</button></div>
+    </dialog>
     <dialog class="room-prompt" id="roomGuide" aria-label="网络诊断与局域网">
       <h3>网络诊断</h3>
       <dl class="network-check">
         <dt>房间大厅</dt><dd id="netDirectory"></dd>
         <dt>WebRTC 直连</dt><dd id="netDirect"></dd>
-        <dt>WebSocket 中转</dt><dd id="netRelay"></dd>
+        <dt id="netDomesticLabel">华为国内中转</dt><dd id="netDomestic"></dd>
+        <dt>中转连接耗时</dt><dd id="netRelay"></dd>
       </dl>
       <p id="netAdvice"></p>
       <button id="roomRecheck">重新检测</button>
+      <button id="roomChangeRoute">国内中转设置</button>
       <h3>局域网联机</h3>
       <ol>
         <li>电脑和手机连同一个 Wi-Fi，避免使用访客网络。</li>
@@ -240,6 +249,25 @@ export function createRoomView(actions:RoomActions){
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
   const prompt=get<HTMLDialogElement>('dialog[aria-labelledby="roomPromptText"]')
   const guide=get<HTMLDialogElement>('#roomGuide')
+  const consent=get<HTMLDialogElement>('#roomDomestic')
+  const domestic=mode==='online'&&hasGobe()
+  let resume:(()=>void)|undefined
+  function choseRoute(){
+    try{return !!localStorage.getItem('lumen.gobe.v1')}catch{return false}
+  }
+  function setRoute(value:string){
+    try{localStorage.setItem('lumen.gobe.v1',value)}catch{notice('浏览器禁止保存选择，继续使用原有线路')}
+    const next=resume
+    resume=undefined
+    consent.close()
+    if(guide.open)void diagnose()
+    next?.()
+  }
+  consent.oncancel=()=>{resume=undefined}
+  button('Accept').onclick=()=>setRoute('yes')
+  button('Decline').onclick=()=>setRoute('no')
+  button('ChangeRoute').onclick=()=>consent.showModal()
+  for(const id of ['netDomesticLabel','netDomestic','roomChangeRoute'])get('#'+id).hidden=!domestic
   const pair=get<HTMLDialogElement>('#pairPanel')
   const statusLine=get('#pairStatus')
   const qrLink=get<HTMLAnchorElement>('#companionLink')
@@ -336,6 +364,7 @@ export function createRoomView(actions:RoomActions){
     const issue=directSupport()
     get('#netDirectory').textContent=d?.sleeping?'已暂停':d?.status==='online'?'在线':d?.status==='connecting'?'连接中':'暂不可用'
     get('#netDirect').textContent=issue||'本机可用'
+    get('#netDomestic').textContent=allowGobe()?'已允许 · 入房时连接':'未启用'
     const external=!!server&&server!==location.origin
     get('#netAdvice').textContent=external?'检测中转连接，休眠后唤醒约需 1 分钟。实际比赛延迟以房间为准。':
       issue?'本机直连受限，正在检查中转。':'检测本机接口和中转延迟，实际比赛延迟以房间为准。'
@@ -344,7 +373,7 @@ export function createRoomView(actions:RoomActions){
     const ms=server?await probeRelay(server,test.signal,external?75000:10000):undefined
     if(test.signal.aborted)return
     if(server)relay.textContent=ms===undefined?'暂无响应':'可用 · '+ms+' ms'
-    get('#netAdvice').textContent=ms!==undefined?
+    get('#netAdvice').textContent=allowGobe()?'依次尝试直连、华为国内中转和备用中转。上方耗时含备用线路握手，比赛延迟以赛中显示为准。':ms!==undefined?
       (lan?'所有人请使用同一台电脑分享的地址。':onlineHost()||issue?'此环境会使用服务器中转。':'优先直连，连接失败时自动尝试中转。'):
       external?(issue?'本机直连受限，中转暂无响应。约 1 分钟后请重新检测。':'中转暂无响应，约 1 分钟后可重新检测，直连仍可尝试。'):
       issue?'本机直连受限。可下载联机包，同网用电脑转发，异地好友赛用手机辅助。':
@@ -398,7 +427,7 @@ export function createRoomView(actions:RoomActions){
   }
   name.addEventListener('compositionend',()=>{name.value=nickname(name.value)})
   code.oninput=()=>{code.value=digits(code.value)}
-  function enter(action:RoomKind|'join',listing?:string){
+  function enter(action:RoomKind|'join',listing?:string,confirmed=false){
     if(state?.screen!=='home' || state.queued>=0)return
     name.value=cleanName(name.value)
     if(!name.value){
@@ -418,7 +447,12 @@ export function createRoomView(actions:RoomActions){
       void diagnose()
       return
     }
-    if(action==='join')actions.join(code.value,name.value)
+    if(domestic&&!confirmed&&!choseRoute()){
+      resume=()=>enter(action,listing,true)
+      consent.showModal()
+      return
+    }
+    if(action==='join')actions.join(code.value,name.value,!!listing)
     else if(action==='private')actions.host(name.value)
     else if(state.directory.status==='online'){
       if(action==='public')actions.publish(name.value)
@@ -511,7 +545,8 @@ export function createRoomView(actions:RoomActions){
     const changed=s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
-      for(const modal of [prompt,scan,guide,pair])if(modal.open)modal.close()
+      resume=undefined
+    for(const modal of [prompt,scan,guide,pair,consent])if(modal.open)modal.close()
       dialog.dataset.screen=busy?'busy':s.screen
       dialog.toggleAttribute('data-queued',matching)
       get('#roomTitle').textContent=matching||room&&s.kind==='quick'?'快速匹配':

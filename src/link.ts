@@ -1,15 +1,21 @@
 import type { DataConnection, Peer } from 'peerjs'
 import {object,randomKey} from './net-protocol.ts'
-import {directoryHost,onlineHost,relayHost} from './endpoint.ts'
-import {directSupport,openDual} from './transport.ts'
+import {allowGobe,directoryHost,onlineHost,relayHost} from './endpoint.ts'
+import {directSupport,openPreferred,type Route} from './transport.ts'
+import {openGobe} from './gobe-link.ts'
 import {assisted,assistedLink} from './companion.ts'
 import {openLan} from './lan-link.ts'
 
 export type Packet=Record<string,unknown>
-export type Link={route?:'relay'|'direct',send:(p:Packet)=>void,close:()=>void}
+type DomesticScope={kind:'public'}|{kind:'quick';key:string}
+export type DomesticRoomProof={kind:'public'|'quick';owner?:string;match?:string}
+export type Link={
+  route?:Route,quickKey?:string,send:(p:Packet)=>void,close:()=>void
+  sendGroup?:(links:Link[],p:Packet,transient?:boolean)=>void
+}
 export type Events={
   seal?:()=>boolean
-  route?:(type:'relay'|'direct',available:boolean)=>void
+  route?:(type:Route,available:boolean)=>void
   opened:()=>void, connected:(link:Link)=>void, closed:(link:Link)=>void
   packet:(link:Link,p:Packet)=>void, fail:(message:string,collision?:boolean)=>void
   status:(message:string)=>void
@@ -25,8 +31,40 @@ export function networkMode():'lan'|'rtc'|'online'{
   return lan==='1'||location.port==='4177'&&(local||location.hostname==='localhost')?'lan':'online'
 }
 
+async function fingerprint(input:string){
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input))
+  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+// The registry and the in-game join use separate digests. A quick guest
+// knows the group key but cannot produce the host's registration proof.
+export async function domesticBinding(code:string,host:boolean,credential:string|undefined,scope:DomesticScope):
+  Promise<{proof:DomesticRoomProof;quickKey?:string}>{
+  const {kind}=scope
+  if(!host&&kind==='public')return {proof:{kind}}
+  const match=scope.kind==='quick'?scope.key:''
+  if((kind==='quick'&&!/^[a-f0-9]{32}$/.test(match))||(host&&(!credential||!/^[a-f0-9]{32}$/.test(credential))))
+    throw Error('Missing room identity')
+  const input=host?`gobe-host-v1:${kind}:${code}:${match}:${credential}`:`gobe-guest-v1:${code}:${match}`
+  const value=await fingerprint(input)
+  const proof=host?{kind,owner:value}:{kind,match:value}
+  return {proof,quickKey:match?await fingerprint(`gobe-join-v1:${code}:${match}`):undefined}
+}
+
+function domesticLink(code:string,host:boolean,events:Events,credential?:string,scope?:DomesticScope){
+  if(!scope)return openGobe(code,host,events)
+  let stopped=false,close:(()=>void)|undefined
+  void domesticBinding(code,host,credential,scope).then(({proof,quickKey})=>{
+    if(!stopped)close=openGobe(code,host,{...events,connected(link){
+      link.quickKey=quickKey
+      events.connected(link)
+    }},proof)
+  }).catch(()=>{if(!stopped)events.fail('无法核验国内房间身份')})
+  return ()=>{stopped=true;close?.()}
+}
+
 // Only start a connection on an explicit Create/Join.
-export function openLink(code:string,host:boolean,events:Events,credential?:string){
+export function openLink(code:string,host:boolean,events:Events,credential?:string,scope?:DomesticScope){
   const mode=networkMode()
   if(mode==='lan'&&assisted())return assistedLink(code,host,events)
   if(mode==='lan')return openLan(code,host,events,'',credential)
@@ -34,16 +72,17 @@ export function openLink(code:string,host:boolean,events:Events,credential?:stri
   if(server)return openLan(code,host,events,server,credential)
   const relay=mode==='online'?relayHost():''
   if(relay){
-    const rtc=directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false)
+    const rtc=directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false,true)
     // Only a combined lobby and relay verify room ownership together.
     // An external relay gets a fresh room key, never the lobby credential.
     const owner=relay===directoryHost()?credential:undefined
-    return openDual(host,events,rtc,e=>openLan(code,host,e,relay,owner,true))
+    const domestic=allowGobe()?(e:Events)=>domesticLink(code,host,e,credential,scope):undefined
+    return openPreferred(host,events,rtc,domestic,e=>openLan(code,host,e,relay,owner,true))
   }
   return openDirect(code,host,events,mode==='rtc')
 }
 
-export function openDirect(code:string,host:boolean,events:Events,lan:boolean){
+export function openDirect(code:string,host:boolean,events:Events,lan:boolean,onlyDirect=false){
   const room='lumen09-'+code
   const ends=new Set<DataConnection>()
   let cancelDial:(()=>void)|undefined
@@ -128,6 +167,10 @@ export function openDirect(code:string,host:boolean,events:Events,lan:boolean){
       if(disposed)return
       peer=new Peer(host?room:'lumen09-p-'+randomKey(),lan?{
         host:location.hostname,port:Number(location.port)||80,secure:false,path:'/lumen/',config:{iceServers:[]}
+      }:onlyDirect?{
+        // With an explicit fallback, prevent PeerJS defaults from relaying
+        // a nominally direct race via a third-party TURN server.
+        secure:true,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}
       }:{secure:true})
       peer.on('open',()=>{
         if(disposed)return

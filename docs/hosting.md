@@ -65,9 +65,19 @@ PUBLIC_ORIGIN="$RENDER_EXTERNAL_URL" HOST=0.0.0.0 EXTRA_ORIGINS=https://race.zjx
 LUMEN_MAKERS_RELAY_ORIGIN=https://lumen-circuit-relay.onrender.com npm run build:makers
 ```
 
-- 房主向中转登记房号，使用独立的随机密钥。大厅会话凭证留在腾讯云与客户端。客人按双通道规则入房，直连时不转发比赛帧，房内可同时容纳直连和中转玩家。
+- 房主向中转登记房号，使用独立的随机密钥。大厅会话凭证留在腾讯云与客户端。未启用华为时客人按双通道规则入房，直连时不转发比赛帧，房内可同时容纳直连和中转玩家。
 - [Render 免费实例](https://render.com/docs/free)闲置 15 分钟后可能休眠，首次连接可能耗时约一分钟。仅在玩家主动使用时连接，不做定时唤醒。中转玩家的输入等待上限为 1.2 秒，预测回放保留 2.2 秒，直连窗口保持不变。高延迟时对方车辆的位置仍会滞后。
 - 保持免费实例且不绑定付款方式。用量超过工作区的[免费出站流量](https://render.com/docs/outbound-bandwidth)可能暂停服务。需停用中转时取消 `LUMEN_MAKERS_RELAY_ORIGIN` 并重新构建发布，存量页面需刷新。
+
+### 华为国内中转
+
+此集成仅用于已开通联机对战服务的独立 Web 游戏项目。[官方 SDK](https://developer.huawei.com/consumer/cn/doc/AppGallery-connect-Library/gameobe-sdkdownload-jssdk-0000001226603167/) 、账号和密钥均不属于本仓库。先核对[免费政策](https://developer.huawei.com/consumer/cn/doc/games-guides/gameobe-pricing-0000002361670420/)和服务开关，仍需考虑腾讯云的云函数、存储操作额度。禁止用已开通计费的环境进行无预算压测。
+
+1. 在腾讯云的函数运行环境配置 `LUMEN_GOBE_APP_ID`、`LUMEN_GOBE_CLIENT_ID`、`LUMEN_GOBE_CLIENT_SECRET`。不要提交或打包密钥。仅使用独立联机项目的 SDK 凭证。客户端初始化需要[项目级接入令牌](https://developer.huawei.com/consumer/cn/doc/games-guides/games-appendix-token-0000002304569840/)，浏览器使用者可以读取该令牌。同源校验不等于身份认证。若凭据还可操作其他业务，禁止启用。确认项目只提供此游戏的联机功能后，运行环境设置 `LUMEN_GOBE_ENABLE=web-only`。
+2. 将构建环境变量 `LUMEN_GOBE_ZIP` 指向华为原版 14.0.1.301 JS SDK 压缩包。保留上面的 `LUMEN_MAKERS_RELAY_ORIGIN`。运行 `npm run build:makers`，脚本会核对官方 SHA-256 后把 JS 及同源云函数加入大陆版。构建时还会把本地适配器与压缩包里的 `GOBE.d.ts` 对照检查，并验证云函数缺少配置时拒绝提供凭据。请核对[官方下载页的开源软件说明](https://developer.huawei.com/consumer/cn/doc/AppGallery-connect-Library/gameobe-sdkdownload-jssdk-0000001226603167/)和[联机对战 SDK 隐私声明](https://developer.huawei.com/consumer/cn/doc/games-guides/gameobe-sdksecurity-js-0000002395190653/)。未指定 ZIP 时不加载 SDK、不发布华为接口。移除变量后重新打包可回退。
+3. 运行 `node tests/makers-gobe.mjs`，用桌面和手机视口检查实际 SDK 的加载及拒绝授权后的请求情况。此测试拦截网络请求，不使用真实凭据。在预览环境分别验证拒绝授权、同意、未配置凭据、信令失败、混合房间和比赛结束。默认不会在浏览大厅时加载 SDK。允许后房主同时登记华为房间及备用中转。跨平台映射使用 90 秒租约，每 30 秒续约，公开房和快赛查找时还会核验大厅中的房主身份。原始大厅会话令牌和快赛组密钥不会发送到华为。
+4. 客人会给 WebRTC 3.5 秒优先时间，接着尝试华为，给予华为 7.5 秒优先时间后可并行尝试备用线路。明确失败时提前尝试下一条。首条完成连接的线路负责入房，华为还需原房主回包确认。切换发生在入房期间，比赛中按原线路重连。房间码不是口令，仅向好友分享。
+5. 运行 `npm run test:domestic`，本机使用仿真 SDK，注入单向 30 毫秒延迟。每个房间丢弃一名玩家的首份结算末片，核对补发后 30 名车手的成绩。该测试不能证明公网容量或延迟。请用两个设备在不同网络进行私房赛，先检查双方房间顶部显示的线路。验证国内中转时，至少有一方需无法使用 WebRTC，且双方都允许加载 SDK。记录赛中往返延迟的中位数和第 95 百分位，单独报告开局耗时与重连次数。
 
 ### 本地负载验证
 
