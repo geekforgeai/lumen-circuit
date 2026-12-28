@@ -23,6 +23,8 @@ import { createStudio, selectDrill, spawnAt, type Drill } from './training'
 import { TrainingReplay } from './training-replay'
 import { FinishTake,finishDuration } from './finish-take'
 import { insidePassage } from './course-aurora'
+import { impactStrength } from './chase-motion'
+import { RenderBudget } from './render-budget'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish' | 'replay'
 type Control = Action | 'spray' // Touch has a separate spray button and automatic throttle.
@@ -51,7 +53,8 @@ let throttleKey='', sprayKey=''
 let lastDirection=0
 let mode:Mode='garage', world:World | undefined, hud:ReturnType<typeof createHud> | undefined
 let touch=matchMedia('(pointer:coarse)').matches, muted=false
-let last=0, count=0, remaining=0, seenCount=0, lowTime=0, frames=0, scale=1
+let last=0, count=0, remaining=0, seenCount=0
+const budget=new RenderBudget()
 let prePause:'drive'|'count'='drive'
 let studio:ReturnType<typeof createStudio>|undefined
 let returnTo:'drive'|'pause'|'finish'='drive'
@@ -352,7 +355,6 @@ const rooms=createRooms({
     return result
   },
   begin(){
-    lowTime=frames=0
     el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
     beginCountdown(3)
     el('pauseRace').title='联机菜单 Esc'
@@ -375,6 +377,7 @@ function garage(){
   countText.textContent='';audio.silence()
 }
 function beginCountdown(seconds:number){
+  budget.resetWindow()
   hide()
   count=seconds;seenCount=0;mode='count';last=performance.now();remaining=0
   countText.textContent=String(seconds)
@@ -434,7 +437,7 @@ async function prepareWorld(course:CourseId|'practice',online=false){
     onlineWorld=online
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:chosen.course)
   }else world.resize()
-  world.setScale(display.economy?.75:scale)
+  world.setScale(display.economy?.75:budget.scale)
   take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
   world.traffic([])
   world.drive.profile=profile
@@ -473,11 +476,12 @@ function review(){
   drawReview(0)
 }
 
-function drawReview(dt:number){
+function drawReview(dt:number,resized=false){
   const {reel}=studio!
   const prev=reel.time
   reel.update(dt)
   const {frame,overhead,reset}=studio!.render()
+  if(!resized&&!reset&&prev===reel.time)return
   if(reset)world!.resetView()
   hud!.playback(frame)
   world!.traces.show(reel.frames,reel.baseline,reel.time)
@@ -517,7 +521,6 @@ async function start(drill?:Drill){
       race=recording=roadTest=undefined
       studio=createStudio(new TrainingReplay(track.length),drill,exitReview)
       el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
-      lowTime=frames=0
       seedDrill(drill)
       if(document.hidden||portrait.matches)pause()
       return
@@ -541,7 +544,6 @@ async function start(drill?:Drill){
       if(best&&(!ghost||best.time<ghost.time))ghost=best
     }
     recording?.capture(drive)
-    lowTime=frames=0
     el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
     beginCountdown(3)
     if(document.hidden || matchMedia('(orientation:portrait)').matches)pause()
@@ -686,6 +688,7 @@ function finish(){
 function respawn(){
   if(mode==='drive'){
     take?.reset()
+    audio.silence()
     taps.clear();tappedKeys.clear();queuedSprays=0
     if(rooms.race)rooms.race.respawn()
     else world!.reset(race?.respawn??(()=>world!.drive.respawn()))
@@ -793,12 +796,15 @@ window.addEventListener('resize',()=>{
   if(world && !canvas.hidden){
     world.resize()
     if(shotTime!==undefined)animateShot(0)
-    else if(mode==='replay')drawReview(0)
+    else if(mode==='replay')drawReview(0,true)
     else world.render(0)
   }
 })
 window.addEventListener('blur',()=>{clear();pause()})
-document.addEventListener('visibilitychange',()=>{if(document.hidden){endShot();clear();pause()}})
+document.addEventListener('visibilitychange',()=>{
+  budget.resetWindow()
+  if(document.hidden){endShot();clear();audio.silence();pause()}
+})
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
 function readInput():DriveInput{
@@ -842,13 +848,13 @@ function frame(now:number){
     if(Math.ceil(count)!==seenCount){
       seenCount=Math.ceil(count)
       countText.textContent=count<=0?'GO!':String(seenCount)
-      audio.cue(count<=0?'go':'tick')
+      if(overlay.hidden&&!document.hidden)audio.cue(count<=0?'go':'tick')
     }
     if(count<=0)mode='drive'
   }else{
     count-=dt
     if(count<-.54) countText.textContent=''
-    const {nitro,miniCount,glow,hit,contact,cutFlash,airFlash,landFlash}=d
+    const {speed,nitro,miniCount,glow,hit,contact,cutFlash,airFlash,landFlash}=d
     if(live)live.tick(rooms.elapsed,readInput)
     else remaining+=Math.min(.25,dt)
     while(!live && remaining>=1/60){
@@ -868,23 +874,20 @@ function frame(now:number){
       }
       if(!studio?.drill && d.lap>(race?3:1))break
     }
-    if(d.hit>hit || d.contact>contact)audio.cue('hit')
-    if(d.glow>glow)audio.cue('glow')
-    if(d.cutFlash>cutFlash)audio.cue('cut')
-    if(d.landFlash>landFlash)audio.cue('double')
-    else if(d.airFlash>airFlash)audio.cue('combo')
-    else if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
-    else if(d.nitro>nitro)audio.cue('boost')
-    if(overlay.hidden)audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
-      world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s))
+    if(overlay.hidden&&!document.hidden&&mode==='drive'){
+      if(d.hit>hit || d.contact>contact)audio.cue('hit',impactStrength(speed,d.speed))
+      if(d.glow>glow)audio.cue('glow')
+      if(d.cutFlash>cutFlash)audio.cue('cut')
+      if(d.landFlash>landFlash)audio.cue('double')
+      else if(d.airFlash>airFlash)audio.cue('combo')
+      else if(d.burstKind && (d.miniCount>miniCount || (d.nitro>nitro && d.mini>0)))audio.cue(d.burstKind)
+      else if(d.nitro>nitro)audio.cue('boost')
+      audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
+        world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s),
+        !isDown('brake')&&(touch||isDown('throttle')),d.airborne)
+    }
   }
-  lowTime+=dt;frames++
-  if(lowTime>1.8&&!display.economy){
-    const fps=frames/lowTime
-    if(fps<27 && scale>.76){scale=Math.max(.75,scale-.125);world.setScale(scale)}
-    else if(fps>54 && scale<1){scale=Math.min(1,scale+.0625);world.setScale(scale)}
-    frames=0;lowTime=0
-  }
+  if(!display.economy&&!document.hidden&&budget.sample(dt))world.setScale(budget.scale)
   syncRace(mode==='drive')
   world.render(Math.min(dt,.12))
   if(!live && !studio?.drill && d.lap>(race?3:1))finish()

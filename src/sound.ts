@@ -1,3 +1,7 @@
+import {EngineTone} from './engine-tone.ts'
+
+const harmonics=[1,2.02,3.004]
+
 /** Local sound effects. The motor uses filtered engine harmonics mixed with tyre and wind noise. */
 export class RaceSound {
   private context?: AudioContext
@@ -6,7 +10,11 @@ export class RaceSound {
   private wind!: GainNode
   private hiss!: GainNode
   private reflection!:GainNode
-  private gear=0
+  private engine=new EngineTone()
+  private motorHz!:AudioParam
+  private windHz!:AudioParam
+  private tyreHz!:AudioParam
+  private cues=new Set<GainNode>()
   private tones: OscillatorNode[] = []
   private noise!:AudioBuffer
   private muted=false
@@ -30,13 +38,13 @@ export class RaceSound {
     const gain=()=>{
       const g=c.createGain();g.gain.value=0;g.connect(this.main);return g
     }
-    const noise=(hz:number,q:number)=>{
-      const g=gain(),s=c.createBufferSource(),b=c.createBiquadFilter()
+    const noise=(g:GainNode,hz:number,q:number,offset:number)=>{
+      const s=c.createBufferSource(),b=c.createBiquadFilter()
       s.buffer=this.noise;s.loop=true;b.type='bandpass';b.frequency.value=hz;b.Q.value=q
-      s.connect(b).connect(g);s.start();return g
+      s.connect(b).connect(g);s.start(0,offset);return b.frequency
     }
-    this.wind=noise(430,.52)
-    this.hiss=noise(1390,5.6)
+    this.wind=gain();this.windHz=noise(this.wind,430,.65,0)
+    this.hiss=gain();this.tyreHz=noise(this.hiss,1100,4.2,.63)
     this.motor=gain()
     // A single filtered early reflection for the covered part of the course.
     // Keep UI, countdown and finish cues dry.
@@ -48,51 +56,66 @@ export class RaceSound {
     wall.connect(delay).connect(this.reflection)
     const body=c.createBiquadFilter()
     body.type='lowpass';body.frequency.value=460;body.Q.value=.7
+    this.motorHz=body.frequency
     body.connect(this.motor)
     for(const [i,t] of (['triangle','sawtooth','triangle'] as const).entries()){
       const tone=c.createOscillator(),g=c.createGain()
-      tone.type=t;g.gain.value=[.54,.19,.105][i]
+      tone.type=t;tone.frequency.value=36*harmonics[i];g.gain.value=[.54,.19,.105][i]
       tone.connect(g).connect(body)
       tone.start();this.tones.push(tone)
     }
   }
   mute(value:boolean){
     this.muted=value
+    if(value)this.silence()
     if(this.context)this.main.gain.setTargetAtTime(value?0:.55,this.context.currentTime,.015)
   }
   silence(){
+    this.engine.reset()
     if(!this.context)return
-    for(const g of [this.wind,this.motor,this.hiss,this.reflection])g.gain.setTargetAtTime(0,this.context.currentTime,.027)
+    const t=this.context.currentTime
+    for(const g of [this.wind,this.motor,this.hiss,this.reflection])g.gain.setTargetAtTime(0,t,.027)
+    // An already scheduled spray should not play over the pause or result UI.
+    for(const {gain} of this.cues){
+      const level=gain.value
+      gain.cancelScheduledValues(t)
+      gain.setValueAtTime(level,t)
+      gain.setTargetAtTime(0,t,.009)
+    }
+    this.cues.clear()
   }
-  update(speed:number,drift:number,boost:number,slip:number,wet:boolean,enclosed:boolean){
-    if(!this.context)return
-    const t=this.context.currentTime,v=Math.abs(speed),load=Math.min(1,v/66)
-    // Gear hysteresis avoids a repeated change of note at a steady speed.
-    while(this.gear<5&&v>14*(this.gear+1)+2)this.gear++
-    while(this.gear>0&&v<14*this.gear-1)this.gear--
-    const pitch=36+load*58+(v-14*this.gear)*1.74+boost*11
-    this.tones.forEach((o,i)=>o.frequency.setTargetAtTime(pitch*[1,2.02,3.004][i],t,.085))
-    this.motor.gain.setTargetAtTime(.046+load*.107+boost*.018,t,.048)
-    this.wind.gain.setTargetAtTime((enclosed?.17:.24)*load*load,t,.12)
-    const scrub=Math.min(1,Math.max(Math.abs(drift),Math.abs(slip)*.64))
-    this.hiss.gain.setTargetAtTime(((wet?.32:.42)*scrub+(wet?.14*load:0))*Math.min(v/23,1),t,.055)
+  update(speed:number,drift:number,boost:number,slip:number,wet:boolean,enclosed:boolean,throttle=true,airborne=false){
+    if(!this.context||this.muted)return
+    const t=this.context.currentTime
+    const e=this.engine.update(t,speed,drift,boost,slip,wet,enclosed,throttle,airborne)
+    for(let i=0;i<this.tones.length;i++)this.tones[i].frequency.setTargetAtTime(e.pitch*harmonics[i],t,.065)
+    this.motor.gain.setTargetAtTime(e.motor,t,.04)
+    this.motorHz.setTargetAtTime(e.cutoff,t,.054)
+    this.wind.gain.setTargetAtTime(e.wind,t,.1)
+    this.windHz.setTargetAtTime(e.windHz,t,.11)
+    this.hiss.gain.setTargetAtTime(e.tyre,t,airborne?.018:.055)
+    this.tyreHz.setTargetAtTime(e.tyreHz,t,.07)
     this.reflection.gain.setTargetAtTime(enclosed?.42:0,t,.09)
   }
-  cue(event:'click'|'tick'|'go'|'hit'|'finish'|'boost'|'glow'|'single'|'double'|'combo'|'cut'){
+  cue(event:'click'|'tick'|'go'|'hit'|'finish'|'boost'|'glow'|'single'|'double'|'combo'|'cut',strength=1){
     const c=this.context
-    if(!c||this.muted)return
-    const [a,b,duration,level]={
+    // A remote result may arrive while the race tab is in the background.
+    if(!c||this.muted||globalThis.document?.hidden||event==='hit'&&!(strength>0))return
+    const [a,b,duration,volume]={
       click:[630,420,.045,.081],tick:[550,550,.11,.15],go:[1080,1120,.34,.14],
-      finish:[460,1450,.42,.13],glow:[780,1880,.2,.1],hit:[370,52,.25,.62],boost:[220,1950,.42,.28],
-      single:[1380,420,.19,.31],double:[2480,310,.25,.36],combo:[720,3500,.36,.35],cut:[4300,950,.115,.24]
+      finish:[460,1450,.42,.13],glow:[780,1880,.2,.1],hit:[370,52,.25,.62],boost:[270,1560,.42,.26],
+      single:[1380,420,.19,.31],double:[2090,310,.25,.34],combo:[720,2480,.36,.32],cut:[2860,870,.115,.21]
     }[event]
+    const level=event==='hit'?volume*Math.min(strength,1):volume
     const t=c.currentTime
     const g=c.createGain()
     const jet=event==='single'||event==='double'||event==='combo'
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+.009)
-    if(jet||event==='cut')g.gain.linearRampToValueAtTime(level*.54,t+duration*.39)
+    if(jet||event==='cut'||event==='boost')g.gain.linearRampToValueAtTime(level*.54,t+duration*.39)
     g.gain.exponentialRampToValueAtTime(.0001,t+duration)
     g.connect(this.main)
+    this.cues.add(g)
+    const release=()=>this.cues.delete(g)
     if(event==='hit'||event==='boost'||jet||event==='cut'){
       const src=c.createBufferSource(),f=c.createBiquadFilter()
       src.buffer=this.noise
@@ -100,6 +123,7 @@ export class RaceSound {
       f.frequency.setValueAtTime(a,t)
       f.frequency.exponentialRampToValueAtTime(b,t+duration*(jet||event==='cut'?.53:1))
       src.connect(f).connect(g)
+      src.onended=release
       src.start();src.stop(t+duration)
       // A quick low thump under the air release keeps the second jet audible at speed.
       if(jet){
@@ -115,7 +139,7 @@ export class RaceSound {
       const s=c.createOscillator()
       s.type='sine'
       s.frequency.setValueAtTime(a,t);s.frequency.exponentialRampToValueAtTime(b,t+duration)
-      s.connect(g);s.start();s.stop(t+duration)
+      s.connect(g);s.onended=release;s.start();s.stop(t+duration)
     }
   }
 }

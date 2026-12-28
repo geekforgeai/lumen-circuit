@@ -773,6 +773,32 @@ async function training(touch){
   assert.ok(!await p.isVisible('#reviewBar'))
   await step(p,2200)
   assert.ok(await p.isVisible('#watch'))
+  // Reverse on the same held drift. The touch path moves a single thumb,
+  // keeping the other finger down; the keyboard path uses right Shift.
+  await activate('#tryAgain')
+  await freezeRace(p)
+  await p.evaluate(()=>{
+    const watch=document.querySelector('#watch')
+    for(let i=0;i<13 && watch.disabled;i++)window.tick(200,200)
+  })
+  await steer(true)
+  await step(p,570)
+  assert.match(await p.textContent('#turnRead'),/右滑/)
+  if(touch){
+    points[0]=await centre(p,'#touch [data-key="ArrowLeft"]',1)
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points})
+    await p.locator('#touch [data-key="ArrowLeft"].down').waitFor({timeout:2500})
+    assert.equal(await p.locator('#touch .down').count(),2)
+  }else{
+    await p.keyboard.up('ArrowRight')
+    await p.keyboard.down('ArrowLeft')
+  }
+  await step(p,265)
+  assert.match(await p.textContent('#turnRead'),/左滑/)
+  assert.ok(parseFloat(await p.textContent('#km'))>120)
+  await shot(p,'transfer-'+suffix)
+  if(!touch)await p.keyboard.up('ArrowLeft')
+  await steer(false)
   await activate('#pauseRace')
   await activate('#choices button:has-text("回大厅")')
   await unfreeze(p)

@@ -11,13 +11,9 @@ import { createDrive } from './drive'
 import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
 import { createBridgeRain } from './bridge-rain'
+import { angleGap,ChaseMotion } from './chase-motion'
 import type { FinishFrame } from './finish-take'
 import skyURL from './assets/sky.png'
-
-// The road tangent and the two local angles may each wrap at ±π.
-function angleGap(from:number,to:number) {
-  return Math.atan2(Math.sin(to-from),Math.cos(to-from))
-}
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   const sunset=course==='port'||course==='bazaar'||course==='hanami'||course==='caldera'
@@ -144,20 +140,22 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
   const traffic=(value:Traffic[])=>{others=value}
-  let visualTime=0, fov=48, turn=0, scale=1, lean=0,apexLift=0
-  let chaseYaw:number|undefined
+  let visualTime=0,scale=1,apexLift:number|undefined
+  const chase=new ChaseMotion()
   function resize() {
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
     const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(2150000/(w*h))) * scale
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w,h,false)
+    // Allocate the drawing buffer once per change, even when both the
+    // viewport and the desired pixel density changed during rotation.
+    if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)||renderer.getPixelRatio()!==ratio)
+      renderer.setDrawingBufferSize(w,h,ratio)
     camera.aspect=w/h
     camera.updateProjectionMatrix()
   }
   function render(dt:number,frame?:TrainingFrame,overhead=false) {
     visualTime+=dt
     const state=frame??d
-    const {s,offset,speed,heading,steer,drift,boost,hit,burstKind,burstFlash}=state
+    const {s,offset,speed,heading,steer,drift,boost}=state
     const p=track.sample(s,offset)
     const yaw=Math.atan2(-p.tx,-p.tz)
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
@@ -173,14 +171,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.updateMatrix()
     fx.update(dt,state)
     track.update(visualTime)
-    // Keep the chase heading stable. A short FOV pulse still reads over sustained nitro.
-    const surge=burstFlash*(burstKind==='combo'?2.4:burstKind==='double'?1.9:1.35)
-    const load=state.free?Math.min(1,Math.abs(slip))*Math.min(1,Math.abs(speed)/42):0
+    chase.update(dt,state,yaw,slip,reduce.matches)
+    const {load,fov,back,kick,roll}=chase
     const flight=Math.min(1,altitude*.3)
-    const target=reduce.matches?53:48+flight*4+Math.min(5,Math.abs(speed)*.085)+boost*6.4+surge+load*2.8
-    const t=dt===0?1:1-Math.exp(-dt*9)
-    fov+=(target-fov)*t
-    lean+=((reduce.matches?0:-drift*(.012+.019*load))-lean)*t
     // Keep both the inside kerb and the exit visible during loaded hairpins.
     // Elevation only: the view still follows travel, never the road heading.
     let rise=0
@@ -189,28 +182,17 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       const bend=Math.abs(angleGap(yaw,Math.atan2(-ahead.tx,-ahead.tz)))
       rise=T.MathUtils.smoothstep(bend,.24,1.2)*(.35+.92*Math.max(load,Math.abs(drift)))
     }
-    apexLift+=(rise-apexLift)*(dt?1-Math.exp(-dt*(rise>apexLift?4.7:2.9)):1)
-    let a:number
-    if(state.free){
-      // Smooth in world space. The changing track tangent cancels out of
-      // travelYaw when the car follows a straight line through a bend.
-      const targetYaw=yaw-state.travelYaw-(.17+.075*load)*slip
-      if(chaseYaw===undefined || !dt)chaseYaw=targetYaw
-      chaseYaw+=angleGap(chaseYaw,targetYaw)*(1-Math.exp(-dt*13))
-      a=chaseYaw
-    }else{
-      turn+=(heading*.23-turn)*t
-      a=yaw-turn
-    }
+    if(apexLift===undefined)apexLift=rise
+    else apexLift+=(rise-apexLift)*(1-Math.exp(-dt*(rise>apexLift?4.7:2.9)))
+    let a=chase.yaw
     camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
-    const back=6.58+Math.abs(speed)*.002+boost*.14+load*.48+flight*1.55
-    const kick=reduce.matches?0:Math.sin(visualTime*110)*.042*hit
     const c=track.shortcut
     const forkLift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
     // Look one switchback ahead during the long mountain descent.
     const lift=apexLift+forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
-    camera.position.set(x+Math.sin(a)*back,ground+altitude+2.18+flight*.95+lift+kick+boost*.04-grade*back+load*.28,z+Math.cos(a)*back)
+    const height=2.18+flight*.95+lift+kick+(reduce.matches?0:chase.boost*.04+load*.28)
+    camera.position.set(x+Math.sin(a)*back,ground+altitude+height-grade*back,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
       const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
@@ -221,7 +203,8 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    camera.rotation.set(grade-.163-flight*.09-lift*.066+boost*.014-.023*load,a,lean+kick*.14,'YXZ')
+    const tilt=reduce.matches?0:chase.boost*.014-.023*load
+    camera.rotation.set(grade-.163-flight*.09-lift*.066+tilt,a,roll+kick*.14,'YXZ')
     if(overhead){
       camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
@@ -257,7 +240,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     renderer.render(scene,camera)
   }
   function resetView(){
-    fov=48;turn=lean=apexLift=0;chaseYaw=undefined
+    apexLift=undefined;chase.reset()
     fx.reset()
     weather?.reset()
   }
