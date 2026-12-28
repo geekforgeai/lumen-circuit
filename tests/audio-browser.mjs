@@ -49,7 +49,7 @@ function monitor(){
       return {rms,gain:master.gain.value,target:targets.get(master.gain)}
     })
     const active=tracks.filter(t=>!t.ended)
-    return {buses,count:tracks.length,live:active.length,
+    return {buses,audioTime:outputs[0]?.master.context.currentTime,count:tracks.length,live:active.length,
       duration:active.at(-1)?.node.buffer.duration,
       envelope:active.length?levels.get(active.at(-1).node).gain.value:0}
   }
@@ -80,6 +80,14 @@ async function check(mobile){
   const click=q=>mobile?p.tap(q):p.click(q)
   const state=()=>p.evaluate(()=>window.mixState())
   const wait=fn=>p.waitForFunction(fn,null,{polling:50})
+  // The animation clock is accelerated, but Web Audio runs in real time.
+  // Sample the engine on distinct audio frames so a 180 ms upshift cannot
+  // leave the final control sample frozen at its quietest point.
+  const advanceAudio=async ms=>{
+    const target=(await state()).audioTime+ms/1000
+    await p.waitForFunction(t=>window.mixState().audioTime>=t,target,{polling:20})
+    await p.evaluate(n=>window.tick(n,n),ms)
+  }
   const toggle=key=>click('[data-audio='+key+']')
   const on=key=>p.getAttribute('[data-audio='+key+']','aria-checked')
   const photo=async name=>{
@@ -160,8 +168,8 @@ async function check(mobile){
     if(!mobile)await p.keyboard.down('ArrowUp')
     await p.evaluate(()=>window.tick(6600,165))
     await wait(()=>window.mixState().envelope>.18&&window.mixState().buses[0].rms>.003)
-    // Feed the engine another control sample after audio time has advanced.
-    await p.evaluate(()=>window.tick(1380,165))
+    await p.evaluate(()=>window.tick(980,165))
+    for(let i=0;i<5;i++)await advanceAudio(80)
     await wait(()=>window.mixState().buses[0].rms>.014&&window.mixState().buses[1].rms>.001)
     const running=await state()
     assert.ok(Math.abs(running.buses[0].gain-.55)<.001)
@@ -181,7 +189,7 @@ async function check(mobile){
     await p.evaluate(()=>window.tick(1330,165))
     assert.match(await p.textContent('#pop'),/保持漂移/)
     await wait(()=>window.mixState().envelope<.125)
-    await p.evaluate(()=>window.tick(40,40))
+    await advanceAudio(40)
     await wait(()=>window.mixState().buses[0].rms>.018)
     const sliding=await state()
     assert.ok(sliding.buses[0].rms>sliding.buses[1].rms,'tyres and engine must stay above the music')
