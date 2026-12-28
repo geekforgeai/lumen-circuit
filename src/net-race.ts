@@ -32,12 +32,12 @@ const neutral:DriveInput={throttle:false,brake:false,steer:0,drift:false,nitro:f
 
 // Inputs are digital, including the key-down edges from the existing input queue.
 // Steering uses two bits. A zero word is neutral, including on lost packets.
-function pack(i:DriveInput,reset:boolean){
+export function pack(i:DriveInput,reset:boolean){
   return (i.steer<0?1:i.steer>0?2:0) | (i.throttle?4:0) | (i.brake?8:0) |
     (i.drift?16:0) | (i.nitro?32:0) | (i.spray?64:0) | (i.autoSpray?128:0) |
     (i.sprayTap?256:0) | (i.driftTap?512:0) | (i.nitroTap?1024:0) | (reset?RESET:0)
 }
-function unpack(n:number):DriveInput{
+export function unpack(n:number):DriveInput{
   if(!n)return neutral
   return {steer:n&1?-1:n&2?1:0,throttle:!!(n&4),brake:!!(n&8),
     drift:!!(n&16),nitro:!!(n&32),spray:!!(n&64),autoSpray:!!(n&128),

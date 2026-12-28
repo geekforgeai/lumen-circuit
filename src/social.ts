@@ -117,6 +117,29 @@ function payload(action:Action,target?:string,room?:RaceRoom,inviteId?:string){
   return {op:'social',key,profile:profile(),state:presence(),action,target,room,inviteId}
 }
 const headers={'Content-Type':'text/plain;charset=UTF-8','X-Lumen-Origin':location.origin}
+// Keep the private driver key inside this module. Public rankings use the
+// same origin and identity as friendships, never the peer/relay transport.
+async function rankRequest(body:Record<string,unknown>):Promise<unknown>{
+  if(!available)throw Error('当前站点未接入竞速榜')
+  if(!connected){
+    if(running)await queue
+    if(!connected){
+      const message=await dispatch('sync')
+      if(message)throw Error(message)
+    }
+  }
+  const controller=new AbortController()
+  const timeout=window.setTimeout(()=>controller.abort(),12000)
+  try{
+    const response=await fetch(endpoint,{method:'POST',headers,credentials:'omit',redirect:'error',
+      referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal,
+      body:JSON.stringify({...body,op:'rank',key})})
+    const result=await response.json()
+    if(!response.ok&&!result?.error)throw Error()
+    return result
+  }catch{throw Error('竞速榜暂时连不上，请稍后重试')}
+  finally{clearTimeout(timeout)}
+}
 async function send(op:Action,target?:string,room?:RaceRoom,inviteId?:string){
   const revision=changed
   const controller=new AbortController()
@@ -235,7 +258,7 @@ function wake(){
   if(idle>=180000||lastInput-lastRefresh>50000&&!failures)void sync()
 }
 export const social={
-  state,avatar,portrait,screen,remember,recordLap,rename,action,reply,
+  state,avatar,portrait,screen,remember,recordLap,rename,action,reply,rankRequest,
   init(hooks:Bridge){
     bridge=hooks
     for(const event of ['pointerdown','keydown'])window.addEventListener(event,wake,{passive:true})

@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto'
 import {networkInterfaces} from 'node:os'
 import {WebSocket,WebSocketServer} from 'ws'
 import {dispatch} from './server/directory.mjs'
+import {maxBody,tooLarge} from './server/rank.mjs'
 import {tracks} from './src/catalog.ts'
 
 const room=/^lumen09-\d{6}$/
@@ -28,7 +29,6 @@ function localRequest(req){
 }
 
 const courses=tracks.map(t=>t.id)
-const maxBody=2048
 // Associate inbound HTTP connections with this server's relay only. In
 // particular the public service must never see rooms on the LAN helper.
 const relays=new WeakMap()
@@ -74,7 +74,8 @@ export function createDirectoryHandler(authorize,{rtc=false}={}){
     req.on('end',()=>{
       if(res.writableEnded||res.destroyed)return
       let body
-      try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return reject(400)}
+      try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return reject(size>2048?413:400)}
+      if(tooLarge(size,body))return reject(413)
       if(!direct){
         const relay=relays.get(req.socket)
         if(body?.op==='publish'&&!relay?.owns(body.code,body.token))return reject(403)

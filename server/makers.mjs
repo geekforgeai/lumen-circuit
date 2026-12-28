@@ -1,6 +1,7 @@
 import {getStore} from '@edgeone/pages-blob'
 import {tracks} from '../src/catalog.ts'
 import {exchange} from './makers-store.mjs'
+import {maxBody,tooLarge} from './rank.mjs'
 
 const courses=tracks.map(t=>t.id)
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
@@ -28,13 +29,16 @@ export async function handle(request,openStore){
   if(request.method!=='POST')return reply(405,{error:'method'})
   if(!local(request))return reply(403,{error:'origin'})
   if(!/^text\/plain(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')||''))return reply(415,{error:'type'})
-  if(Number(request.headers.get('content-length'))>2048)return reply(413,{error:'size'})
+  let size=Number(request.headers.get('content-length'))||0
+  if(size>maxBody)return reply(413,{error:'size'})
   let data
   try{
     const bytes=await request.arrayBuffer()
-    if(bytes.byteLength>2048)return reply(413,{error:'size'})
+    size=Math.max(size,bytes.byteLength)
+    if(size>maxBody)return reply(413,{error:'size'})
     data=JSON.parse(new TextDecoder().decode(bytes))
-  }catch{return reply(400,{error:'invalid'})}
+  }catch{return size>2048?reply(413,{error:'size'}):reply(400,{error:'invalid'})}
+  if(tooLarge(size,data))return reply(413,{error:'size'})
   try{
     return reply(200,await exchange(openStore(),data,courses))
   }catch(error){

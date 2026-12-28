@@ -45,7 +45,6 @@
 .bind-info button {margin-left:.4em;color:var(--y);text-decoration:underline;text-underline-offset:.18em}
 .bind-foot {gap:1.25em;padding:0 .4em}
 #bindingDialog .big {width:auto;flex:1;height:2.55em;font-size:1.08em;border-width:1.5px}
-#bindingDialog .big:hover {translate:.1em}
 .binding-toast {position:fixed;bottom:6%;left:50%;transform:translateX(-50%);padding:.75em 1em;background:#032345;color:#fff;z-index:10;border-left:.3em solid #ffdc10;font-size:clamp(12px,1.25rem,24px);white-space:nowrap}
 @media (max-height:490px),(max-width:675px){
   #bindingDialog {padding:.8em 1.2em 1em}

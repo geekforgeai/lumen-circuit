@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { shapeCar, type Model } from './car-designs.ts'
+import { coachworkFinish, suspension } from './paint-light.ts'
+import { raceReflections } from './car-reflections.ts'
+import { createPlumeGeometry } from './wake.ts'
 
 type Point = [number, number, number]
 type Profile = (u: number, v: number) => Point
@@ -270,6 +273,32 @@ function details(body:Parts, trim:Parts, light:Parts){
   body.box(deepBlue,[0,1.347,1.975],[2.025,.046,.024],.01)
 }
 
+// Perforations and the swept steel band rotate with the rim. Keep the outer
+// face behind the spokes so switching rim styles retains the same brake fit.
+function rotor(wheel:Parts) {
+  wheel.cyl(0x8793a5,[.139,0,0],.212,.009,true)
+  for(let i=0;i<24;i++){
+    const a=i*PI/12
+    wheel.patch(0x26334c,1,1,(u,v)=>{
+      const r=.17+.02*v,t=a+.059*u+.043*v
+      return [.144,r*cos(t),r*sin(t)]
+    },true)
+  }
+  wheel.cyl(0x30394d,[.144,0,0],.119,.003,true)
+}
+
+function brakeCaliper() {
+  const brake=new Parts()
+  // The top of each spoke is at x >= .165. Fit between that and the disc.
+  brake.patch(0xf13726,3,12,(u,v)=>{
+    const a=(u-.5)*.96,r=.139+.089*v-.018*(2*u-1)**2
+    return [.149+.006*sin(PI*v),r*sin(a),r*cos(a)]
+  })
+  brake.box(0x87132a,[.149,0,.223],[.009,.087,.014])
+  brake.box(0xffc68e,[.156,0,.19],[.002,.085,.008])
+  return brake.bake()
+}
+
 /** Interchangeable wheel assemblies. +X faces out; all variants retain the
  * stock tyre datum so steering, smoke and contact shadows stay aligned. */
 export function createRimGeometry(style:number,compact=false) {
@@ -284,15 +313,7 @@ export function createRimGeometry(style:number,compact=false) {
   wheel.ring(lip,[.155,0,0],.268,.014,true)
   if(!compact){
     wheel.ring(alloy,[.159,0,0],.282,.004,true)
-    // Vent holes rotate with the brake disc, never with a static caliper.
-    wheel.cyl(0x687282,[.139,0,0],.205,.009,true)
-    for(let i=0;i<20;i++){
-      const a=i*PI/10
-      wheel.patch(0x273754,1,1,(u,v)=>{
-        const r=.174+.014*v,t=a+.078*u
-        return [.144,r*cos(t),r*sin(t)]
-      },true)
-    }
+    rotor(wheel)
   }
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
@@ -333,6 +354,7 @@ function rims(compact:boolean,id:number) {
   wheel.ring(0x384054,[.126,0,0],.245,.022,true)
   wheel.ring(id===88?0x12ecff:finish,[.142,0,0],.268,id===88?.02:.013,true)
   wheel.ring(id===88?0xa5ffff:id===39?0xff5787:alloy,[.153,0,0],.281,.005,true)
+  if(!compact)rotor(wheel)
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
     const rake=id===31?.47:id===56?.22:0
@@ -401,7 +423,6 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   jets.name='jets'
   jets.position.set(0,.313,2.313)
   body.add(jets)
-  const pos:number[]=[],rgba:number[]=[],index:number[]=[]
   for(const side of sides){
     for(const x of compact?[]:model.tailLights){
       const light=new THREE.Sprite(rear)
@@ -414,25 +435,8 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
     halo.position.set(side*.29,.313,2.36)
     halo.scale.setScalar(.64)
     body.add(halo)
-    // Thin luminous core, cyan sheath and three increasingly diffuse outer layers.
-    for(const width of compact?[.05,.115]:[.036,.082,.117,.16,.209]){
-      const core=width<.05
-      const offset=pos.length/3
-      for(let j=0;j<=8;j++)for(let i=0;i<=12;i++){
-        const t=j/8, angle=i*PI/6
-        const r=width*(1+.24*sin(PI*t)-.87*t)*Math.min(1,.075/width+5*t)
-        const opacity=core?.89:.58*(.082/width)**2.47
-        pos.push(side*(.29+.08*t)+cos(angle)*r,sin(angle)*r,t*(core?.68:1))
-        rgba.push(core?.73:0,core?1:.67,1,(1-t)*opacity)
-        const a=offset+j*13+i
-        if(i<12&&j<8) index.push(a,a+1,a+13,a+1,a+14,a+13)
-      }
-    }
   }
-  const tubes=new THREE.BufferGeometry()
-  tubes.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
-  tubes.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4))
-  tubes.setIndex(index)
+  const tubes=createPlumeGeometry(compact)
   const plume=new THREE.MeshBasicMaterial({
     vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
   })
@@ -452,13 +456,40 @@ export function createCar(palette?:readonly [number,number,number], ghost=false,
 }
 
 /** Preview, player and traffic models use the same authored silhouette. */
-export function createRaceCar(id=7,color?:number,compact=false,ghost=false,mode:'race'|'showroom'='race') {
+export function createRaceCar(id=7,color?:number,compact=false,ghost:boolean|'official'=false,mode:'race'|'showroom'='race') {
   const model=shapeCar(id)
   const palette:readonly[number,number,number]|undefined=model.id===7&&color!==undefined?[color,cobalt,amber]:undefined
-  return assemble(model,compact||ghost,ghost,color,palette,7,mode==='race')
+  return assemble(model,compact||!!ghost,ghost,color,palette,7,mode==='race')
 }
 
-function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
+// A Fresnel rim and subtle screen-space scan lines distinguish the official
+// demonstration even on bright tracks. No extra model or postprocessing pass.
+function hologram(){
+  return new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      varying float rim;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.0);
+        vec3 n=normalize(normalMatrix*normal);
+        float edge=1.0-clamp(abs(dot(n,normalize(-p.xyz))),0.0,1.0);
+        rim=edge*edge;
+        gl_Position=projectionMatrix*p;
+      }
+    `,
+    fragmentShader:`
+      varying float rim;
+      void main(){
+        float scan=0.06*step(3.0,mod(gl_FragCoord.y,4.0));
+        vec3 color=mix(vec3(0.0,0.35,0.85),vec3(0.35,1.0,1.0),rim);
+        gl_FragColor=vec4(color+scan,0.27+0.59*rim+scan);
+        #include <colorspace_fragment>
+      }
+    `
+  })
+}
+
+function assemble(model:Model, compact:boolean, ghost:boolean|'official', color?:number,
                   palette?:readonly[number,number,number], number=7, driver=true) {
   const root=new THREE.Group(), chassis=new THREE.Group()
   root.name=model.name
@@ -485,14 +516,15 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
     vertexColors:true,roughness,metalness,side:THREE.DoubleSide,
   })
   const bare=finish(.51,.16)
-  const glass=finish(.155,.38)
+  const glass=finish(compact?.155:.095,compact?.38:.48)
   if(model.id===16||model.id===28||model.id===35||model.id===53){
     glass.transparent=true
     glass.opacity=model.id===16?.42:.81
     glass.depthWrite=model.id!==16
   }
+  const coat=coachworkFinish(model.id,compact)
   chassis.add(
-    new THREE.Mesh(paint.bake(palette),[39,28,35,53,81].includes(model.id)?finish(.206,.156):finish(.26,.08)),
+    new THREE.Mesh(paint.bake(palette),coat),
     new THREE.Mesh(blackwork.bake(),bare),
     new THREE.Mesh(windows.bake(),glass),
     new THREE.Mesh(lighting.bake(),new THREE.MeshBasicMaterial({vertexColors:true})),
@@ -500,41 +532,56 @@ function assemble(model:Model, compact:boolean, ghost:boolean, color?:number,
   chassis.children.forEach((mesh,i)=>mesh.name=['paint','trim','glass','lamps'][i])
   const wheels:THREE.Mesh[]=[]
   const wheelGeo=rims(compact,model.id)
+  const caliper=compact?undefined:brakeCaliper()
+  const wheelMaterial=compact?bare:finish(.35,.31)
   for(const axis of sides)for(const side of sides) {
-    const wheel=new THREE.Mesh(wheelGeo,bare)
+    const wheel=new THREE.Mesh(wheelGeo,wheelMaterial)
     wheel.name='wheel'
     wheel.position.set(side*.862,rw,axis>0?axle:model.frontAxle)
     wheel.rotation.order='YXZ'
     wheel.scale.x=side
+    if(caliper){
+      const fixed=new THREE.Mesh(caliper,bare)
+      fixed.name='caliper'
+      wheel.add(fixed)
+    }
     wheels.push(wheel)
     root.add(wheel)
   }
   const flames=ghost?()=>{}:effects(root,chassis,compact,model)
   if(ghost){
-    const shell=new THREE.MeshBasicMaterial({color:0x29e2ff,transparent:true,depthWrite:false,opacity:.32})
+    const shell=ghost==='official'?hologram():new THREE.MeshBasicMaterial({color:0x29e2ff,transparent:true,depthWrite:false,opacity:.32})
     const ghostGlass=new THREE.MeshBasicMaterial({color:0xd7ffff,transparent:true,depthWrite:false,opacity:.24})
+    const lamps=ghost==='official'?new THREE.MeshBasicMaterial({color:0xcbffff,transparent:true,depthWrite:false,opacity:.8}):ghostGlass
     const surfaces=chassis.children.slice()
     root.traverse(obj=>{
       if(obj instanceof THREE.Mesh){
-        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:ghostGlass
+        obj.material=surfaces[0]===obj||surfaces[1]===obj?shell:surfaces[3]===obj?lamps:ghostGlass
       }
     })
   }
-  let time=0, steerAngle=0, spin=0
-  function update(dt:number,speed:number,steer:number,boost:number,drift:number){
+  const pose=suspension()
+  let time=0,spin=0
+  function update(dt:number,speed:number,steer:number,boost:number,drift:number,slip?:number){
     time+=dt
     spin=(spin-speed*dt/rw)%(2*PI)
-    steerAngle=THREE.MathUtils.damp(steerAngle,-steer*.32+drift*.45,15,dt)
+    const {steering,roll,pitch,heave}=pose(dt,speed,steer,boost,drift,slip)
     for(const wheel of wheels){
       wheel.rotation.x=spin
-      if(wheel.position.z<0) wheel.rotation.y=steerAngle
+      const front=wheel.position.z<0
+      if(front)wheel.rotation.y=steering
+      // Counter-rotate only the caliper. It still follows the steering knuckle.
+      if(caliper)wheel.children[0].rotation.x=(front?0:PI)-spin
     }
-    const v=clamp01(speed/31)
-    chassis.rotation.z=THREE.MathUtils.damp(chassis.rotation.z,(steer*.019+drift*.013)*v,8,dt)
-    chassis.rotation.x=THREE.MathUtils.damp(chassis.rotation.x,.009*boost,10,dt)
-    chassis.position.y=.0026*v*sin(time*35)
+    chassis.rotation.z=roll
+    chassis.rotation.x=pitch
+    chassis.position.y=heave
     flames(time,speed,boost)
   }
   update(0,0,0,0,0)
-  return {root,update}
+  const reflections=!compact&&driver?raceReflections(coat,glass):undefined
+  return {root,update,
+    setEnvironment:reflections?.setEnvironment??(()=>{}),
+    setQuality:reflections?.setQuality??(()=>{}),
+  }
 }

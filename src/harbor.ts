@@ -1,60 +1,12 @@
 import * as THREE from 'three'
 import type {CourseId} from './catalog.ts'
 import type {Shortcut} from './tour.ts'
+import {createCourse,ROAD_HALF_WIDTH as W,type Frame} from './track-layout.ts'
+import {GRID} from './race.ts'
+export {createCourse,type Frame} from './track-layout.ts'
 
-export type Frame = { x:number, z:number, tx:number, tz:number, y?:number, grade?:number }
-type Segment = Frame & { s:number, distance:number, k:number }
 type Course = ReturnType<typeof createCourse>
 const TAU = Math.PI*2
-const W = 10
-
-/** Tangent lines and circular arcs. Distances, radii and offsets are in metres. */
-export function createCourse(corners = [
-    [0,-245,86], [280,-245,110], [410,-410,82], [680,-410,72],
-    [585,-115,84], [415,-110,68], [345,130,83], [0,130,80],
-  ]) {
-  const segments: Segment[] = []
-  let length = 0, px = 0, pz = 0
-  function add(x:number,z:number,tx:number,tz:number,k:number,distance:number) {
-    segments.push({s:length,x,z,tx,tz,distance,k})
-    length += distance
-  }
-  corners.forEach(([x,z,r],i)=>{
-    const [ax,az] = corners[(i+corners.length-1)%corners.length]
-    const [bx,bz] = corners[(i+1)%corners.length]
-    const a = Math.atan2(z-az,x-ax), b = Math.atan2(bz-z,bx-x)
-    const turn = Math.atan2(Math.sin(b-a),Math.cos(b-a))
-    const cut = r*Math.tan(Math.abs(turn)/2)
-    const tx = Math.cos(a), tz = Math.sin(a)
-    const sx = x-tx*cut, sz = z-tz*cut
-    add(px,pz,tx,tz,0,Math.hypot(px-sx,pz-sz))
-    add(sx,sz,tx,tz,Math.sign(turn)/r,Math.abs(turn)*r)
-    px=x+Math.cos(b)*cut
-    pz=z+Math.sin(b)*cut
-  })
-  add(px,pz,0,-1,0,Math.hypot(px,pz))
-  function locate(s:number) {
-    let i=0
-    while(i<segments.length-1 && s>=segments[i+1].s) ++i
-    return segments[i]
-  }
-  function sample(s:number): Frame {
-    s=((s%length)+length)%length
-    const seg=locate(s)
-    const d=s-seg.s, {x,z,tx,tz,k}=seg
-    if (!k) return {x:x+d*tx,z:z+d*tz,tx,tz}
-    const co=Math.cos(k*d), si=Math.sin(k*d)
-    const vx=tx*co-tz*si, vz=tz*co+tx*si
-    return {x:x+(vz-tz)/k,z:z+(tx-vx)/k,tx:vx,tz:vz}
-  }
-  function glowSide(s:number) {
-    s=((s%length)+length)%length
-    const seg=locate(s)
-    const u=(s-seg.s)/seg.distance
-    return (u>0.16 && u<0.84) ? Math.sign(seg.k) : 0
-  }
-  return {sample,glowSide,length,halfWidth:W,segments}
-}
 
 export type Point = [number,number,number]
 export const at=(f:Frame,d:number,y:number,a=0):Point=>[f.x-f.tz*d+f.tx*a,y+(f.y??0)+a*(f.grade??0),f.z+f.tx*d+f.tz*a]
@@ -145,17 +97,26 @@ export function paint(w:number,h:number,fn:(brush:CanvasRenderingContext2D)=>voi
 function asphalt(spring=false) {
   return paint(1024,1024,c=>{
     const r=seeded()
+    // A few broad, weathered tyre paths in the same asphalt atlas. Bake
+    // transverse colour variation once, not per texel or per frame.
+    const wear=Float32Array.from({length:1024},(_,x)=>{
+      const u=x/1024, lane=u*3%1
+      const wheel=Math.abs(lane-.5)-.14
+      return 82+3*Math.cos(u*TAU*3)+Math.sin(x*.86)
+        -24*Math.exp(-Math.min(u,1-u)*31)-5.2*Math.exp(-wheel*wheel*180)
+    })
     const im=c.createImageData(1024,1024)
     for(let y=0;y<1024;y++) for(let x=0;x<1024;x++) {
-      const u=x/1024, i=(x+1024*y)*4
-      const grain=12*(r()+r()-1)+3*Math.cos(u*TAU*3)+Math.sin(x*.86)
-      const val=82+grain-24*Math.exp(-Math.min(u,1-u)*31)
+      const i=(x+1024*y)*4
+      const val=wear[x]+16*(r()+r()-1)
       im.data[i]=val; im.data[i+1]=val+8; im.data[i+2]=val+28;im.data[i+3]=255
     }
     c.putImageData(im,0,0)
-    for(let i=0;i<650;i++) {
-      c.fillStyle=r()<.5?'#0813300a':'#eaf8ff09'
-      c.fillRect(r()*1024,r()*1024,1+r()*3,r()*90)
+    for(let i=0;i<900;i++) {
+      c.fillStyle=r()<.5?'#0813300e':'#eaf8ff0c'
+      const x=r()*1024,y=r()*1024,w=1+r()*3,h=r()*105
+      c.fillRect(x,y,w,h)
+      if(y+h>1024)c.fillRect(x,y-1024,w,h)
     }
     if(spring)for(let i=0;i<620;i++){
       const x=58+Math.pow(r(),3)*230
@@ -352,6 +313,17 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       }
     }
   }
+  // The six starting boxes share the road furniture batch and actual grid.
+  for(const [s,lane] of GRID){
+    const f=sample(s)
+    const p=(x:number,a:number)=>at(f,lane+x,.019,a)
+    b.quad(p(-1.54,2.42),p(1.54,2.42),p(1.54,2.55),p(-1.54,2.55),white,.91)
+    for(const side of [-1,1]){
+      const u=1.54*side,v=1.42*side
+      b.quad(p(u,2.42),p(v,2.42),p(v,.72),p(u,.72),white,.82)
+      b.quad(p(u,-1.5),p(v,-1.5),p(v,-2.35),p(u,-2.35),white,.82)
+    }
+  }
   for(let i=0;i<30;i++)for(let row=0;row<3;row++) {
     const x=-9+i*.6,z=row*.6-.90
     const y=sample(-z).y??0, y2=sample(-z-.6).y??0
@@ -373,16 +345,22 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
     panels.uv.push(0,low,1,low,1,high,0,high)
   }
   const pavement=ground.draw(scene,asphalt(spring))
+  pavement.name='road-surface'
   // Keep the sun glint in world space as the car turns. On the bridge the
   // light comes from the rail and the small amber markers every five metres.
-  if(sunset || night)pavement.material.onBeforeCompile=shader=>{
+  if(sunset || night || theme==='harbor'||theme==='skyway')pavement.material.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 roadPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n roadPoint=position;')
     shader.fragmentShader='varying vec3 roadPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 ray=normalize(roadPoint-cameraPosition);
       float grain=clamp(.47+diffuseColor.b*3.,.6,1.25);
-      ${sunset?`
+      ${!night&&!sunset?`
+        float sun=max(0.,dot(ray,normalize(vec3(-.41,-.19,-1.))));
+        float rim=1.-smoothstep(.01,.10,min(vMapUv.x,1.-vMapUv.x));
+        diffuseColor.rgb*=1.-.22*rim;
+        diffuseColor.rgb+=grain*vec3(.145,.098,.058)*pow(sun,36.);
+      `:sunset?`
         vec3 reflection=normalize(vec3(-.36,-.105,-1.));
         float sun=max(0.,dot(ray,reflection));
         diffuseColor.rgb+=grain*vec3(.99,.31,.06)*(.21*pow(sun,20.)+.55*pow(sun,190.));
@@ -427,7 +405,7 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       }
       c.fillStyle='#efffff'; c.textAlign='center'
       c.font='1000 130px "Arial Black", Arial, sans-serif'
-      c.fillText(text,1024,144)
+      c.fillText(text,1024,144,900)
       for(const x of [452,1490]) {
         c.fillStyle='#ffcb16'
         c.fillRect(x,55,35,86);c.fillRect(x+56,55,35,86)
@@ -618,8 +596,14 @@ export function islandBuilder(b:Batch,r:()=>number) {
       const light=.74+.28*Math.sin(t-1.21)
       for(let j=0;j<3;j++){
         const c=j<(far?1:2)?stone:green
-        b.tri(l[j],l[j+1],right[j],c,light*(.93+r()*.2))
-        b.tri(l[j+1],right[j+1],right[j],c,light*(.78+r()*.21))
+        // Directional bounce and ledge shadows use existing vertex colours.
+        // Preserve the random sequence used to place all subsequent props.
+        const a=light*(.93+r()*.2),d=light*(.78+r()*.21)
+        const edge=j===0?.55:j===1?.78:.83
+        const start=b.pos.length/3
+        b.vertex(l[j],c,a*edge);b.vertex(l[j+1],c,a);b.vertex(right[j],c,a*edge)
+        b.vertex(l[j+1],c,d);b.vertex(right[j+1],c,d);b.vertex(right[j],c,d*edge)
+        b.indices.push(start,start+1,start+2,start+3,start+4,start+5)
       }
       b.tri(l[3],right[3],[x,y,z],green,.9+r()*.1)
     }

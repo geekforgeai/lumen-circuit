@@ -7,6 +7,7 @@ import {createServer} from 'node:http'
 import {chromium} from 'playwright-core'
 import {WebSocket} from 'ws'
 import {attachSignal,createLanDirectory} from '../signal.mjs'
+import {paceSoftwareFrames} from './ci-render.mjs'
 
 const html=await readFile(new URL('../dist/逐光环线.html',import.meta.url),'utf8')
 assert.doesNotMatch(html,/<meta name="lumen-(?:server|relay)"/)
@@ -41,6 +42,7 @@ async function client(browser,role){
   const page=await browser.newPage({hasTouch:mobile,isMobile:mobile,deviceScaleFactor:process.env.CI?0.3:0.65,
     viewport:mobile?{width:390,height:844}:{width:1152,height:648}})
   page.setDefaultTimeout(20000)
+  if(!mobile)await paceSoftwareFrames(page)
   page.on('pageerror',e=>errors.push(role+': '+e.message))
   await page.route('**/*',route=>{
     if(new URL(route.request().url()).origin===base)return route.continue()
@@ -106,20 +108,26 @@ async function pair(h,phone){
   assert.ok(await h.isDisabled('#roomQuick')&&await h.isDisabled('#roomPublic'))
 }
 
-async function driving(p){
+async function gridPosition(p){
   await p.waitForSelector('#race',{timeout:45000})
   await p.locator('#position').filter({hasText:/[12]\s*\/\s*2/}).waitFor()
   const rival=p.locator('#map [data-racer]:visible')
-  const start=await rival.evaluate(d=>[d.cx.baseVal.value,d.cy.baseVal.value])
-  await p.keyboard.down('ArrowUp')
+  return rival.evaluate(d=>[d.cx.baseVal.value,d.cy.baseVal.value])
+}
+
+async function driving(...players){
+  // Wait for both initial positions. Releasing the first driver's key as
+  // soon as its own check passes can strand the other at a static marker.
+  const starts=await Promise.all(players.map(gridPosition))
   try{
-    await p.waitForFunction(([x,y])=>{
+    await Promise.all(players.map(p=>p.keyboard.down('ArrowUp')))
+    await Promise.all(players.map((p,i)=>p.waitForFunction(([x,y])=>{
       const d=Array.from(document.querySelectorAll('#map [data-racer]')).find(el=>el.getClientRects().length)
       return d&&Math.hypot(d.cx.baseVal.value-x,d.cy.baseVal.value-y)>1&&
         Number(document.querySelector('#km').textContent)>35
-    },start,{timeout:30000,polling:100})
-  }finally{await p.keyboard.up('ArrowUp')}
-  assert.equal(await rival.count(),1)
+    },starts[i],{timeout:30000,polling:100})))
+  }finally{await Promise.all(players.map(p=>p.keyboard.up('ArrowUp')))}
+  for(const p of players)assert.equal(await p.locator('#map [data-racer]:visible').count(),1)
 }
 
 async function race(h,phone,g){
@@ -147,7 +155,7 @@ async function race(h,phone,g){
   const sent=()=>Promise.all([phone,g].map(p=>p.evaluate(()=>window.rtcSent)))
   const before=await sent()
   await h.click('#roomStart:enabled')
-  await Promise.all([driving(h),driving(g)])
+  await driving(h,g)
   assert.ok((await sent()).every((n,i)=>n>before[i]),'both RTC endpoints must send during the race')
   assert.ok(await phone.isHidden('#race'))
   assert.ok(await phone.isVisible('#phoneAssist[open]'))

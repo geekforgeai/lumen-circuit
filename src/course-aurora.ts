@@ -60,9 +60,13 @@ function aquarium(){
   })
 }
 
+const tunnel={start:244,spacing:14,count:20}
+export function insidePassage(s:number){
+  return s>=tunnel.start&&s<=tunnel.start+tunnel.spacing*tunnel.count
+}
 function passage(scene:T.Scene,route:Circuit,b:Batch){
   const panels=new Batch(),fish=new Batch(),random=seeded()
-  const start=244,spacing=14,count=20,steps=9
+  const {start,spacing,count}=tunnel,steps=9
   for(let j=0;j<=count;j++){
     const frame=route.sample(start+j*spacing),next=route.sample(start+(j+1)*spacing)
     const gate=j===0||j===count

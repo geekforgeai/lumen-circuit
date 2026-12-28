@@ -10,12 +10,12 @@ import { createRaceCar } from './car'
 import { createDrive } from './drive'
 import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
+import { createBridgeRain } from './bridge-rain'
+import { MobileFrames } from './render-budget'
+import { angleGap,ChaseMotion } from './chase-motion'
+import type { FinishFrame } from './finish-take'
+import { gridCamera,finishCamera } from './race-film'
 import skyURL from './assets/sky.png'
-
-// The road tangent and the two local angles may each wrap at ±π.
-function angleGap(from:number,to:number) {
-  return Math.atan2(Math.sin(to-from),Math.cos(to-from))
-}
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   const sunset=course==='port'||course==='bazaar'||course==='hanami'||course==='caldera'
@@ -71,6 +71,22 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
         diffuseColor.rgb=color;
       `)
     }
+  }else{
+    // Broad daylight and the small solar disc live in the existing sky
+    // draw. Use a world-space direction, never a screen-space lens flare.
+    sky.material.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 skyRay;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n skyRay=position;')
+      shader.fragmentShader='varying vec3 skyRay;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        vec3 ray=normalize(skyRay);
+        vec3 sun=normalize(vec3(-.41,.19,-1.));
+        vec3 delta=ray-sun;
+        float halo=1./(1.+dot(delta,delta)*650.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.82,1.),.17*(1.-smoothstep(.0,.18,ray.y)));
+        diffuseColor.rgb+=vec3(1.,.71,.37)*halo*(.56+2.6*halo*halo*halo);
+      `)
+    }
   }
   sky.renderOrder=-100
   scene.add(sky)
@@ -122,36 +138,51 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock) {
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true) {
+  const mobile=matchMedia('(pointer:coarse)').matches
+  const frames=mobile?new MobileFrames():undefined
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:mobile?'default':'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
   const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course==='practice'?'harbor':course)
-  const track=course==='practice'?{...createTrainingCourse(),update:()=>{}}:buildCourse(scene,course)
+  const circuit=course==='practice'?undefined:buildCourse(scene,course)
+  const track=circuit??{...createTrainingCourse(),update:()=>{}}
   if(course==='practice')trainingScenery(scene,track)
   const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
   const car=createRaceCar(model,paint)
   fitKit(car.root,kit)
+  car.setEnvironment(course,sky.material.map)
   scene.add(car.root)
-  const fx=createEffects(scene,car.root,kit.flame)
+  const fx=createEffects(scene,car.root,kit.flame,mobile)
+  const weather=course==='bridge'&&rain&&circuit?createBridgeRain(scene,camera,circuit,car.root):undefined
+  fx.setWet(!!weather)
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
   const traffic=(value:Traffic[])=>{others=value}
-  let visualTime=0, fov=48, turn=0, scale=1, lean=0
-  let chaseYaw:number|undefined
+  let visualTime=0,scale=1,apexLift:number|undefined
+  const chase=new ChaseMotion()
   function resize() {
+    frames?.reset()
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
     const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(2150000/(w*h))) * scale
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w,h,false)
+    // Allocate the drawing buffer once per change, even when both the
+    // viewport and the desired pixel density changed during rotation.
+    if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)||renderer.getPixelRatio()!==ratio)
+      renderer.setDrawingBufferSize(w,h,ratio)
     camera.aspect=w/h
     camera.updateProjectionMatrix()
   }
-  function render(dt:number,frame?:TrainingFrame,overhead=false) {
+  function render(dt:number,frame?:TrainingFrame,overhead=false,grid?:number) {
+    if(frames&&!frame){
+      const delta=frames.draw(dt,d.elapsed)
+      if(delta===undefined)return
+      dt=delta
+    }
     visualTime+=dt
     const state=frame??d
-    const {s,offset,speed,heading,steer,drift,boost,hit,burstKind,burstFlash}=state
+    const {s,offset,speed,heading,steer,drift,boost}=state
     const p=track.sample(s,offset)
     const yaw=Math.atan2(-p.tx,-p.tz)
     const x=p.x-p.tz*offset,z=p.z+p.tx*offset
@@ -162,40 +193,33 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.rotation.set(grade+state.airPitch,yaw,0,'YXZ')
     placeShadow(car.root,altitude)
     car.root.rotateY(-heading)
-    car.update(dt,speed,steer,boost,drift)
+    const slip=angleGap(state.travelYaw,heading)
+    car.update(dt,speed,steer,boost,drift,slip)
     car.root.updateMatrix()
     fx.update(dt,state)
     track.update(visualTime)
-    // Keep the chase heading stable. A short FOV pulse still reads over sustained nitro.
-    const surge=burstFlash*(burstKind==='combo'?2.4:burstKind==='double'?1.9:1.35)
-    const slip=angleGap(state.travelYaw,heading)
-    const load=state.free?Math.min(1,Math.abs(slip))*Math.min(1,Math.abs(speed)/42):0
+    chase.update(dt,state,yaw,slip,reduce.matches)
+    const {load,fov,back,kick,roll}=chase
     const flight=Math.min(1,altitude*.3)
-    const target=48+flight*4+Math.min(5,Math.abs(speed)*.085)+boost*6.4+surge+load*2.8
-    const t=dt===0?1:1-Math.exp(-dt*9)
-    fov+=(target-fov)*t
-    lean+=(-drift*(.012+.019*load)-lean)*t
-    let a:number
-    if(state.free){
-      // Smooth in world space. The changing track tangent cancels out of
-      // travelYaw when the car follows a straight line through a bend.
-      const targetYaw=yaw-state.travelYaw-(.17+.075*load)*slip
-      if(chaseYaw===undefined || !dt)chaseYaw=targetYaw
-      chaseYaw+=angleGap(chaseYaw,targetYaw)*(1-Math.exp(-dt*13))
-      a=chaseYaw
-    }else{
-      turn+=(heading*.23-turn)*t
-      a=yaw-turn
+    // Keep both the inside kerb and the exit visible during loaded hairpins.
+    // Elevation only: the view still follows travel, never the road heading.
+    let rise=0
+    if(!reduce.matches&&speed>10&&course!=='practice'&&!overhead){
+      const ahead=track.sample(s+Math.min(38,speed*.78),offset)
+      const bend=Math.abs(angleGap(yaw,Math.atan2(-ahead.tx,-ahead.tz)))
+      rise=T.MathUtils.smoothstep(bend,.24,1.2)*(.35+.92*Math.max(load,Math.abs(drift)))
     }
+    if(apexLift===undefined)apexLift=rise
+    else apexLift+=(rise-apexLift)*(1-Math.exp(-dt*(rise>apexLift?4.7:2.9)))
+    let a=chase.yaw
     camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
-    const back=6.58+Math.abs(speed)*.002+boost*.14+load*.48+flight*1.55
-    const kick=Math.sin(visualTime*110)*.042*hit
     const c=track.shortcut
     const forkLift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
     // Look one switchback ahead during the long mountain descent.
-    const lift=forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
-    camera.position.set(x+Math.sin(a)*back,ground+altitude+2.18+flight*.95+lift+kick+boost*.04-grade*back+load*.28,z+Math.cos(a)*back)
+    const lift=apexLift+forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
+    const height=2.18+chase.rise+flight*.95+lift+kick+(reduce.matches?0:chase.boost*.04+load*.28)
+    camera.position.set(x+Math.sin(a)*back,ground+altitude+height-grade*back,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
       const side=(camera.position.z-z)*p.tx-(camera.position.x-x)*p.tz
@@ -206,19 +230,43 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    camera.rotation.set(grade-.163-flight*.09-lift*.066+boost*.014-.023*load,a,lean+kick*.14,'YXZ')
+    const tilt=reduce.matches?0:chase.boost*.014-.023*load
+    camera.rotation.set(grade-.163-flight*.09-lift*.066+tilt,a-chase.pan,roll+kick*.14,'YXZ')
     if(overhead){
       camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
     }
+    if(grid!==undefined)gridCamera(camera,track,state,grid)
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
+    weather?.update(dt,speed,scale)
     renderTraffic(frame?[]:others,state,dt)
     renderer.render(scene,camera)
   }
+  // A short tracking pan from the open side of the finish straight. Sample
+  // the real road grade and stay inside the barriers even near the rail.
+  function photo(dt:number,frame:FinishFrame,record=false){
+    const {player:q,others:pack}=frame
+    const p=track.sample(q.s,q.offset),y=(p.y??0)+(q.airHeight??0)
+    const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset
+    car.root.position.set(x,y,z)
+    car.root.rotation.set(Math.atan(p.grade??0)+(q.airPitch??0),Math.atan2(-p.tx,-p.tz),0,'YXZ')
+    car.root.rotateY(-q.heading)
+    placeShadow(car.root,q.airHeight??0)
+    car.update(dt,q.speed,q.steer,q.boost,q.drift)
+    finishCamera(camera,track,frame,record)
+    camera.updateMatrixWorld()
+    sky.position.copy(camera.position)
+    track.update(visualTime+=dt)
+    weather?.update(dt,q.speed,scale)
+    renderTraffic(pack,q,dt,true)
+    renderer.render(scene,camera)
+  }
   function resetView(){
-    fov=48;turn=lean=0;chaseYaw=undefined
+    frames?.reset()
+    apexLift=undefined;chase.reset()
     fx.reset()
+    weather?.reset()
   }
   function reset(respawn? :()=>void) {
     if(respawn) respawn()
@@ -227,10 +275,16 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     traces.hide()
     render(0)
   }
-  function setScale(n:number){ if(n!==scale){ scale=n;resize() } }
+  function setScale(n:number){
+    fx.setQuality(n)
+    car.setQuality(n)
+    if(n!==scale){ scale=n;resize() }
+  }
+  // prepareWorld sets the chosen quality and handling, then calls reset().
+  // Drawing here as well used to submit a redundant full-size startup frame.
   resize()
-  reset()
   function dispose(){
+    weather?.dispose()
     const textures=new Set<T.Texture>()
     const materials=new Set<T.Material>()
     const geometries=new Set<T.BufferGeometry>()
@@ -251,5 +305,5 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     renderer.resetState()
     renderer.dispose()
   }
-  return {drive:d,track,render,resize,setScale,reset,resetView,traces,traffic,course,model,paint,kit:kitId(kit),dispose}
+  return {drive:d,track,render,photo,resize,setScale,reset,resetView,traces,traffic,course,model,paint,kit:kitId(kit),rain,dispose}
 }

@@ -1,51 +1,55 @@
 /* The garage keeps its controls on a single lower rail; the two social
    shortcuts share the existing sound and fullscreen toolbar. */
-#socialBar,#socialDock{display:flex;align-items:center;gap:1rem}
-#socialBar .ico{width:auto;gap:.7rem;padding:0 1.2rem;font-weight:950;white-space:nowrap}
+#socialBar,#socialDock{display:flex;align-items:center;gap:var(--tool-gap)}
+#socialBar .ico{width:auto;gap:.7rem;padding:0 1.2rem;font-size:max(13px,1.74rem);font-weight:850;white-space:nowrap}
 #socialBar bdi{max-width:13rem;overflow:hidden;text-overflow:ellipsis}
-#socialMe img{height:130%;width:auto;transform:skew(17deg);margin-left:-.55rem}
+#socialMe img{height:110%;width:auto;transform:skew(14deg);margin-left:-.55rem}
 .sv-avatar{border:solid max(1px,.14rem) #9dedff;border-radius:50%;object-fit:cover;aspect-ratio:1;background:#0d284c}
-#socialFriends svg{width:2.2rem}
+#socialFriends svg{width:max(16px,2.2rem)}
 #socialFriends i{width:.6em;height:.6em;background:#2eff67;border-radius:50%}
 #socialFriends.sv-disconnected i{background:#90a6bf}
 #socialFriends.sv-pending:after{content:"";position:absolute;right:-.38em;top:-.34em;width:.7em;height:.7em;background:var(--y);border-radius:50%;border:solid .12em #082040}
-#socialDock{position:absolute;z-index:1;bottom:max(4.8%,var(--safe-bottom));left:max(3.5%,var(--safe-left));right:max(3%,var(--safe-right));justify-content:space-between}
+#socialDock{position:absolute;z-index:1;bottom:var(--dock-bottom);left:max(3.5%,var(--safe-left));right:var(--tool-right);justify-content:space-between}
 #socialDock .garage-tools,#socialDock .identity{position:static;transform:none}
-#socialDock #handling{height:max(32px,3.6rem)}
 #socialDock #chooseTrack{font-size:0;width:max(30px,3.5rem);padding:0;margin-right:-.76rem;border-right:0;border-radius:.35rem 0 0 .35rem}
 #socialDock #chooseTrack svg{width:67%;transform:skew(15deg)}
 #socialDock #trackBadge{border-left:none;padding-left:.5rem;border-radius:0 .35rem .35rem 0}
 #garage #startTip{display:none}
-#garage #actions{top:29%;gap:1.25rem;left:max(4.2%,var(--safe-left))}
-#garage #actions button:not(.yellow){height:5.05rem;font-size:2.3rem}
 #garage .logo{top:3%;left:max(3.2%,var(--safe-left))}
 #garage.sv-shift :is(#actions,#socialDock),#garage.sv-shift~#utilities{visibility:hidden}
-#backdrop,#lobbyCar{transition:transform .28s ease-out}
+@media(prefers-reduced-motion:no-preference){#backdrop,#lobbyCar{transition:transform .2s ease-out}}
 #garage.sv-shift :is(#backdrop,#lobbyCar){transform:translateX(-32vw)}
 #garage.sv-shift:after{opacity:.15}
 @media(max-width:920px){
-  #socialDock #handling button{font-size:max(10px,1.33rem);padding:0 .64em}
-  #socialDock .garage-tools button{width:10.5rem;font-size:max(10px,1.44rem);gap:.38rem}
+  #socialDock #handling button{font-size:max(11px,1.33rem);padding:0 .64em}
+  #socialDock .garage-tools button{width:max(76px,10.5rem);font-size:max(11px,1.44rem);gap:.38rem}
   #socialDock #stats{width:max(30px,4.8rem)}
-  #socialDock #trackBadge{font-size:max(10px,1.4rem)}
+  #socialDock #trackBadge{font-size:max(11px,1.4rem)}
   #socialDock #carBadge{font-size:max(11px,1.55rem)}
 }
 @media(max-width:700px){
-  #socialDock .garage-tools button{font-size:0;width:6.3rem}
+  #socialDock .garage-tools button{font-size:0;width:max(36px,6.3rem)}
   #socialDock .garage-tools svg{width:62%}
-  #socialDock #handling button{font-size:10px;padding:0 .48em}
+  #socialDock #handling button{font-size:11px;padding:0 .48em}
   #socialBar .ico{font-size:max(12px,2.1rem)}
   #socialBar bdi{max-width:12rem}
-  #socialBar,#utilities{gap:1.4rem}
+}
+@media(max-width:620px){
+  #socialDock .identity button{padding:0 .5rem}
+  #socialDock #trackBadge{font-size:10px}
+  #socialDock #handling button{font-size:10px}
 }
 @media(max-width:560px){
-  #socialDock .identity button{padding:0 .5rem}
   #socialDock #handling{position:absolute;right:0;bottom:calc(100% + 1rem)}
+  #socialBar bdi{display:none}
+  #socialMe img{margin:0}
+}
+@media(max-width:480px){
+  #socialBar .ico{padding:0 .6rem}
+  #socialFriends svg{display:none}
 }
 @media(max-aspect-ratio:14/10){
   #garage .logo{top:9%}
-  #garage #actions{top:31%;gap:1.7rem}
-  #garage #actions button:not(.yellow){height:5.8rem}
 }
 
 /* All networking and profile data stay outside the presentation layer.
@@ -82,6 +86,7 @@
 .sv-nudge{position:absolute;top:max(.75rem,var(--safe-top));left:50%;transform:translateX(-50%) skew(-12deg);z-index:5;min-height:34px;
   color:#06183a;background:var(--y);padding:.65em 1.4em;font-size:max(12px,1.5rem);border-radius:.4rem;box-shadow:0 .2rem 1rem #0010318c}
 #socialDialog[data-waiting] .sv-body:after{content:'';position:absolute;top:0;left:0;width:100%;height:max(2px,.28rem);background:var(--y);animation:loading .8s infinite alternate;transform-origin:left}
+@media(prefers-reduced-motion:reduce){#socialDialog[data-waiting] .sv-body:after{animation:none}}
 .sv-state{display:inline-flex;align-items:center;gap:.48em;font-size:1.68rem;font-weight:800;white-space:nowrap}
 .sv-state:before{content:'';width:.64em;height:.64em;border-radius:50%;background:#1df747;box-shadow:0 0 .6em #26fb5840}
 .sv-state[data-state=racing]:before{background:#ff9b00}

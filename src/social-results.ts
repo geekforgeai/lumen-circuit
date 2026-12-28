@@ -178,7 +178,7 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
     }
   }
   function keydown(e:KeyboardEvent){
-    if(document.querySelector('dialog[open]')||e.altKey||e.metaKey||e.ctrlKey)return
+    if(e.defaultPrevented||document.querySelector('dialog[open]')||e.altKey||e.metaKey||e.ctrlKey)return
     if(e.code==='Escape'){
       e.preventDefault()
       if(!e.repeat)back()

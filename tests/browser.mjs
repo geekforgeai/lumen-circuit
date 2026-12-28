@@ -4,6 +4,7 @@ import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {chromium} from 'playwright-core'
+import {freezeAtCountdown} from './race-clock.mjs'
 await mkdir('.review',{recursive:true})
 const browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headless:true,args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
 const url=pathToFileURL(resolve('dist/逐光环线.html')).href
@@ -14,6 +15,7 @@ async function open(mobile){
   const p=await browser.newPage({
     viewport:mobile?{width:844,height:390}:{width:1280,height:720},
     deviceScaleFactor:process.env.CI?0.5:1,hasTouch:mobile,isMobile:mobile,
+    reducedMotion:'no-preference',
   })
   p.on('console',msg=>{if(msg.type()==='error'){console.log(msg.text().slice(0,300));faults.push(msg.text())}})
   p.on('pageerror',e=>{faults.push(e.message);console.log(e)})
@@ -23,7 +25,7 @@ async function open(mobile){
     window.requestAnimationFrame=fn=>{
       if(fn.name===undefined) return original(fn)
       if(window.testClock) return window.queue.push(fn)
-      return original(fn)
+      return original(t=>window.testClock?window.queue.push(fn):fn(t))
     }
     window.queue=[]
     window.freeze=()=>{window.testClock=performance.now()}
@@ -76,11 +78,72 @@ const begin=async(p,sprint=false)=>{
     await p.click('#sprint')
     await p.click('[data-level="easy"]')
     await shot(p,'difficulty')
+    await freezeAtCountdown(p)
     await p.click('#choices button:first-child')
   }else await p.locator('#start').click()
   await freezeRace(p)
-  if(sprint)await shot(p,'grid')
-  await step(p,3200)
+  if(sprint){
+    await step(p,500)
+    assert.ok(await p.isVisible('#skipGrid'),'opening shot at 500 ms')
+    assert.equal(await p.locator('#gridShot i:visible').count(),5)
+    assert.equal(await p.textContent('#km'),'0')
+    await shot(p,'grid')
+    const before=await p.textContent('#count')
+    if(await p.evaluate(()=>matchMedia('(pointer:coarse)').matches))await p.tap('#skipGrid')
+    else await p.keyboard.press('Enter')
+    assert.equal(await p.isVisible('#skipGrid'),false)
+    assert.equal(await p.textContent('#count'),before,'skip returns to the same race clock')
+    await step(p,2700)
+  }else{
+    assert.equal(await p.isVisible('#skipGrid'),false,'time trials start immediately')
+    await step(p,3200)
+  }
+}
+async function offlineRank(){
+  const p=await open(false)
+  const external=[]
+  p.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url())})
+  for(const [width,height] of [[812,314],[667,280],[844,390],[667,375],[568,320],[1024,768],[1280,720]]){
+    await p.setViewportSize({width,height})
+    await p.evaluate(()=>document.documentElement.style.setProperty('--safe-bottom',innerHeight<320?'21px':'0px'))
+    const gaps=await p.evaluate(()=>{
+      const rect=id=>document.getElementById(id).getBoundingClientRect()
+      return [rect('socialDock').top-rect('chooseCar').bottom,rect('weeklyRace').top-rect('utilities').bottom]
+    })
+    assert.ok(gaps.every(g=>g>0),'lobby buttons must be separate at '+width+'×'+height+' (gaps '+gaps+')')
+  }
+  await p.evaluate(()=>document.documentElement.style.removeProperty('--safe-bottom'))
+  const act=op=>p.click('#rankView [data-rank="'+op+'"]')
+  await p.click('#assist')
+  await p.click('#rankings')
+  assert.equal(await p.textContent('#rankTitle'),'本机练习')
+  await act('start')
+  await freezeRace(p)
+  await p.keyboard.down('ArrowUp')
+  await step(p,3300)
+  await cruise(p,75000)
+  await p.keyboard.up('ArrowUp')
+  await unfreeze(p)
+  await p.waitForSelector('#rankView[data-page=result]')
+  const time=await p.innerText('.rv-time')
+  assert.equal(await p.locator('.rv-error').count(),0)
+  await p.reload()
+  await p.click('#rankings')
+  assert.equal(await p.innerText('.rv-lap'),time)
+  await act('driver')
+  await act('rival')
+  await freezeRace(p)
+  assert.equal(await p.innerText('#position'),'幽灵挑战')
+  assert.ok((await p.innerText('#compare')).includes(time))
+  await unfreeze(p)
+  await p.click('#pauseRace')
+  await p.locator('#choices button').filter({hasText:'返回榜单'}).click()
+  await act('remove')
+  await act('confirm')
+  await p.locator('.rv-empty').filter({hasText:'还没有车手上榜'}).waitFor()
+  assert.deepEqual(external,[])
+  await p.close()
+  console.log('offline practice lap, reload, ghost playback and withdrawal verified')
 }
 async function desktop(){
   const p=await open(false)
@@ -105,7 +168,9 @@ async function desktop(){
   await shot(p,'guide')
   await p.keyboard.press('Escape')
   await p.click('#audio')
-  await p.click('#audio')
+  await p.click('[data-audio=effects]')
+  await p.click('[data-audio=effects]')
+  await p.click('[data-audio=done]')
   await begin(p)
   console.log('desktop ready')
   await shot(p,'start')
@@ -161,6 +226,8 @@ async function desktop(){
   await p.evaluate(()=>{const id='lumen.harbor.trial.v1',saved=JSON.parse(localStorage.getItem(id));saved.laps++;localStorage.setItem(id,JSON.stringify(saved))})
   await p.keyboard.press('Escape')
   await p.click('#audio')
+  await p.click('[data-audio=effects]')
+  await p.click('[data-audio=done]')
   assert.equal((await readTrial()).laps,result.laps+1)
   await p.reload()
   await p.click('#stats')
@@ -453,6 +520,70 @@ async function touchLayout(p,send){
   await p.tap('#bindingCancel')
   return custom
 }
+async function mobilePacing(){
+  const p=await open(true)
+  await p.setViewportSize({width:568,height:320})
+  const visiblePath=selector=>p.locator(selector).evaluate(path=>getComputedStyle(path).display!=='none')
+  await p.tap('#audio')
+  await p.tap('[data-audio=music]')
+  await p.tap('[data-audio=effects]')
+  await p.tap('[data-audio=done]')
+  assert.ok(await visiblePath('#audio .off')&&!await visiblePath('#audio .wave'))
+  await p.tap('#audio')
+  await p.tap('[data-audio=music]')
+  await p.tap('[data-audio=effects]')
+  await p.tap('[data-audio=done]')
+  assert.ok(await visiblePath('#audio .wave')&&!await visiblePath('#audio .off'))
+  await p.tap('#guide')
+  const content=p.locator('#content')
+  assert.ok(await content.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>0}))
+  await p.tap('#close')
+  await p.tap('#guide')
+  assert.equal(await content.evaluate(el=>el.scrollTop),0)
+  await p.tap('#close')
+  await p.setViewportSize({width:844,height:390})
+  await p.tap('#visuals')
+  for(const key of ['economy','compact'])await p.locator('[data-view="'+key+'"]').nth(1).tap()
+  await p.tap('#choices button')
+  await freezeAtCountdown(p)
+  await p.tap('#start')
+  await freezeRace(p)
+  const sample=await p.evaluate(()=>{
+    for(let i=0;i<24&&document.querySelector('#count').textContent!=='GO!';i++)window.tick(160,160)
+    const canvas=document.querySelector('#world')
+    // Count actual WebGL frame clears in the built game. A 120 Hz
+    // animation clock should still advance one second of 60 Hz physics.
+    const gl=canvas.getContext('webgl2'),clear=gl.clear
+    let draws=0
+    gl.clear=function(mask){if(mask&gl.COLOR_BUFFER_BIT)draws++;return clear.call(this,mask)}
+    for(let i=0;i<120;i++)window.tick(1000/120,16)
+    gl.clear=clear
+    return {draws,km:Number(document.querySelector('#km').textContent),
+      time:document.querySelector('#time').textContent,tip:document.querySelector('#tip').textContent}
+  })
+  assert.ok(sample.draws>=59&&sample.draws<=61,JSON.stringify(sample))
+  assert.match(sample.time,/00:0(0\.9[6789]|1\.00)/)
+  assert.doesNotMatch(sample.tip,/按方向键转向/)
+  assert.ok(sample.km>15)
+  // Both edges of the brake tap occur between ticks.
+  await p.tap('#touch [data-key="KeyS"]')
+  await step(p,17)
+  const slowed=Number(await p.textContent('#km'))
+  assert.ok(slowed<sample.km,'missed short brake tap')
+  await step(p,100)
+  assert.ok(Number(await p.textContent('#km'))>slowed,'brake stayed held')
+  const sizes=await p.evaluate(()=>{
+    const c=document.querySelector('#world'),width=c.width
+    // Recover from the slow countdown, then apply sustained 20 Hz load.
+    for(let i=0;i<65;i++)window.tick(1000/60,20)
+    const before=c.width
+    for(let i=0;i<90;i++)window.tick(50,50)
+    return {width,before,after:c.width}
+  })
+  assert.ok(sizes.after<sizes.before&&Math.abs(sizes.after/sizes.before-.625/.75)<.01,JSON.stringify(sizes))
+  console.log('Mobile 120 Hz draws',sample.draws,'quick brake',sample.km,slowed,'20 Hz drawing buffer widths',sizes)
+  await p.close()
+}
 async function mobile(){
   const p=await open(true)
   const session=await p.context().newCDPSession(p)
@@ -587,13 +718,19 @@ async function showroom(){
     await tap('[data-course="'+id+'"]')
     await tap(pack?'[data-event="race"]':'[data-event="trial"]')
     await shot(p,'stage-select-'+id)
+    await freezeAtCountdown(p)
     await tap('#courseConfirm')
     if(pack){
       assert.ok((await p.textContent('#content')).includes(name))
       await tap('#choices button:first-child')
     }
     await freezeRace(p)
-    await step(p,3200)
+    await step(p,1150)
+    if(pack)assert.ok(await p.isVisible('#skipGrid'),'grid visible before the cut')
+    await step(p,350)
+    assert.equal(await p.isVisible('#skipGrid'),false,'return to chase view before GO')
+    if(pack)assert.equal(await p.textContent('#km'),'0')
+    await step(p,1700)
     await cruise(p,3870)
     assert.ok(Number(await p.textContent('#km'))>80)
     assert.equal(await p.locator('#map [data-racer]').count(),6)
@@ -625,6 +762,84 @@ async function showroom(){
   assert.ok((await p.textContent('#trackBadge')).includes('星潮大桥'))
   await p.close()
   console.log('fifteen cars, tuning, flight, fourteen tracks, trials, bridge grid and persistence verified')
+}
+async function quietGrid(){
+  for(const mode of ['reduced motion','economy']){
+    const p=await open(true)
+    if(mode==='reduced motion')await p.emulateMedia({reducedMotion:'reduce'})
+    else{
+      await p.tap('#visuals')
+      await p.locator('[data-view="economy"]').nth(1).tap()
+      await p.tap('#choices button')
+    }
+    await p.tap('#sprint')
+    await p.tap('[data-level="easy"]')
+    await freezeAtCountdown(p)
+    await p.tap('#choices button:first-child')
+    await freezeRace(p)
+    await step(p,300)
+    assert.equal(await p.isVisible('#skipGrid'),false,mode+' bypasses the opening shot')
+    assert.equal(await p.textContent('#km'),'0')
+    await p.close()
+  }
+  console.log('Reduced motion and mobile economy skip the grid pan')
+}
+async function visualOptions(){
+  await quietGrid()
+  const p=await open(true)
+  const toggle=async(key,index)=>p.locator('[data-view="'+key+'"]').nth(index).tap()
+  await p.tap('#visuals')
+  for(const key of ['economy','compact'])await toggle(key,1)
+  await shot(p,'visual17-options')
+  await p.tap('#choices button')
+  await p.tap('#assist')
+  await p.tap('#chooseCar')
+  await p.tap('[data-car="99"]')
+  await p.tap('#carConfirm')
+  await p.tap('#chooseTrack')
+  await p.tap('[data-course="bridge"]')
+  await p.tap('[data-event="trial"]')
+  await p.tap('#courseConfirm')
+  await freezeRace(p)
+  await step(p,3200)
+  await cruise(p,11500)
+  assert.equal(await p.isVisible('#map'),false)
+  assert.ok(await p.isVisible('#sprayButton'))
+  assert.ok(Number(await p.textContent('#km'))>100)
+  await shot(p,'visual17-wet')
+  await p.tap('#pauseRace')
+  await p.locator('#choices button').filter({hasText:'回大厅'}).tap()
+  await unfreeze(p)
+  await p.tap('#visuals')
+  await toggle('rain',0)
+  await toggle('economy',0)
+  await p.tap('#choices button')
+  await p.tap('#start')
+  await freezeRace(p)
+  await step(p,3200)
+  await cruise(p,11500)
+  await shot(p,'visual17-clear')
+  // Stop on the first actual finish render, even on a software GPU.
+  for(let i=0;i<45&&!await p.isVisible('#skipShot');i++)await cruise(p,1500)
+  assert.ok(await p.isVisible('#skipShot'))
+  assert.ok(!await p.isVisible('#overlay'))
+  assert.ok(!await p.isVisible('#race'))
+  const time=await p.textContent('#bestTime')
+  await step(p,450)
+  assert.ok(await p.isVisible('#shotRecord'))
+  assert.equal(await p.textContent('#shotRecord b'),time)
+  assert.equal(await p.textContent('#shotRecord strong'),'','first run must not fabricate an improvement')
+  await shot(p,'visual17-finish')
+  await p.tap('#skipShot')
+  assert.ok(await p.isVisible('#overlay'))
+  assert.equal(await p.textContent('#bestTime'),time)
+  await p.reload()
+  await p.tap('#visuals')
+  for(const [key,index] of [['economy',0],['compact',1],['rain',0],['film',1]]){
+    assert.equal(await p.locator('[data-view="'+key+'"]').nth(index).getAttribute('aria-pressed'),'true')
+  }
+  await p.close()
+  console.log('Touch display preferences, rain, clear bridge, finish pan and skip verified')
 }
 async function training(touch){
   const p=await open(touch)
@@ -720,6 +935,32 @@ async function training(touch){
   assert.ok(!await p.isVisible('#reviewBar'))
   await step(p,2200)
   assert.ok(await p.isVisible('#watch'))
+  // Reverse on the same held drift. The touch path moves a single thumb,
+  // keeping the other finger down; the keyboard path uses right Shift.
+  await activate('#tryAgain')
+  await freezeRace(p)
+  await p.evaluate(()=>{
+    const watch=document.querySelector('#watch')
+    for(let i=0;i<13 && watch.disabled;i++)window.tick(200,200)
+  })
+  await steer(true)
+  await step(p,570)
+  assert.match(await p.textContent('#turnRead'),/右滑/)
+  if(touch){
+    points[0]=await centre(p,'#touch [data-key="ArrowLeft"]',1)
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points})
+    await p.locator('#touch [data-key="ArrowLeft"].down').waitFor({timeout:2500})
+    assert.equal(await p.locator('#touch .down').count(),2)
+  }else{
+    await p.keyboard.up('ArrowRight')
+    await p.keyboard.down('ArrowLeft')
+  }
+  await step(p,265)
+  assert.match(await p.textContent('#turnRead'),/左滑/)
+  assert.ok(parseFloat(await p.textContent('#km'))>120)
+  await shot(p,'transfer-'+suffix)
+  if(!touch)await p.keyboard.up('ArrowLeft')
+  await steer(false)
   await activate('#pauseRace')
   await activate('#choices button:has-text("回大厅")')
   await unfreeze(p)
@@ -745,12 +986,15 @@ async function training(touch){
   console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
 }
 try{
-  if(process.argv.includes('--training')){await training(false);await training(true)}
+  if(process.argv.includes('--offline-rank'))await offlineRank()
+  else if(process.argv.includes('--pacing'))await mobilePacing()
+  else if(process.argv.includes('--visuals'))await visualOptions()
+  else if(process.argv.includes('--training')){await training(false);await training(true)}
   else if(process.argv.includes('--showroom'))await showroom()
   else{
-    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false)}
+    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await desktop();await freeCorner();await training(false);await offlineRank()}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobile();await showroom();await training(true)}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobilePacing();await mobile();await showroom();await training(true);await visualOptions()}
   }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

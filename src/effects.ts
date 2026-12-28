@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import {colors as flames} from './custom'
+import {colors as flames} from './custom.ts'
+import {createWake} from './wake.ts'
 import type { createDrive } from './drive'
 
 const burstColors={single:0x00deff,double:0xff8515,combo:0xc74cff}
@@ -18,12 +19,21 @@ function exhaustPulse(car:THREE.Group,flame:number) {
   for(const side of [-1,1]){
     for(let i=0;i<=24;i++){
       const a=i*Math.PI/12, x=Math.cos(a), y=Math.sin(a)
-      strip(side*.32+x*.17,y*.17,.21,x*.049,y*.049,.87,i===0)
+      strip(side*.32+x*.148,y*.148,.16,x*.04,y*.04,.82,i===0)
+    }
+    for(let i=0;i<=16;i++){
+      const a=i*Math.PI/8, x=Math.cos(a), y=Math.sin(a)
+      strip(side*.4+x*.19,y*.19,.57,x*.051,y*.051,.32,i===0)
     }
     for(const edge of [-1,1]) for(let i=0;i<=12;i++){
       const t=i/12, width=.076*(1-t)+.018
       const rim=.076+.125*Math.sin(Math.PI*Math.sqrt(t))-.061*t
-      strip(side*(.29+.2*t+edge*rim),-.084*t,t,width,.28*width*edge*side,1-t*t,i===0)
+      strip(side*(.29+.2*t+edge*rim),-.065*t,t,width,.28*width*edge*side,.83*(1-t*t),i===0)
+    }
+    // A broad translucent sheath over the narrow permanent engine flame.
+    for(let i=0;i<=16;i++){
+      const t=i/16
+      strip(side*(.29+.19*t),0,t,.13+.15*Math.sin(Math.PI*t),0,.68*(1-t*t),i===0)
     }
   }
   const geometry=new THREE.BufferGeometry()
@@ -35,105 +45,111 @@ function exhaustPulse(car:THREE.Group,flame:number) {
     side:THREE.DoubleSide, forceSinglePass:true,
   })
   const pulse=new THREE.Mesh(geometry,material)
+  pulse.name='jetPulse'
   pulse.visible=false
-  pulse.position.set(0,.3,2.313)
+  const jets=car.getObjectByName('jets')
+  if(jets)pulse.position.copy(jets.position)
+  else pulse.position.set(0,.313,2.313)
   pulse.renderOrder=2
-  car.add(pulse)
+  const chassis=jets?.parent??car
+  chassis.add(pulse)
+  material.color.setHex(flames[flame]??flames[0])
   return (kind:Burst|'',flash:number)=>{
     pulse.visible=flash>.01 && kind!==''
     if(!pulse.visible||!kind) return
-    const length=kind==='combo'?2.65:kind==='double'?2.15:1.65
-    pulse.scale.z=length*(.56+.44*flash)
-    material.color.setHex(flames[flame] && flame?flames[flame]:burstColors[kind])
-    material.opacity=Math.sqrt(flash)
+    const length=kind==='combo'?3.32:kind==='double'?2.96:2.28
+    // A short pressure front travels away from the pipes as the burst fades.
+    pulse.scale.z=length*(1-.38*flash)
+    material.opacity=Math.sqrt(flash)*(kind==='single'?.68:1)
   }
 }
 
-/** A circular buffer of paired tyre prints. Separate quads let us break the strip
- * when the user straightens out, resets the car or starts a fresh drift. */
-function skidMarks(scene: THREE.Scene) {
-  const count=256
+/** A circular buffer of pairs of tyre prints. Fade in the vertex shader so
+ * coasting after a long slide costs one draw and no attribute uploads. */
+function skidMarks(scene:THREE.Scene,count:number) {
   const vertices=new THREE.BufferAttribute(new Float32Array(count*8*3),3).setUsage(THREE.DynamicDrawUsage)
-  const colors=new THREE.BufferAttribute(new Float32Array(count*8*4),4).setUsage(THREE.DynamicDrawUsage)
-  const strength=new Float32Array(count), life=new Float32Array(count)
+  // Across-tread distance, birth time, pressure.
+  const tread=new THREE.BufferAttribute(new Float32Array(count*8*3),3).setUsage(THREE.DynamicDrawUsage)
   const geometry=new THREE.BufferGeometry()
   const indices:number[]=[]
-  for(let k=0;k<count*8;k+=4) indices.push(k,k+2,k+1,k+2,k+3,k+1)
+  for(let k=0;k<count*8;k+=4)indices.push(k,k+2,k+1,k+2,k+3,k+1)
   geometry.setIndex(indices)
   geometry.setAttribute('position',vertices)
-  geometry.setAttribute('color',colors)
-  const marks=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
-    vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
+  geometry.setAttribute('tread',tread)
+  const clock={value:0}
+  const marks=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    uniforms:{time:clock},
+    vertexShader:`
+      uniform float time;
+      attribute vec3 tread;
+      varying vec2 printData;
+      void main(){
+        float age=time-tread.y;
+        printData=vec2(tread.x,tread.z*(1.-smoothstep(3.6,5.5,age)));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 printData;
+      void main(){
+        float x=abs(printData.x);
+        float contact=1.-smoothstep(.68,1.,x);
+        float groove=1.-smoothstep(.01,.105,abs(x-.48));
+        gl_FragColor=vec4(.011,.015,.023,printData.y*contact*(1.-.34*groove));
+        #include <colorspace_fragment>
+      }`,
   }))
   marks.frustumCulled=false
+  marks.name='tyrePrints'
   marks.visible=false
   marks.renderOrder=-2
   scene.add(marks)
-  // Only the fresh outer edge of each skid catches light. Reuse the rear
-  // axle samples so the glow follows the rubber through a direction change.
-  const hot=new THREE.BufferAttribute(new Float32Array(count*8*4),4).setUsage(THREE.DynamicDrawUsage)
-  const ribbon=new THREE.Mesh(geometry.clone(),new THREE.MeshBasicMaterial({
-    vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
-    blending:THREE.AdditiveBlending,forceSinglePass:true,
-  }))
-  ribbon.geometry.setAttribute('position',vertices)
-  ribbon.geometry.setAttribute('color',hot)
-  ribbon.frustumCulled=ribbon.visible=false
-  ribbon.renderOrder=-1
-  scene.add(ribbon)
-  const heat=new Float32Array(count)
-  let x0=0,z0=0,s0=0,c0=0,y0=0,bank0=0,active=false,slot=0
-
-  function update(dt:number,x:number,z:number,s:number,c:number,amount:number,y:number,bank:number,load:number) {
-    const dist=(x-x0)**2+(z-z0)**2
-    if(active && amount>.04 && dist>.001 && dist<100){
-      for(let k=0;k<4;k++){
-        const w=(k<2?-.862:.862)+(k%2===0?-.162:.162)
-        const at=slot*8+Math.floor(k/2)*4+k%2
-        vertices.setXYZ(at,x0+c0*w,y0+bank0*w+.018,z0-s0*w)
-        vertices.setXYZ(at+2,x+c*w,y+bank*w+.018,z-s*w)
-      }
-      life[slot]=5.5
-      strength[slot]=.61*amount
-      heat[slot]=load
-      slot=(slot+1)%count
-      vertices.needsUpdate=true
-    }
-    x0=x; z0=z; s0=s; c0=c; y0=y;bank0=bank
-    active=amount>.04
-    let visible=false,lit=false
-    for(let i=0;i<count;i++) {
-      if(life[i]<=0) continue
-      visible=true
-      life[i]=Math.max(0,life[i]-dt)
-      const alpha=strength[i]*Math.min(1,life[i]*.67)
-      const energy=heat[i]*Math.max(0,1-(5.5-life[i])*4.5)**2
-      if(energy>.005)lit=true
+  // Each rendered pose appends exactly eight vertices. Both attributes
+  // have three components, so the same range fits both GPU uploads.
+  const changed={start:0,count:24}
+  let x0=0,z0=0,s0=0,c0=0,y0=0,bank0=0,nx=0,nz=0
+  let active=false,joined=false,slot=0,size=0,last=-Infinity
+  function update(dt:number,x:number,z:number,s:number,c:number,amount:number,y:number,bank:number) {
+    clock.value+=dt
+    const dx=x-x0,dz=z-z0,dist=dx*dx+dz*dz
+    if(active&&amount>.04&&dist>.001&&dist<100){
+      // Offset the two centres with the axle. Expand the footprint across
+      // the actual path to keep a constant rubber width even at full lock.
+      const scale=.147/Math.sqrt(dist)
+      const rx=-dz*scale,rz=dx*scale
+      if(!joined){nx=rx;nz=rz}
+      const at=slot*8
       for(let k=0;k<8;k++){
-        colors.setXYZW(i*8+k,.011,.015,.023,alpha)
-        hot.setXYZW(i*8+k,.05,.78,1,(k%2===+(k>=4))?energy:0)
+        const side=k<4?-.862:.862,edge=k%2===0?-1:1
+        if(k%4<2)vertices.setXYZ(at+k,x0+c0*side+nx*edge,y0+bank0*side+.018,z0-s0*side+nz*edge)
+        else vertices.setXYZ(at+k,x+c*side+rx*edge,y+bank*side+.018,z-s*side+rz*edge)
+        tread.setXYZ(at+k,edge,clock.value,.69*amount)
       }
-    }
-    ribbon.visible=lit
-    if(lit)hot.needsUpdate=true
-    marks.visible=visible
-    if(visible) colors.needsUpdate=true
+      nx=rx;nz=rz;joined=true
+      slot=(slot+1)%count
+      last=clock.value
+      size=Math.min(count,size+1)
+      geometry.setDrawRange(0,size*12)
+      changed.start=at*3
+      vertices.updateRanges[0]=tread.updateRanges[0]=changed
+      vertices.needsUpdate=tread.needsUpdate=true
+    }else if(amount<=.04||dist>=100)joined=false
+    x0=x;z0=z;s0=s;c0=c;y0=y;bank0=bank
+    active=amount>.04
+    marks.visible=clock.value-last<5.5
+    if(!marks.visible)size=slot=0
   }
-  return {update, reset(){
-    life.fill(0)
-    colors.array.fill(0)
-    colors.needsUpdate=true
-    ribbon.visible=marks.visible=active=false
-    hot.array.fill(0)
-    slot=0
+  return {update,reset(){
+    marks.visible=active=joined=false
+    slot=size=clock.value=0
+    last=-Infinity
   }}
 }
 
 /** Each pool is a single instanced draw. The shader builds smoke in camera space
  * and stretches sparks along their projected velocity, even in a tight turn. */
-function particles(scene:THREE.Scene,smoke:boolean) {
-  const count=smoke?64:112
+function particles(scene:THREE.Scene,smoke:boolean,count:number) {
   const entries=Array.from({length:count},()=>({
     x:0,y:0,z:0,ground:0,vx:0,vy:0,vz:0,life:0,maxLife:0,size:0,tint:new THREE.Color(),
   }))
@@ -166,7 +182,17 @@ function particles(scene:THREE.Scene,smoke:boolean) {
         loc=position.xy;
         life=shape.y;
         #if SMOKE
-          view.xy+=loc*shape.x*(.54+1.65*(1.-life));
+          // Expand over the pavement, rising toward the far edge. An
+          // upright billboard would leave a hard line at ground level.
+          float size=shape.x*(.8+1.37*(1.-life));
+          vec2 right=normalize(vec2(viewMatrix[0].x,viewMatrix[2].x));
+          vec2 ground=right*loc.x*1.09+vec2(right.y,-right.x)*loc.y*1.86;
+          vec3 spread=vec3(ground.x,.21+.21*loc.y,ground.y);
+          view.xyz+=(viewMatrix*vec4(spread*size,0.)).xyz;
+          // Rotate the billows in opposite directions without another texture.
+          float angle=velocity.x+velocity.z*.5+(1.-life)*velocity.y;
+          vec2 axis=vec2(cos(angle),sin(angle));
+          loc=mat2(axis,vec2(-axis.y,axis.x))*loc;
         #else
           sparkColor=tint;
           vec2 v=(modelViewMatrix*vec4(velocity,0.)).xy;
@@ -183,10 +209,15 @@ function particles(scene:THREE.Scene,smoke:boolean) {
       #endif
       void main() {
         #if SMOKE
-          vec2 p=loc+vec2(.0,.09*sin(10.*loc.x+5.*life));
-          float curl=sin(11.*p.y+life*6.)*sin(9.*p.x-life*5.);
-          float radial=1.-smoothstep(.04,1.,length(p)+.064*curl);
-          gl_FragColor=vec4(mix(vec3(.44,.6,.88),vec3(1.),life),radial*life*(.44+.08*curl));
+          // Lobes of unequal size turn together and merge as the tyre
+          // cloud expands. Keep the edge soft without per-pixel trig.
+          vec2 p=loc-vec2(.30,.16*life),q=loc+vec2(.32,.20);
+          float core=1.-smoothstep(.01,.72,dot(loc,loc));
+          float curl=1.-smoothstep(0.,.32,dot(p,p));
+          float rim=1.-smoothstep(.01,.23,dot(q,q));
+          float mist=.16*core+.13*curl+.11*rim;
+          vec3 hue=mix(vec3(.55,.57,.75),vec3(1.,.96,.94),life*.74+.23*curl);
+          gl_FragColor=vec4(hue,mist*life);
         #else
           float core=max(0.,1.-abs(loc.y));
           float a=core*sqrt(max(0.,1.-abs(loc.x)))*min(1.,life*3.);
@@ -197,6 +228,7 @@ function particles(scene:THREE.Scene,smoke:boolean) {
       }`,
   })
   const mesh=new THREE.Mesh(geom,material)
+  mesh.name=smoke?'tyreMist':'sparks'
   mesh.visible=mesh.frustumCulled=false
   mesh.renderOrder=smoke?1:2
   scene.add(mesh)
@@ -209,18 +241,21 @@ function particles(scene:THREE.Scene,smoke:boolean) {
     p.x=x; p.ground=ground; p.y=ground+(impact?.36:.094); p.z=z
     p.vx=s*back+c*out
     p.vz=c*back-s*out
-    p.vy=smoke?.62+Math.random()*.8:Math.random()*(impact?5:2.6)
-    p.life=p.maxLife=smoke?.27+.2*Math.random():.12+.19*Math.random()
-    p.size=smoke?.48+.24*Math.random():.012+.017*Math.random()
+    p.vy=smoke?.9+Math.random()*.92:Math.random()*(impact?5:2.6)
+    p.life=p.maxLife=smoke?.28+.15*Math.random():.12+.19*Math.random()
+    p.size=smoke?.54+.24*Math.random():.012+.017*Math.random()
     if(!smoke) p.tint.setHex(color)
+    return p
   }
   function update(dt:number) {
     let n=0
     for(const p of entries){
       if(p.life<=0) continue
       p.life-=dt
+      if(p.life<=0)continue
+      const age=Math.max(0,Math.min(dt,p.maxLife-p.life))
       if(!smoke) p.vy-=11*dt
-      p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt
+      p.x+=p.vx*age; p.y+=p.vy*age; p.z+=p.vz*age
       if(!smoke && p.y<p.ground+.025) { p.y=p.ground+.025; p.vy=Math.abs(p.vy)*.38 }
       pos.setXYZ(n,p.x,p.y,p.z)
       vel.setXYZ(n,p.vx,p.vy,p.vz)
@@ -240,65 +275,87 @@ function particles(scene:THREE.Scene,smoke:boolean) {
   }}
 }
 
-export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0) {
-  const marks=skidMarks(scene), smoke=particles(scene,true), sparks=particles(scene,false)
+export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0,mobile=false) {
+  const marks=skidMarks(scene,mobile?144:256)
+  const smoke=particles(scene,true,mobile?38:64), sparks=particles(scene,false,mobile?56:112)
   const pulse=exhaustPulse(car,flame)
+  const wake=createWake(car,flames[flame]??flames[0])
+  let detail=true,wet=false
+  // Previous axle basis in world coordinates. Interpolating this basis for
+  // sub-frame emissions keeps smoke on the skid even with large sideslip.
+  let trail=false,px=0,py=0,pz=0,ps=0,pc=0,pbank=0
   let lastHeight=0,lastFlight=0
   let haze=0, flashes=0, lastHit=0, lastBurst=0, lastCut=0
   function update(dt:number,d:Pick<ReturnType<typeof createDrive>,
-    'speed'|'drift'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'|'airHeight'|'airFlash'|'landFlash'|'slipAngle'>) {
-    if(dt<=0) return
+    'speed'|'drift'|'boost'|'glow'|'burstKind'|'burstFlash'|'cutFlash'|'hit'|'contact'|'airHeight'|'airFlash'|'landFlash'|'slipAngle'>) {
     const {speed,drift,glow,burstKind,burstFlash,cutFlash}=d
     const hit=Math.max(d.hit,d.contact)
     const flight=Math.max(d.airFlash,d.landFlash)
     if(flight)pulse(d.landFlash?'double':'combo',flight)
     else pulse(burstKind,burstFlash)
-    const c=Math.cos(car.rotation.y), s=Math.sin(car.rotation.y)
     const slip=Math.min(1,Math.abs(d.slipAngle)*1.6)
+    wake.update(speed,d.boost,Math.max(flight,burstFlash),slip,d.airHeight>0,detail)
+    if(dt<=0)return
+    const matrix=car.matrix.elements
+    const c=matrix[0],s=-matrix[2]
     const strength=d.airHeight?0:Math.min(1,Math.abs(drift)*1.3+slip*.5)*Math.min(1,Math.abs(speed)/13)
     const heat=strength*slip*Math.min(1,Math.max(0,(speed-28)/29))
-    const x=car.position.x+s*1.36, z=car.position.z+c*1.36
-    const y=car.position.y+1.36*car.matrix.elements[9]
-    const bank=car.matrix.elements[1]
-    marks.update(dt,x,z,s,c,strength,y,bank,heat)
+    const x=car.position.x+matrix[8]*1.36, z=car.position.z+matrix[10]*1.36
+    const y=car.position.y+matrix[9]*1.36
+    const bank=matrix[1]
+    marks.update(dt,x,z,s,c,strength*(wet?.46:1),y,bank)
     const step=Math.min(dt,.1)
-    haze+=step*strength*(24+Math.min(25,Math.abs(speed)*.5))
+    const budget=(detail?1:.55)*(mobile?.74:1)
     if(!d.airHeight){
-      haze+=step*heat*22
-      flashes+=step*(27*strength+heat*94+glow*164)
-      if(lastHeight>0){haze+=4;flashes+=15}
+      haze+=step*budget*(wet?.2:1)*(strength*(20+Math.min(37,Math.abs(speed)*.62))+heat*18)
+      flashes+=step*budget*(wet?.16:1)*(heat*8+glow*55)
+      if(lastHeight>0){haze+=3*budget;flashes+=12*budget}
     }
     lastHeight=d.airHeight
     const impact=hit>lastHit+.04
     lastHit=hit
-    for(let i=Math.floor(haze);i>0;i--){
-      const d=Math.random()*Math.abs(speed)*step
-      for(const side of [-1,1]) smoke.emit(x+side*c*.86+d*s,z-side*s*.86+d*c,s,c,side,false,y+bank*side*.86)
+    const samples=Math.floor(haze)
+    const connected=trail&&(x-px)**2+(z-pz)**2<100
+    const carry=connected?.095/Math.max(.008,dt):0
+    for(let i=0;i<samples;i++){
+      const t=connected?i/samples:0
+      const ax=x+(px-x)*t,ay=y+(py-y)*t,az=z+(pz-z)*t
+      const sx=s+(ps-s)*t,cx=c+(pc-c)*t,b=bank+(pbank-bank)*t
+      for(let side=-1;side<=1;side+=2){
+        const puff=smoke.emit(ax+side*cx*.862,az-side*sx*.862,sx,cx,side,false,ay+b*side*.862)
+        // Keep new smoke at its axle sample on slow frames. A fraction of
+        // the tyre's world velocity carries it through a sideways slide.
+        puff.life+=dt-step*t
+        puff.vx+=carry*(x-px)
+        puff.vz+=carry*(z-pz)
+      }
     }
+    trail=strength>.04
+    px=x;py=y;pz=z;ps=s;pc=c;pbank=bank
     haze%=1
     for(let i=Math.floor(flashes);i>0;i--){
       const side=Math.random()>.5+heat*.28*Math.sign(d.slipAngle)?1:-1
       sparks.emit(x+side*c*.95,z-side*s*.95,s,c,side,false,y+bank*side*.95,i%3?0xff9714:0xffe875)
     }
     flashes%=1
-    if(impact) for(let i=0;i<Math.ceil(32*hit);i++){
+    if(impact) for(let i=0;i<Math.ceil(28*hit*budget);i++){
       const side=i%2?1:-1
       const d=1.2+Math.random()*1.8
       sparks.emit(x+side*c*1.02-s*d,z-side*s*1.02-c*d,s,c,side,true,y)
     }
     if(flight>lastFlight){
-      for(let i=0;i<26;i++){
+      for(let i=0;i<20*budget;i++){
         const side=i%2?1:-1
         sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:d.landFlash?0xffb846:0x2edfff)
       }
     }else if(burstKind&&burstFlash>lastBurst){
       const count=burstKind==='combo'?22:burstKind==='double'?16:10
-      for(let i=0;i<count;i++){
+      for(let i=0;i<count*budget;i++){
         const side=i%2?1:-1
         sparks.emit(x+s+side*c*.29,z+c-side*s*.29,s,c,side,true,y,flame?flames[flame]:burstColors[burstKind])
       }
     }
-    if(cutFlash>lastCut) for(let i=0;i<16;i++){
+    if(cutFlash>lastCut) for(let i=0;i<12*budget;i++){
       const side=i%2?1:-1
       sparks.emit(x+side*c*.86,z-side*s*.86,s,c,side,false,y,0x49ffee)
     }
@@ -308,8 +365,11 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0) {
     smoke.update(dt)
     sparks.update(dt)
   }
-  return { update, reset(){
-    marks.reset(); smoke.reset(); sparks.reset()
+  function setQuality(scale:number){detail=scale>.875}
+  function setWet(value:boolean){wet=value}
+  return { update,setQuality,setWet,reset(){
+    marks.reset(); smoke.reset(); sparks.reset(); wake.reset()
+    trail=false
     pulse('',0)
     lastHeight=lastFlight=haze=flashes=lastHit=lastBurst=lastCut=0
   }}

@@ -1,0 +1,49 @@
+/* The race clock, pause key and touch hit targets stay live during the pan. */
+.gridPan #race :is(#names,#lefthud,#rightHud,#keys,#tip,#pop,.bottom,#resetCar){display:none}
+.gridPan #centerControls{top:var(--tool-top);left:max(3.6%,var(--safe-left));transform:none}
+.gridPan #touch .drive-key:not(.down){opacity:.48}
+#gridShot{position:absolute;inset:0;z-index:2;pointer-events:none}
+#gridShot>div,.gridPan #count{position:absolute;top:var(--tool-top);height:5rem}
+#gridShot>div{
+  left:calc(50% - 12rem);width:24rem;display:flex;align-items:center;gap:.72rem;
+  padding:0 0 0 1rem;border:var(--tool-border);border-radius:.58rem;
+  background:linear-gradient(118deg,#0f2f57,#04122e 76%,#174477);
+  box-shadow:0 .22rem .48rem #00142b72,inset 0 .28rem #fff2
+}
+#gridShot i{
+  width:2.85rem;height:2.85rem;border-radius:50%;border:.18rem solid #081732;
+  background:radial-gradient(#ffb791 17%,transparent 25%) 0 0 / .32rem .32rem,
+    radial-gradient(#ff735c,#ff2419 58%,#a71321);
+  box-shadow:0 0 .72rem #ff3835a6,inset 0 0 .15rem #ffce81
+}
+.gridPan #count{
+  left:calc(50% + 9.2rem);transform:translateX(-50%) skew(-12deg);z-index:3;
+  line-height:5rem;font-size:3.6rem;-webkit-text-stroke:0;text-shadow:none
+}
+#skipGrid{
+  display:flex;align-items:center;justify-content:center;gap:.5em;pointer-events:auto;
+  position:absolute;right:var(--tool-right);top:var(--tool-top);min-height:40px;height:3.85rem;
+  padding:0 1.05em;border:.14rem solid var(--c);border-radius:.38rem;transform:skew(-12deg);
+  font-size:var(--control-font);font-weight:900;background:#031637de
+}
+#finishShot.newBest{background:linear-gradient(103deg,transparent 46%,#03173dac 71%,#021334eb)}
+#shotRecord{
+  position:absolute;top:41%;right:var(--tool-right);width:28rem;white-space:nowrap;
+  transform:translateY(-50%) skew(-12deg);font-weight:1000;line-height:1.05;
+  text-shadow:.11rem .22rem .45rem #031331a6;-webkit-text-stroke:.022em
+}
+#shotRecord div{display:flex;gap:.5em;position:relative;align-items:center;font-size:3.5rem}
+#shotRecord svg{width:1.1em;height:1.1em;stroke:currentColor;fill:none;stroke-width:2.75}
+#shotRecord div:after{
+  content:"";position:absolute;right:2%;left:13%;bottom:-.26em;height:.21em;
+  clip-path:polygon(0 87%,55% 0,51% 50%,100% 14%,43% 100%,46% 55%);background:var(--y)
+}
+#shotRecord b{
+  display:block;margin:.34em 0 .15em;font:1000 6.05rem/1 "Arial Black",Arial,sans-serif;
+  letter-spacing:-.032em;font-variant-numeric:tabular-nums
+}
+#shotRecord strong{font-size:3.24rem;color:#3bffe6}
+@media(prefers-reduced-motion:no-preference){
+  #shotRecord{animation:record-arrive .48s cubic-bezier(.2,.7,.22,1) .15s both}
+  @keyframes record-arrive{from{opacity:0;translate:3.2rem 0}to{opacity:1;translate:0 0}}
+}

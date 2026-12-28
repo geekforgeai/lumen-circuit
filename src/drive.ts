@@ -1,4 +1,5 @@
 import { vehicles } from './catalog.ts'
+import { wallContact } from './wall-contact.ts'
 import {onShortcut,type Shortcut} from './tour.ts'
 
 /** Fixed 60 Hz arcade driving model. Units are metres, seconds and radians. */
@@ -707,7 +708,9 @@ class Drive {
     // even when the driver lifts the throttle just before the reversal.
     const load=this.profile==='deep' ? .20+.12*fast : .32*fast
     const u=clamp((this.reverseHold-7)/4,0,1)
-    const transfer=this.profile==='deep' ? u*u*(3-2*u) : u
+    // Start with zero slope, but keep gaining angle into the next slide.
+    // Easing to a stop at tick 11 makes the tail hesitate before the swap.
+    const transfer=this.profile==='deep' ? u*u*(2-u) : u
     return -(this.slideSide||this.exitSide)*load*transfer
   }
 
@@ -953,8 +956,16 @@ class Drive {
     // sustained input opens the body across the velocity vector.
     const load=this.angleLoad*this.angleLoad*(3-2*this.angleLoad)
     const extension=full*full*(3-2*full)
-    const targetSlip=(this.drift+transfer)*(.37-.12*pace)+this.drift*(.48+.27*extension)*load+
+    let targetSlip=(this.drift+transfer)*(.37-.12*pace)+this.drift*(.48+.27*extension)*load+
       this.steer*.03*Math.min(1,v/15)
+    // Once the tail has crossed centre, a brief gap between direction keys
+    // should not pull it back. If the driver abandons the switch, unwind the
+    // small residual angle over several ticks. Keep the initial pull and cut fast.
+    const fromSide=this.slideSide || this.pullSide || this.cutSide
+    if(this.profile==='deep' && pulling && !this.drift && !this.aligningCut &&
+      previousSlip*fromSide<0 && Math.abs(targetSlip)<Math.abs(previousSlip)){
+      targetSlip=transfer ? previousSlip : approach(previousSlip,targetSlip,1.3*DT)
+    }
     const trim=(this.coastingDrift || this.sliding && !turn) && !pulling && previousSlip*this.drift>0
     this.heading=this.travelAngle+this.rotateBody(previousSlip,targetSlip,pulling,trim)
     return this.displace(a)
@@ -1026,32 +1037,23 @@ class Drive {
       this.wallNormal=0
       return
     }
-    if(impact>0 && impact<.04 && !this.grazeTicks && !this.hit && this.speed>0){
-      // An isolated brush along the barrier should not consume a stored spray.
-      // Repeated contact is a collision, so leaning on a rail is still costly.
-      this.grazeTicks=18
-      this.speed*=.975
-      if(this.profile==='deep' && this.yawRate*sign>0)this.yawRate*=.18
-      const bounce=-sign*.035
-      this.heading+=bounce-this.travelAngle
-      this.travelAngle=bounce
-    }else if(impact>0){
-      this.hitSide=this.wallNormal
-      // Blend the first shallow strike into a full hit over 2–8 degrees.
-      // Repeated impacts pay the full cost. Every strike still cancels jets.
-      const scrape=this.profile==='deep' && this.speed>0 && !this.hit && !this.grazeTicks
-        ? clamp((.14-impact)/.10,0,1) : 0
-      if(this.hit<.5){
-        const retained=clamp(.86-impact*.96,.38,.86)
-        this.speed*=retained+(.96-retained)*scrape
-        this.hit=1
-      }
-      const residual=this.slipAngle*scrape
-      this.travelAngle=-sign*(clamp(.36*impact,.075,.24)+.015*scrape)
+    if(impact>0){
+      const touch=wallContact(impact,this.speed>0 && !this.hit && !this.grazeTicks)
+      if(this.hit<.5)this.speed*=touch.retained
+      const residual=this.slipAngle*touch.slip
+      this.travelAngle=-sign*touch.rebound
       this.heading=this.travelAngle+residual
-      this.yawRate=this.slipRate=this.angleLoad=this.drift=this.mini=this.nitro=0
-      this.dropSlide()
-      this.cancelJets()
+      if(touch.brush){
+        // Only an isolated brush keeps the stored spray and drift.
+        this.grazeTicks=18
+        if(this.profile==='deep' && this.yawRate*sign>0)this.yawRate*=.18
+      }else{
+        this.hitSide=this.wallNormal
+        if(this.hit<.5)this.hit=1
+        this.yawRate=this.slipRate=this.angleLoad=this.drift=this.mini=this.nitro=0
+        this.dropSlide()
+        this.cancelJets()
+      }
     }
     this.wallNormal=0
   }

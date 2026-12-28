@@ -109,6 +109,11 @@ try{
     await retire(other)
     await retire(g)
     await retire(h)
+  }else{
+    await h.p.waitForSelector('#skipShot',{timeout:180000})
+    await h.p.keyboard.press('Escape')
+    assert.ok(await h.p.isVisible('#resultAgain'),'Escape skips only the finish camera')
+    await shot(g.p,'photo')
   }
   for(const {p} of drivers)await p.waitForSelector('#resultAgain',{timeout:process.env.SOCIAL_LAP?180000:20000})
   for(const d of [h,other])await d.p.keyboard.up('ArrowUp')

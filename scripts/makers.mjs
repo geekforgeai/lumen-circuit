@@ -22,20 +22,23 @@ assert.ok(html.includes('<meta name="lumen-lobby" content="self">'))
 assert.ok(!html.includes('chatgpt.site'))
 assert.ok(Buffer.byteLength(html)<25*1024*1024)
 
-// The portable download embeds every course. A slow first navigation to
-// the hosted build must not block the menu on 14 courses of base64 data.
-// Extract only bundled image literals. Content-addressed URLs let the CDN
-// reuse unchanged artwork, including between releases.
-const art={}
-html=html.replace(/"data:image\/(png|webp);base64,([A-Za-z0-9+/=]+)"/g,(literal,type,encoded)=>{
+// Keep large artwork and both music tracks off the first navigation. The
+// player can fetch just the chosen track after a gesture, and unchanged
+// assets retain their cached URLs across releases.
+const media={}
+html=html.replace(/"data:(image\/png|image\/webp|audio\/mpeg);base64,([A-Za-z0-9+/=]+)"/g,(literal,type,encoded)=>{
   if(encoded.length<4096)return literal
   const bytes=Buffer.from(encoded,'base64')
   const digest=createHash('sha256').update(bytes).digest('hex').slice(0,20)
-  const path='assets/'+digest+'.'+type
-  art[path]=bytes
+  const extension=type==='audio/mpeg'?'mp3':type.slice('image/'.length)
+  const path='assets/'+digest+'.'+extension
+  media[path]=bytes
   return JSON.stringify('./'+path)
 })
-assert.ok(Object.keys(art).length>=14&&Buffer.byteLength(html)<2*1024*1024,'Hosted index should load independently of track art')
+const music=Object.keys(media).filter(path=>path.endsWith('.mp3'))
+const textures=Object.keys(media).length-music.length
+assert.ok(music.length===2&&!html.includes('data:audio/mpeg;base64,'),'Expected two distinct external music tracks')
+assert.ok(textures>=14&&Buffer.byteLength(html)<2*1024*1024,'Hosted index should load independently of track art and music')
 
 const origin=process.env.LUMEN_MAKERS_ORIGIN||'https://race.zjxlink.cn'
 assert.ok(origin.startsWith('https://')&&new URL(origin).origin===origin,'LUMEN_MAKERS_ORIGIN must be an HTTPS origin')
@@ -52,7 +55,7 @@ const module=await import('data:text/javascript;base64,'+Buffer.from(source).toS
 const blocked=await module.onRequest({request:new Request('https://example.invalid/lumen/directory',{method:'POST'})})
 assert.equal(blocked.status,403)
 const files={
-  ...art,
+  ...media,
   'index.html':strToU8(html),
   'lumen-lan.zip':await readFile('dist/lumen-lan.zip'),
   'cloud-functions/lumen/directory.js':strToU8(source),
@@ -90,8 +93,8 @@ if(process.env.LUMEN_GOBE_ZIP){
 }
 const bytes=zipSync(files,{level:6})
 await writeFile('dist/lumen-makers.zip',bytes)
-console.log('Makers · '+files['index.html'].length+' B index · '+Object.keys(art).length+' textures · '+
-  Object.keys(files).filter(k=>!art[k]).join(', ')+' · '+(bytes.length/1048576).toFixed(2)+' MB')
+console.log('Makers · '+files['index.html'].length+' B index · '+textures+' textures · '+music.length+' music tracks · '+
+  Object.keys(files).filter(k=>!media[k]).join(', ')+' · '+(bytes.length/1048576).toFixed(2)+' MB')
 
 async function verifySDK(declarations){
   const {default:ts}=await import('typescript')

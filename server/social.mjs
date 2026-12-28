@@ -3,7 +3,8 @@ import {vehicles} from '../src/catalog.ts'
 // A small opt-in address book per deployment. Only the caller's bearer
 // credential selects their row. An eight-digit driver ID is public and is
 // never an authentication factor, including when supplied by a race host.
-const activeMs=75_000,inviteMs=30_000,keepMs=90*86400_000
+const activeMs=75_000,inviteMs=30_000
+export const keepMs=90*86400_000
 const maxPeople=1024,maxFriends=32,maxPending=16,maxBlocked=32
 const limits={lookup:30,request:10,invite:12,like:40}
 const actions=['sync','lookup','request','accept','reject','remove','block','unblock','invite','dismiss','like']
@@ -94,7 +95,8 @@ function register(state,owner,now){
     const uid=String(10_000_000+crypto.getRandomValues(new Uint32Array(1))[0]%90_000_000)
     if(state.users[uid])continue
     state.created.count++
-    return state.users[uid]={owner,uid,friends:[],requests:[],blocked:[],likes:[],invites:[],rates:{}}
+    // A recycled public ID must never inherit an expired racer's scores.
+    return state.users[uid]={owner,uid,born:now,friends:[],requests:[],blocked:[],likes:[],invites:[],rates:{}}
   }
 }
 
