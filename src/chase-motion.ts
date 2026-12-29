@@ -59,10 +59,15 @@ export class ChaseMotion {
     this.load+=(depth-this.load)*ease(time,depth>this.load?13:8)
     this.boost+=(q.boost-this.boost)*ease(time,q.boost>this.boost?15:7)
     const direct=tangent-(q.free?q.travelYaw:0)
-    if(snap||!q.free)this.travel=direct
-    else this.travel+=angleGap(this.travel,direct)*ease(time,13+3*this.load)
+    // Also ease the assisted camera across arc/straight seams. Keep its
+    // shorter time constant so it can still see a tight corner coming.
+    if(snap)this.travel=direct
+    else this.travel+=angleGap(this.travel,direct)*ease(time,q.free?13+3*this.load:24)
     const bias=q.free?(.17+.066*this.load)*slip:q.heading*.23
-    this.nose+=(bias-this.nose)*ease(time,q.free?11:9)
+    // A quick opposite lock should settle the camera before it swings
+    // across to the new exit. Avoid snapping into the new pan in one frame.
+    const reversing=this.nose*bias<0
+    this.nose+=(bias-this.nose)*ease(time,q.free?(reversing?8.5:11):9)
     this.yaw=this.travel-this.nose
 
     const flight=Math.min(1,q.airHeight*.3)
@@ -80,7 +85,7 @@ export class ChaseMotion {
     this.rise=reduced?0:-.13*this.pace-.045*this.load
     // Look into a slide independently of the orbit. This leaves space on
     // the exit side without pulling the car or camera toward the centreline.
-    const lead=Math.max(-1,Math.min(1,slip))*(q.free?depth:.48*Math.abs(q.drift))*(1-flight)
-    this.pan=reduced?0:this.pan+(.135*lead-this.pan)*ease(time,8.5)
+    const lead=Math.max(-1,Math.min(1,slip))*(q.free?this.load:.48*Math.abs(q.drift))*(1-flight)
+    this.pan=reduced?0:this.pan+(.135*lead-this.pan)*ease(time,reversing?6.5:8.5)
   }
 }

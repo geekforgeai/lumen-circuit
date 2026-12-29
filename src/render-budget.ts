@@ -4,11 +4,13 @@ export class RenderBudget {
   private seconds=0
   private frames=0
   private slow=0
+  private short=0
+  private missed=0
   private stable=0
   scale=1
 
   resetWindow(){
-    this.seconds=this.frames=this.slow=this.stable=0
+    this.seconds=this.frames=this.slow=this.short=this.missed=this.stable=0
   }
 
   // The manual "smooth" option sets a ceiling. A phone that is already
@@ -22,11 +24,17 @@ export class RenderBudget {
     this.seconds+=Math.min(dt,.1)
     this.frames++
     if(dt>.04)this.slow++
+    if(dt<.022)this.short++
+    else if(dt>.029)this.missed++
     if(this.seconds<1)return false
     const fps=this.frames/this.seconds
-    const strained=fps<28||(fps<40&&this.slow>=this.frames*.25)
+    // Alternating 16 / 33 ms refreshes can miss every third vsync
+    // without a single 40 ms stall. Require both bands so a phone
+    // intentionally locked to 30 Hz keeps its full resolution.
+    const uneven=mobile&&fps<41&&this.short>=this.frames*.2&&this.missed>=this.frames*.4
+    const strained=uneven||fps<28||(fps<40&&this.slow>=this.frames*.25)
     const recovered=fps>54&&this.slow<2
-    this.frames=this.slow=this.seconds=0
+    this.frames=this.slow=this.short=this.missed=this.seconds=0
     this.stable=recovered?this.stable+1:0
     const previous=this.scale
     // Only go below the old floor on sustained sub-24 fps mobile runs.

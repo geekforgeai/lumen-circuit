@@ -34,11 +34,11 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
     return label
   })
   const tag=new T.Vector3()
-  const boxes:{x:number,z:number}[]=[]
+  const xs=new Float32Array(labels.length),ys=new Float32Array(labels.length)
+  let shown=0
   function render(others:Traffic[],player:Pose,dt:number,photo=false){
     for(const model of fleet.values())model.root.visible=false
-    for(const label of labels)label.hidden=true
-    boxes.length=0
+    let visible=0,count=0
     for(const {id,name,state:q,place,car:remote,paint:colour,kit,official} of others) {
       const dist=T.MathUtils.euclideanModulo(q.s-player.s+track.length/2,track.length)-track.length/2
       if(dist < (photo?-45:-6) || dist > (photo?10:250)) continue
@@ -66,16 +66,25 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
       tag.set(x,y+1.91,z).project(camera)
       const u=50+50*tag.x,v=50-50*tag.y
       if(tag.z>1||tag.z<0||u<4||u>96||v<24||v>58)continue
-      if(boxes.some(b=>Math.abs(b.x-u)<6.5&&Math.abs(b.z-v)<4.5))continue
-      boxes.push({x:u,z:v})
+      let blocked=false
+      for(let i=0;i<count;i++)if(Math.abs(xs[i]-u)<6.5&&Math.abs(ys[i]-v)<4.5){blocked=true;break}
+      if(blocked)continue
+      xs[count]=u;ys[count++]=v
       const label=labels[id]
       if(label.style.getPropertyValue('--car')!==teamColors[id])label.style.setProperty('--car',teamColors[id])
       const caption=place?place+'  '+name:name
       if(label.textContent!==caption)label.textContent=caption
       label.style.left=u+'%';label.style.top=v+'%'
       label.style.opacity=String(Math.min(1,(83-dist)/32))
-      label.hidden=false
+      visible|=1<<id
     }
+    // Keep already visible nameplates mounted. The six-car pack used to
+    // toggle the hidden attribute twice on each racing frame.
+    const changed=visible^shown
+    if(changed)for(let i=0;i<labels.length;i++){
+      if(changed&(1<<i))labels[i].hidden=!(visible&(1<<i))
+    }
+    shown=visible
   }
   return render
 }

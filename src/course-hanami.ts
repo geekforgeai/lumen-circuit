@@ -304,11 +304,11 @@ export function hanamiScene(scene:Scene,route:Circuit){
           const twig=at(f,(d-reach-1)*side,h,2.1)
           b.tube(p,twig,.098,.036,wood,4)
           crowns.card(1,[twig[0],twig[1]-.6,twig[2]],5,2.8,angle-.67)
+          const center=(d-reach)*side,radius=size*.63
+          shade.strip(f,Math.max(.3-d,center-radius),Math.min(d-.3,center+radius),-5,5,2.3,true)
         }
       }
       grove(edge(4,h-1),13+5*r())
-      const limit=d-.3
-      shade.strip(f,-limit,limit,-5,5,3,true)
       // small irregular flurries, all moved by a single draw call
       for(let j=0;j<10;j++){
         const a=r()*5,distance=(r()*2-1)*d

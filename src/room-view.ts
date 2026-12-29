@@ -1,7 +1,9 @@
 import {tracks,vehicles,type CourseId} from './catalog'
 import {canLaunch,capacity,cleanName,randomKey,type Lobby,type Member} from './net-protocol'
 import {carThumbnail} from './showroom-model'
-import {scenes} from './showroom'
+import {scenes,courseDiagram} from './showroom'
+import {gridPosition} from './room-grid'
+import bridgeGrid from './assets/bridge-grid.webp'
 import {networkMode,openDirect} from './link'
 import {mountPhone,assisted,startPair,unpair} from './companion'
 import {directSupport} from './transport'
@@ -54,74 +56,79 @@ type RoomActions={
 const digits=(s:string)=>(s.normalize('NFKC').split('#room=').at(-1)??'').replace(/\D/g,'').slice(0,6)
 const nickname=(s:string)=>Array.from(s).slice(0,8).join('')
 
-function rosterSlot(invite:()=>void){
+function rosterSlot(){
   const slot=document.createElement('li')
   slot.className='room-slot'
   slot.innerHTML=`
-    <button class="room-avatar"><img alt=""></button>
-    <div class="room-driver">
-      <div><bdi></bdi><span>我</span></div>
-      <small><i></i><span></span></small>
-    </div>
-    <div class="room-thumb"></div>
-    <div class="room-state">
-      <b></b><small></small>
-    </div>
-    <button class="room-empty">邀请</button>`
+    <div class="room-thumb" aria-hidden="true"></div>
+    <button class="room-avatar">
+      <span class="room-driver"><bdi></bdi><span>我</span></span>
+      <span class="room-state"><b></b><small></small></span>
+      <span class="room-model"></span>
+    </button>`
   const item=(selector:string)=>slot.querySelector<HTMLElement>(selector)!
-  const thumb=item('.room-thumb'),name=item('bdi'),me=item('.room-driver div span')
-  const model=item('.room-driver small span'),swatch=item('.room-driver i')
-  const status=item('.room-state b'),signal=item('.room-state small')
-  const avatar=slot.querySelector<HTMLButtonElement>('.room-avatar')!
-  const icon=slot.querySelector<HTMLImageElement>('img')!
-  const empty=slot.querySelector<HTMLButtonElement>('.room-empty')!
-  empty.onclick=invite
-  let car=''
-  function update(p:Member|undefined,self:number,canInvite:boolean){
-    const mine=p?.id===self
+  const thumb=item('.room-thumb'),name=item('bdi'),me=item('.room-driver span')
+  const model=item('.room-model'),status=item('.room-state b'),signal=item('.room-state small')
+  const badge=slot.querySelector<HTMLButtonElement>('.room-avatar')!
+  let car='',card=''
+  let position:ReturnType<typeof gridPosition>|undefined
+  function clear(){
+    if(!position)return
+    position=undefined
+    if(car)thumb.replaceChildren()
+    car=card=''
+    name.textContent=model.textContent=''
+    badge.onclick=null
+  }
+  function update(p:Member|undefined,self:number,index:number,count:number,localIndex:number){
     slot.classList.toggle('empty',!p)
+    if(!p)return clear()
+    const mine=p.id===self
     slot.classList.toggle('mine',mine)
-    if(!p){
-      name.textContent=''
-      avatar.onclick=null
-      empty.disabled=!canInvite
-      empty.textContent=canInvite?'邀请':'等待加入'
-      return
+    slot.classList.toggle('owner',p.id===0)
+    slot.classList.toggle('ready',p.ready)
+    slot.classList.toggle('away',!p.online)
+    const bay=gridPosition(count,index,localIndex)
+    if(position!==bay){
+      position=bay
+      slot.style.left=bay[0]+'%'
+      slot.style.top=bay[1]+'%'
+      slot.style.width=bay[2]+'%'
+      slot.style.zIndex=String(bay[1])
     }
-    const uid=p.uid
-    avatar.disabled=!uid||!social.state.available
-    avatar.setAttribute('aria-label',p.name+'的车手名片')
-    avatar.onclick=uid?()=>social.openCard(uid):null
-    const imageKey=String(p.avatar??p.id)
-    if(icon.dataset.avatar!==imageKey){
-      icon.dataset.avatar=imageKey
-      icon.src=social.avatar(p.avatar??p.id)
+    const uid=p.uid??''
+    badge.disabled=!uid||!social.state.available
+    if(card!==uid){
+      card=uid
+      badge.onclick=uid?()=>social.openCard(uid):null
     }
     const v=vehicles.find(v=>v.id===p.car)??vehicles[0]
-    const key=JSON.stringify([v.id,p.paint,p.kit])
+    const key=JSON.stringify([mine,v.id,p.paint,p.kit])
+    // The shared studio takes one snapshot per livery. Ping and ready
+    // updates leave it alone, even when a player has the garage open.
     if(car!==key){
-      // While the garage owns the renderer only a stock tile is available.
-      // Keep the slot dirty for the first lobby refresh after the dialog closes.
-      car=document.getElementById('showroom')?'':key
       model.textContent=v.name+' '+String(v.id).padStart(2,'0')
-      try{thumb.replaceChildren(carThumbnail(v.id,p.paint,p.kit))}
-      catch{thumb.textContent=v.name}
+      const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(380,Math.max(250,innerWidth*.25))
+      try{thumb.replaceChildren(carThumbnail(v.id,p.paint,p.kit,Math.round(width)))}
+      catch{thumb.textContent=model.textContent}
+      car=key
     }
-    swatch.style.background='#'+(p.paint??v.color).toString(16).padStart(6,'0')
-    name.textContent=p.name
+    if(name.textContent!==p.name)name.textContent=p.name
     me.hidden=!mine
-    status.textContent=!p.online?'已掉线':p.id===0?'房主':p.ready?'已准备':'未准备'
-    status.className=!p.online?'away':p.id===0?'owner':p.ready?'ready':''
+    const note=!p.online?'已掉线':p.id===0?'房主':p.ready?'已准备':'未准备'
+    if(status.textContent!==note)status.textContent=note
     const ping=Math.round(p.ping)
     signal.hidden=mine || !p.online || !Number.isFinite(ping) || ping<=0
     if(!signal.hidden){
-      signal.textContent=ping+' ms'
+      if(signal.textContent!==ping+' ms')signal.textContent=ping+' ms'
       signal.classList.toggle('slow',ping>160)
     }
+    const label=(mine?'我 · ':'')+p.name+' · '+model.textContent+' · '+note
+    badge.title=label
+    badge.setAttribute('aria-label',label+(badge.disabled?'':' · 查看车手名片'))
   }
-  return {slot,update}
+  return {slot,update,clear}
 }
-
 export function createRoomView(actions:RoomActions){
   const mode=networkMode()
   const lan=mode!=='online'
@@ -137,9 +144,9 @@ export function createRoomView(actions:RoomActions){
     <img alt="" class="show-art" draggable="false">
     <div class="show-safe">
       <header class="show-head">
-        <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/></svg></button>
+        <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/><path d="M28 16H4M15 5 4 16l11 11"/></svg></button>
         <h2 id="roomTitle">游戏大厅</h2>
-        <div class="room-occupancy" hidden><svg aria-hidden="true" viewBox="0 0 32 32"><use href="#people"/></svg><b></b></div>
+        <div class="room-occupancy" hidden><b></b><small class="room-lan"></small></div>
         <div class="room-mode"><i></i><span></span></div>
         <button id="roomPair" hidden>手机辅助</button>
         <button id="roomNetwork">${lan?'局域网帮助':'网络诊断'} <span>›</span></button>
@@ -150,10 +157,6 @@ export function createRoomView(actions:RoomActions){
           </button>
           <button id="roomInvite" title="复制房间邀请链接" aria-label="复制邀请链接" ${shareURL?'':'hidden'}>
             <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M14 11l5-5a6 6 0 1 1 8 8l-5 5M19 21l-5 5a6 6 0 1 1-8-8l5-5M11 21l10-10"/></svg>
-          </button>
-          <button id="roomFriends">
-            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="10" r="6"/><path d="M18 28H2c0-9 8-13 16-9m7-1v11m-5-6h10"/></svg>
-            邀请好友
           </button>
         </div>
       </header>
@@ -187,11 +190,10 @@ export function createRoomView(actions:RoomActions){
       </div>
       <div class="room-privacy"></div>
       <section class="room-grid" hidden>
-        <div class="room-lan"></div>
         <ol class="room-roster" aria-label="房间车手"></ol>
         <div class="room-course">
           <div class="room-route">
-            <svg class="room-flag" aria-hidden="true"><use href="#trackIcon"/></svg>
+            <div class="room-flag" aria-hidden="true"></div>
             <button id="roomPrev" aria-label="上一条赛道">${turn}</button>
             <div aria-live="polite"><h3></h3><div class="course-stars" role="img"></div></div>
             <button id="roomNext" aria-label="下一条赛道">${turn}</button>
@@ -203,9 +205,13 @@ export function createRoomView(actions:RoomActions){
         </div>
       </section>
       <div class="room-actions" hidden>
-        <button id="roomCar"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#carIcon"/></svg>更换赛车</button>
-        <button id="roomChat" aria-haspopup="dialog">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25C-2 19 1 4 16 4c17 0 18 22 0 22l-8 4Z"/><path d="M10 15h.1m6 0h.1m6 0h.1" stroke-width="3.5"/></svg>快捷语
+        <button id="roomCar" aria-label="更换赛车" title="更换赛车"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#carIcon"/></svg></button>
+        <button id="roomChat" aria-label="快捷语" title="快捷语" aria-haspopup="dialog">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25C-2 19 1 4 16 4c17 0 18 22 0 22l-8 4Z"/><path d="M10 15h.1m6 0h.1m6 0h.1" stroke-width="3.5"/></svg>
+        </button>
+        <button id="roomFriends">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="10" r="6"/><path d="M18 28H2c0-9 8-13 16-9m7-1v11m-5-6h10"/></svg>
+          邀请好友
         </button>
         <button id="roomReady" class="show-race">${arrows}<span></span></button>
         <button id="roomStart" class="show-race">${arrows}开始比赛</button>
@@ -281,7 +287,7 @@ export function createRoomView(actions:RoomActions){
   const renderList=createRoomList(get('.room-directory'),id=>{
     if(state?.directory.status==='online')enter('join',id)
   })
-  const slots=Array.from({length:capacity},()=>rosterSlot(invite))
+  const slots=Array.from({length:capacity},rosterSlot)
   get('.room-roster').append(...slots.map(s=>s.slot))
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
   const prompt=get<HTMLDialogElement>('dialog[aria-labelledby="roomPromptText"]')
@@ -346,7 +352,7 @@ export function createRoomView(actions:RoomActions){
   const bubble=get('#roomBubble')
   const fallback=get<HTMLInputElement>('.room-prompt input')
   let state:RoomViewState|undefined
-  let scene:CourseId|undefined
+  let scene:CourseId|'bridge-grid'|undefined
   let timer:number|undefined
   let bubbleTimer:number|undefined
 
@@ -585,10 +591,10 @@ export function createRoomView(actions:RoomActions){
     get('#roomCopy strong').textContent=s.code
     button('Copy').setAttribute('aria-description','房间码 '+s.code)
     const count=s.players.length
-    const canInvite=!quick&&!s.sealed
-    slots.forEach((slot,i)=>slot.update(s.players[i],s.self,canInvite))
-    get('.room-roster').dataset.count=String(count)
+    const localIndex=s.players.findIndex(p=>p.id===s.self)
+    slots.forEach((slot,i)=>slot.update(s.players[i],s.self,i,count,localIndex))
     get('.room-occupancy b').textContent=count+'/'+capacity
+    button('Friends').hidden=quick||!!s.sealed
     button('Friends').disabled=count>=capacity
     get('.room-course').classList.toggle('guest',!host)
     button('Prev').hidden=button('Next').hidden=!host
@@ -598,6 +604,7 @@ export function createRoomView(actions:RoomActions){
     laps.forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===s.laps)))
     if(get('.room-route h3').textContent!==current.name){
       get('.room-route h3').textContent=current.name
+      get('.room-flag').innerHTML=courseDiagram(current.id)
       const stars=get('.course-stars')
       stars.setAttribute('aria-label','赛道难度 '+current.stars+' / 6')
       stars.innerHTML=Array.from({length:6},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
@@ -633,6 +640,7 @@ export function createRoomView(actions:RoomActions){
     const changed=s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
+      if(!room&&state?.screen==='room')slots.forEach(slot=>slot.clear())
       resume=undefined
       clearChat()
       for(const modal of [prompt,scan,guide,pair,consent])if(modal.open)modal.close()
@@ -662,10 +670,11 @@ export function createRoomView(actions:RoomActions){
       if(!state)target.value=s.quickCourse
     }
     state={...s}
-    const course=room?s.course:matching && s.quickCourse!=='any'?s.quickCourse:'bridge'
+    const course=room?(s.course==='bridge'?'bridge-grid':s.course):matching && s.quickCourse!=='any'?s.quickCourse:'bridge'
     if(scene!==course){
       scene=course
-      artwork.src=scenes[course]
+      dialog.dataset.scene=course
+      artwork.src=course==='bridge-grid'?bridgeGrid:scenes[course]
     }
     if(room)renderRoom(s)
     else if(matching){
@@ -701,6 +710,7 @@ export function createRoomView(actions:RoomActions){
   function hide(leaving=false){
     clearNotice()
     clearChat()
+    slots.forEach(slot=>slot.clear())
     if(leaving&&mode==='lan')unpair()
     for(const modal of [prompt,scan,guide,pair])if(modal.open)modal.close()
     dialog.close()

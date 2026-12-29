@@ -1,0 +1,89 @@
+/* The finish camera leaves the right third free. Keep the same, sharp
+   frame underneath the actions, including on phones with reduced motion. */
+.trialDone #race:not(.watching){visibility:hidden}
+.trialDone #overlay{
+  backdrop-filter:none;
+  background:linear-gradient(102deg,transparent 50%,#022160c2 68%,#02194dee 92%),
+    linear-gradient(transparent 69%,#021331bd)
+}
+#app.trialDone #panel{
+  --score:min(1vw,2vh);
+  --left:max(3vw,var(--safe-left));
+  position:relative;align-items:flex-end;justify-content:center;
+  width:100%;height:100%;max-height:none;padding:var(--safe-top) max(4vw,var(--safe-right)) max(6vh,var(--safe-bottom)) var(--left);
+  overflow:hidden;border:0;border-radius:0;box-shadow:none;background:none;
+  font-size:var(--score);text-shadow:.12em .2em .5em #0213338c
+}
+.trialDone .strip{display:none}
+#app.trialDone :is(#panel header,#content,#choices){
+  width:30em;margin:0;padding:0;flex:none;display:block;overflow:visible;
+  color:white;font-size:var(--score);line-height:1.1;font-weight:950
+}
+#trialCourse,.trialDone #heading,.trialDone #bestTime,#trialDelta,#trialTarget{
+  transform:skew(-12deg);white-space:nowrap
+}
+#trialCourse{font-size:max(13px,1.94em);margin-bottom:.85em;letter-spacing:.035em}
+.trialDone #heading{
+  position:relative;display:flex;align-items:center;gap:.3em;
+  font-size:3.78em;line-height:1.2
+}
+.trialDone #heading svg{width:1.2em;height:1.2em;stroke:currentColor;stroke-width:2;fill:none}
+.trialDone #heading::after{
+  content:"";position:absolute;right:4%;left:10%;bottom:-.48em;height:.48em;
+  background:#ffea00;clip-path:polygon(0 92%,55% 0,51% 44%,100% 15%,41% 100%,46% 52%)
+}
+.trialDone #bestTime{
+  margin:.4em 0 .06em;font:1000 6.34em/1 "Arial Black",Arial,sans-serif;letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums;color:white;text-align:left;-webkit-text-stroke:.025em
+}
+#trialDelta{display:block;font-size:3em;letter-spacing:.015em;color:#27ffef;-webkit-text-stroke:.025em}
+#app.trialDone #panel #choices{margin-top:2.6em}
+.trialDone #choices button{
+  display:flex;align-items:center;justify-content:center;gap:.36em;
+  color:white;white-space:nowrap;min-height:40px;height:auto;
+  font-size:max(14px,1.55rem);font-weight:900;text-shadow:inherit
+}
+.trialDone #choices svg{width:1.2em;height:1.2em}
+.trialDone #choices .yellow{
+  width:92%;margin-inline:auto;height:1.88em;font-size:3.42em;font-weight:1000;
+  background:var(--launch);border:none;border-radius:.03em;
+  color:#061b45;box-shadow:.25rem 0 var(--c),inset 0 .12rem .18rem #fff9a3;letter-spacing:.05em;text-shadow:none;-webkit-text-stroke:0
+}
+.trialDone #choices .yellow svg{stroke-width:3.6}
+.trialDone #choices #trialTarget{
+  margin:.2em auto 0;min-height:max(40px,2em);font-size:max(15px,2.28em)
+}
+.trialDone #choices .trialHome{
+  position:absolute;left:var(--left);top:var(--tool-top);
+  width:max(42px,4.2rem);height:max(42px,4.2rem);font-size:0;
+  filter:drop-shadow(0 .22rem .48rem #041539ca)
+}
+.trialDone #choices .trialHome svg{height:82%;width:82%;stroke-width:3}
+#trialTools{
+  position:absolute;left:var(--left);bottom:max(4.5vh,var(--safe-bottom));
+  max-width:54vw;display:grid;grid-template-columns:auto auto;gap:0 max(10px,2rem);
+  justify-content:start;text-shadow:0 .12em .25em #041539
+}
+#trialTools button{flex:none}
+#trialTools :is(button:hover,[aria-expanded=true]),#trialTarget:hover{color:var(--c)}
+#trialStats{
+  position:absolute;bottom:calc(100% + .65rem);width:min(54vw,max(342px,35rem));
+  font-size:max(12px,1.4em);padding:.55em 1em;border-radius:.48em;
+  background:#03183bf5;box-shadow:0 .3em 1.5em #00112866
+}
+#trialStats .row{gap:.6em;line-height:1.45}
+#trialStats .row:last-child{border:none}
+#trialStats i{text-align:right}
+#trialStatus{grid-column:1/-1;font-size:max(12px,1.24em);line-height:1.4;color:#d6edff}
+#trialStatus p{margin:0}
+#trialStatus p:not(#ghostMessage),#trialStatus [data-save=failed]{color:#ffe16b}
+@media(max-height:380px){
+  #app.trialDone #panel #choices{margin-top:1.55em}
+  #trialCourse{margin-bottom:.52em}
+  #trialTools{bottom:max(2.5vh,var(--safe-bottom))}
+}
+@media(max-width:550px){
+  #trialTools{column-gap:1rem;max-width:50vw}
+  #trialTools button svg{display:none}
+  #trialStats{padding:.4em .6em}
+}

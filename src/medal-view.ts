@@ -4,6 +4,7 @@ import {medalIcon} from './medal-art'
 import {officialRuns} from './medal-runs'
 import {rankCar,rankCourse} from './rank'
 import {scenes} from './showroom'
+import {thumbnails} from './course-thumbnails'
 import {carThumbnail} from './showroom-model'
 
 type Page='collection'|'goals'|'ghost'
@@ -136,7 +137,7 @@ export function createMedalView(actions:MedalActions){
     dialog.dataset.page=next
     const title=page==='collection'?'赛道奖牌':page==='goals'?rankCourse(course):'官方幽灵'
     const album=page==='collection'?collection():undefined
-    dialog.innerHTML=`<img class="show-art" draggable="false" alt="">
+    dialog.innerHTML=`<img class="show-art" fetchpriority="high" draggable="false" alt="">
       <div class="show-safe">
         <header class="show-head">
           <button data-medal="back" aria-label="返回" title="返回 (Esc)">${arrow}</button>
@@ -156,7 +157,7 @@ export function createMedalView(actions:MedalActions){
     get('#medalTitle').focus({preventScroll:true})
     if(page==='collection'){
       const images=dialog.querySelectorAll<HTMLImageElement>('.course-art img')
-      images.forEach((img,i)=>img.src=scenes[tracks[i].id])
+      images.forEach((img,i)=>img.src=thumbnails[tracks[i].id])
       showCourse(true)
     }else{
       get<HTMLImageElement>('.show-art').src=scenes[course]

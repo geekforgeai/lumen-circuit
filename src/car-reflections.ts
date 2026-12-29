@@ -4,7 +4,7 @@ import type {CourseId} from './catalog.ts'
 // A clear highlight over the existing paint, vinyl and glass. Stay in the
 // original PBR draw, borrowing the same sky as the track. The rim is narrow
 // on the body and a little broader on the curved windscreen.
-const finish=`
+const finish=(studio:boolean)=>`
   {
     vec3 r=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
     float edge=1.-saturate(dot(normal,geometryViewDir));
@@ -44,10 +44,39 @@ const finish=`
     // Keep the darkest shadowed edges and the colour of light liveries.
     float spec=strength*smoothstep(-.42,.02,r.y);
     outgoingLight+=tint*spec*(1.-saturate(outgoingLight));
+    // Darken the lower edge of the cabin where the parcel shelf blocks
+    // the sky. Leave the clear highlight across the roofline intact.
+    if(coatGlass>.5)outgoingLight*=mix(.46,1.,smoothstep(.85,1.39,coatPoint.y));
+    ${studio?studioFinish:''}
   }
 `
 
-export function raceReflections(body:MeshStandardMaterial,glass:MeshStandardMaterial){
+// The marina has horizontal roof lights, an open bay and diagonal roof
+// supports. Their reflections move with the viewing angle, including while
+// the driver rotates the car. Fold them into the existing showroom program.
+const studioFinish=`
+    vec3 skyLight=coatLight>.5?vec3(1.,.53,.31):vec3(.78,.91,1.);
+    float beam=r.x+.46*r.z+.31*r.y;
+    if(coatGlass>.5){
+      float openBay=smoothstep(-.14,.19,r.y);
+      float strut=abs(fract(beam*2.1+.16)-.5);
+      float panes=smoothstep(.067,.078,strut);
+      float window=openBay*panes*(1.-smoothstep(.48,.9,r.y));
+      float sky=1.-smoothstep(.0,.24,abs(r.y-.52-.1*r.x));
+      vec3 reflection=mix(vec3(.032,.090,.29),skyLight,sky*.58);
+      outgoingLight=outgoingLight*.63+reflection*window*(.22+.43*grazing);
+    }else{
+      // A narrow key across the flared shoulders over a broader softbox.
+      float rail=abs(r.y-.29-.13*r.x*r.z);
+      float key=1.-smoothstep(.005,.032,rail);
+      float fill=1.-smoothstep(.012,.16,rail);
+      float band=smoothstep(.32,.96,abs(r.x))+.2;
+      outgoingLight*=.82+.18*smoothstep(.32,.91,coatPoint.y);
+      outgoingLight+=skyLight*band*(.21+grazing)*(.62*key+.24*fill);
+    }
+`
+
+export function raceReflections(body:MeshStandardMaterial,glass:MeshStandardMaterial,studio=false){
   const mobile=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches
   const light={value:0},detail={value:0},sky={value:null as Texture|null}
   let scale=1,installed=false
@@ -59,14 +88,15 @@ export function raceReflections(body:MeshStandardMaterial,glass:MeshStandardMate
     // Install after fitKit. The vinyl has its own program cache key and
     // injects the decal colour before the material's lighting calculation.
     const prior=material.onBeforeCompile,key=material.customProgramCacheKey()
-    material.customProgramCacheKey=()=>key+'-lumen-coat'
+    material.customProgramCacheKey=()=>key+(studio?'-lumen-studio':'-lumen-coat')
+    const lighting=finish(studio)
     material.onBeforeCompile=function(shader,renderer){
       prior.call(this,shader,renderer)
       Object.assign(shader.uniforms,{coatSky:sky,coatLight:light,coatDetail:detail,coatGlass:{value:isGlass?1:0}})
       shader.vertexShader='varying vec3 coatPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\ncoatPoint=position;')
       shader.fragmentShader='varying vec3 coatPoint;\nuniform sampler2D coatSky;\nuniform float coatLight,coatDetail,coatGlass;\n'+
-        shader.fragmentShader.replace('#include <opaque_fragment>',finish+'\n#include <opaque_fragment>')
+        shader.fragmentShader.replace('#include <opaque_fragment>',lighting+'\n#include <opaque_fragment>')
     }
     material.needsUpdate=true
   }

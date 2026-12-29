@@ -27,6 +27,7 @@ const wetDeck=`
   float glint=clamp(.45+.36*film+noise.y*.88+noise.x*.58,.09,1.);
   float stud=abs(fract(vMapUv.y*4.+.5)-.5);
   float beacon=1.-smoothstep(.02,.37,stud);
+  beacon=mix(beacon,.39,smoothstep(.2,.7,fwidth(vMapUv.y)*4.));
   float range=length(delta);
   float fresh=1.-smoothstep(32.,115.,range);
   vec3 neon=vec3(.055,.53,1.)/(1.+blue*blue*6.);

@@ -1,7 +1,7 @@
 import {tracks} from './catalog'
 import type {DirectoryState} from './directory'
 import {capacity} from './net-protocol'
-import {scenes} from './showroom'
+import {thumbnails} from './course-thumbnails'
 
 type Listing=DirectoryState['rooms'][number]
 
@@ -26,7 +26,7 @@ function card(code:string,join:(code:string)=>void){
   function update(room:Listing){
     const track=tracks.find(t=>t.id===room.course)??tracks[0]
     if(title.textContent!==track.name){
-      img.src=scenes[track.id]
+      img.src=thumbnails[track.id]
       title.textContent=track.name
       stars.textContent='★'.repeat(track.stars)
       stars.setAttribute('aria-label','难度 '+track.stars+' 星')

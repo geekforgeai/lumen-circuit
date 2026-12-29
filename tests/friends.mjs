@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Real LAN WebSocket and WebRTC races. No public signalling or clock overrides.
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
@@ -73,12 +74,16 @@ async function invitation(page){
 
 async function makeRoom(h,g){
   await h.goto(url)
-  await h.click('#friends')
+  await homeAction(h,'#friends')
   await h.fill('#roomName','蓝鲸')
   await h.click('#roomHost')
   await h.waitForSelector(room)
   assert.ok(await h.isDisabled('#roomStart'),'no solo start')
   const {code,link}=await invitation(h)
+  await g.goto(link)
+  await g.waitForSelector('#roomCode')
+  await g.tap('#roomLeave')
+  await g.waitForSelector('#turntable.displayed')
   await g.goto(link)
   await g.waitForSelector('#roomCode')
   assert.equal(await g.inputValue('#roomCode'),code)
@@ -94,6 +99,7 @@ async function makeRoom(h,g){
   assert.ok(await g.isHidden('#roomStart'))
   assert.ok(await h.isDisabled('#roomStart'),'guest is not ready')
   await g.tap('#roomCar')
+  await g.tap('#showFleet')
   await g.tap('[data-car="35"]')
   await g.tap('#customize')
   await g.tap('[data-choice="3"]')
@@ -216,6 +222,12 @@ try{
     await h.click('#roomLeave')
     await h.click('#roomDisband')
     await Promise.all([h,g].map(p=>p.waitForSelector(room,{state:'hidden'})))
+    // The invitation entered the room before the first lobby frame.
+    // The selected car must render even if the room is detached on exit.
+    if(await g.isVisible('#roomLeave'))await g.tap('#roomLeave')
+    await g.waitForSelector('#turntable.displayed')
+    assert.match(await g.innerText('#carBadge'),/岩熊 35/)
+    assert.ok(await g.locator('#lobbyCar').evaluate(c=>c.width>300))
     assert.deepEqual(faults,[])
     await Promise.all([h.close(),g.close()])
     console.log('friends verified via '+(mode==='1'?'relay':'WebRTC')+': desktop + touch, QR, invite, lobby, live race, reconnection, results, rematch and disband')

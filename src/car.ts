@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { shapeCar, type Model } from './car-designs.ts'
 import { coachworkFinish, suspension } from './paint-light.ts'
 import { raceReflections } from './car-reflections.ts'
+import { detailing, projector, spoke, wheelBarrel } from './car-details.ts'
 import { createPlumeGeometry } from './wake.ts'
 
 type Point = [number, number, number]
@@ -205,9 +206,9 @@ function shell(body:Parts, trim:Parts, glass:Parts,number:number) {
 function canopy(body:Parts, trim:Parts, glass:Parts){
   // A continuous compound curve for the windshield, side windows and roof.
   const dome = (a:number,z:number, offset=0):Point => {
-    const peak=.463*(1-(z/1.205)**2)
+    const peak=.477*(1-(z/1.205)**2)
     const w=.799-.037*z*z
-    return [w*sin(a),.962+peak*cos(a)**.65+offset,z+.038]
+    return [w*sin(a),.962+peak*cos(a)**.48+offset,z+.038]
   }
   glass.patch(0x17294d,32,42,(u,v)=>dome((u-.5)*PI,mix(-1.205,1.205,v)),true)
   body.patch(ivory,26,18,(u,v)=>dome(mix(-1.08,1.08,u),mix(-.477,.501,v),.009),true)
@@ -219,7 +220,13 @@ function canopy(body:Parts, trim:Parts, glass:Parts){
     body.patch(ivory,4,24,(u,v)=>dome(side*(1.052+.145*u),mix(-1.16,1.16,v),.013),side>0)
     trim.patch(ink,2,12,(u,v)=>dome(side*mix(1.18,1.55,v),.124+.052*u+.014*v,.006),side<0)
     body.patch(ivory,12,10,(u,v)=>dome(side*mix(1.14,1.566,v),mix(.42+.596*v,1.175,u),.015),side<0)
-    body.patch(ivory,12,10,(u,v)=>dome(side*mix(1.14,1.566,v),-mix(.462+.626*v,1.175,u),.015),side>0)
+    body.patch(ivory,12,10,(u,v)=>dome(side*mix(1.14,1.566,v),-mix(.566+.57*v,1.175,u),.015),side>0)
+    if(!trim.compact){
+      // Glazing seals wrap over the compound curve into the A and C pillars.
+      trim.patch(ink,1,22,(u,v)=>dome(side*(1.017+.043*u),mix(-1.163,1.163,v),.016),side>0)
+      trim.patch(ink,1,22,(u,v)=>dome(side*(1.19+.051*u),mix(-.63,.49,v),.016),side>0)
+      trim.patch(ink,24,1,(u,v)=>dome(mix(-1.04,1.04,u),side*(side>0?.501:.477)+side*.022*v,.012),side>0)
+    }
     trim.box(ink,[side*.798,.973,.043],[.022,.022,1.66],.01)
   }
 }
@@ -229,9 +236,13 @@ function details(body:Parts, trim:Parts, light:Parts){
     const y=face>0?.742:.706
     trim.box(carbon,[0,y,face*2.095],[1.678,.33,.096],.046)
     trim.box(black,[0,y,face*2.119],[1.637,.286,.068],.032)
-    light.box(amber,[0,y,face*2.16],[.162,.016,.012],.005)
+    light.box(amber,[0,y,face*2.16],[.198,.024,.012],.005)
     for(const side of sides){
       for(const x of [.44,.674]){
+        if(!trim.compact){
+          projector(trim,light,side*x,y,face)
+          continue
+        }
         const color=face>0?0xff2122:0xfffdea
         trim.cyl(0x303343,[side*x,y,face*2.153],.115,.018)
         trim.cyl(face>0?0x5b0d1b:0x252e41,[side*x,y,face*2.164],.097,.016)
@@ -251,8 +262,10 @@ function details(body:Parts, trim:Parts, light:Parts){
     body.box(deepBlue,[0,.115,face*2.103],[1.913,.064,.177],.026)
     trim.box(carbon,[0,.081,face*2.118],[1.815,.035,.173],.015)
   }
-  for (let i=-6;i<=6;i++) trim.box(0x2f3747,[i*.074,.278,-2.203],[.009,.26,.009],0,[0,0,-.26])
-  for (let i=-2;i<=2;i++) trim.box(carbon,[0,.266+i*.054,-2.204],[.987,.009,.015])
+  if(trim.compact){
+    for(let i=-6;i<=6;i++) trim.box(0x2f3747,[i*.074,.278,-2.203],[.009,.26,.009],0,[0,0,-.26])
+    for(let i=-2;i<=2;i++) trim.box(carbon,[0,.266+i*.054,-2.204],[.987,.009,.015])
+  }
   body.ring(amber,[-.26,.238,-2.233],.058,.012)
   trim.cyl(alloy,[-.26,.31,-2.211],.028,.044)
   for(const side of sides) {
@@ -276,7 +289,7 @@ function details(body:Parts, trim:Parts, light:Parts){
 // Perforations and the swept steel band rotate with the rim. Keep the outer
 // face behind the spokes so switching rim styles retains the same brake fit.
 function rotor(wheel:Parts) {
-  wheel.cyl(0x8793a5,[.139,0,0],.212,.009,true)
+  wheel.cyl(0x575968,[.139,0,0],.212,.009,true)
   for(let i=0;i<24;i++){
     const a=i*PI/12
     wheel.patch(0x26334c,1,1,(u,v)=>{
@@ -308,11 +321,11 @@ export function createRimGeometry(style:number,compact=false) {
   const trim=style===1?0x454e62:style===3?0xf3a937:turbine?ivory:style===6?0x1a253a:0xd7e0ec
   const lip=style===6?0xffde11:style===1?0x818797:trim
   wheel.cyl(0x0e1320,[0,0,0],.366,.244,true)
-  wheel.ring(0x191e2c,[.102,0,0],.32,.051,true)
+  if(compact)wheel.ring(0x191e2c,[.102,0,0],.32,.051,true)
   wheel.cyl(0x141828,[.128,0,0],.275,.019,true)
-  wheel.ring(lip,[.155,0,0],.268,.014,true)
-  if(!compact){
-    wheel.ring(alloy,[.159,0,0],.282,.004,true)
+  if(compact)wheel.ring(lip,[.155,0,0],.268,.014,true)
+  else{
+    wheelBarrel(wheel,lip,alloy)
     rotor(wheel)
   }
   for(let i=0;i<spokes;i++){
@@ -329,6 +342,8 @@ export function createRimGeometry(style:number,compact=false) {
         const t=a+s*(fine?.112:.169)
         wheel.box(trim,[.159,.198*cos(t),.198*sin(t)],[.022,.154,fine?.013:.023],0,[a+s*(fine?.37:.501),0,0])
       }
+    }else if(!compact){
+      spoke(wheel,a,0,style===6?.131:.072,trim)
     }else{
       wheel.box(trim,[.159,.148*cos(a),.148*sin(a)],[.025,.227,style===6?.113:.06],0,[a,0,0])
     }
@@ -347,18 +362,23 @@ function rims(compact:boolean,id:number) {
   const wheel = new Parts(compact)
   const dark=id===12||id===56||id===88||id===99||id===46
   const finish=id===46?0xeaa039:id===99?0xc28137:dark?0x4a526b:ivory
-  const spokes=id===46?12:id===16?8:id===62?6:id===23?10:id===31?9:id===12?6:id===39?7:5
+  const spokes=id===46?12:id===16?8:id===62?6:id===23?10:id===31?9:id===39?7:5
   wheel.cyl(0x0e1320,[0,0,0],.366,.244,true)
-  wheel.ring(0x1b1f2b,[.102,0,0],.320,.051,true)
+  if(compact)wheel.ring(0x1b1f2b,[.102,0,0],.320,.051,true)
   wheel.cyl(id===62?0x1745cd:dark||id===39?0x121724:0x4e596c,[.125,0,0],.266,.018,true)
-  wheel.ring(0x384054,[.126,0,0],.245,.022,true)
-  wheel.ring(id===88?0x12ecff:finish,[.142,0,0],.268,id===88?.02:.013,true)
-  wheel.ring(id===88?0xa5ffff:id===39?0xff5787:alloy,[.153,0,0],.281,.005,true)
-  if(!compact)rotor(wheel)
+  const lip=id===88?0x12ecff:finish,edge=id===88?0xa5ffff:id===39?0xff5787:alloy
+  if(compact){
+    wheel.ring(0x384054,[.126,0,0],.245,.022,true)
+    wheel.ring(lip,[.142,0,0],.268,id===88?.02:.013,true)
+    wheel.ring(edge,[.153,0,0],.281,.005,true)
+  }else{
+    wheelBarrel(wheel,lip,edge)
+    rotor(wheel)
+  }
   for(let i=0;i<spokes;i++){
     const a=i*PI*2/spokes
     const rake=id===31?.47:id===56?.22:0
-    const size=id===31?.053:id===23||id===56?.04:.077
+    const size=id===31?.053:id===23||id===56?.04:id===7?.098:id===12?.088:.077
     if(id===46||id===99){
       const fork=id===99
       if(fork)wheel.box(finish,[.155,.098*cos(a),.098*sin(a)],[.026,.119,.037],0,[a,0,0])
@@ -377,6 +397,8 @@ function rims(compact:boolean,id:number) {
         const b=a+.161*s
         wheel.box(finish,[.153,.155*cos(b),.155*sin(b)],[.032,.226,.03],0,[a+.259*s,0,0])
       }
+    }else if(!compact){
+      spoke(wheel,a,.19*rake,size,finish)
     }else{
       wheel.box(finish,[.153,.151*cos(a),.151*sin(a)],[.032,id===7?.219:.226,size],.013,[a+rake,0,0])
     }
@@ -418,7 +440,7 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   const spriteMaterial=(color:number,opacity:number)=>new THREE.SpriteMaterial({
     color,map:glow,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false,
   })
-  const rear=spriteMaterial(0xff2715,.94), blue=spriteMaterial(0x00eeff,.7)
+  const rear=spriteMaterial(0xff2715,model.id===7?.19:.45), blue=spriteMaterial(0x00eeff,.04)
   const jets=new THREE.Group()
   jets.name='jets'
   jets.position.set(0,.313,2.313)
@@ -426,7 +448,8 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
   for(const side of sides){
     for(const x of compact?[]:model.tailLights){
       const light=new THREE.Sprite(rear)
-      light.position.set(x*side,model.tailHeight,model.id===7?2.202:2.147)
+      // The apex of the 53's crescent curves below its outer light tips.
+      light.position.set(x*side,model.id===53?.614:model.tailHeight,model.id===7?2.202:2.147)
       light.scale.setScalar(.49)
       body.add(light)
     }
@@ -445,8 +468,9 @@ function effects(root: THREE.Group, body: THREE.Group, compact:boolean, model:Mo
     const cruise=clamp01(speed/32)
     jets.visible=boost>0 || speed>1
     jets.scale.z=(.04+.32*cruise+boost*2.79)*(1+.068*sin(time*84)+.044*cos(time*58))
-    plume.opacity=.44*cruise+.56*boost
-    blue.opacity=.1+.7*cruise+.7*boost
+    // Let the recessed tips read in daylight. Retain full nitro intensity.
+    plume.opacity=.04*cruise+.96*boost
+    blue.opacity=.02+.045*cruise+1.435*boost
   }
 }
 
@@ -512,6 +536,7 @@ function assemble(model:Model, compact:boolean, ghost:boolean|'official', color?
     canopy(paint,blackwork,windows)
     details(paint,blackwork,lighting)
   }
+  if(!compact)detailing(model.id,blackwork,lighting)
   const finish=(roughness:number,metalness:number)=>new THREE.MeshStandardMaterial({
     vertexColors:true,roughness,metalness,side:THREE.DoubleSide,
   })

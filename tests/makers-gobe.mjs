@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Run on the opt-in archive only. The public CI job does not use a vendor ZIP.
 // Intercept the entire request path so even the real SDK never gets credentials.
 import assert from 'node:assert/strict'
@@ -41,7 +42,7 @@ try{
     await p.goto(root)
     await p.waitForFunction(()=>document.querySelector('#backdrop')?.naturalWidth>0&&
       document.querySelector('#socialMe img')?.naturalWidth===160)
-    await press('#friends')
+    await homeAction(p,'#friends')
     await p.fill('#roomName','测试车手')
     await press('#roomHost')
     await p.waitForSelector('#roomDomestic[open]')

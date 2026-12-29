@@ -54,7 +54,7 @@ function standing(driver:NetStanding,place:number,mine:boolean,notify:(s:string)
   car.textContent=label
   lap.textContent='单圈 '+best
   profile.querySelector('span')!.append(car)
-  time.append(lap)
+  if(times.length>1||!finish&&times.length)time.append(lap)
   const actions=row.querySelector('.result-interact')!
   if(mine||!uid||!social.state.available||uid===social.state.me.uid){
     actions.innerHTML=mine&&finish?cup:'—'

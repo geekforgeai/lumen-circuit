@@ -59,3 +59,17 @@ test('unchanged countdown poses keep scenery animated and resizing always draws 
   assert.equal(frames.draw(1/120,0),1/120)
   assert.equal(frames.draw(1/120,1/60),1/120)
 })
+
+test('repeated missed phone refreshes cost resolution, steady 30 Hz and desktop do not',()=>{
+  for(const mobile of [true,false]){
+    const b=new RenderBudget()
+    for(let i=0;i<180;i++)b.sample((i%2?1:2)/60,mobile)
+    assert.equal(b.scale,mobile ? .75 : 1)
+    b.resetWindow()
+    for(let i=0;i<8*60;i++)b.sample(1/60,mobile)
+    assert.equal(b.scale,mobile ? .875 : 1)
+  }
+  const regular=new RenderBudget()
+  for(let i=0;i<150;i++)regular.sample(1/30+(i%2 ? .002 : -.002),true)
+  assert.equal(regular.scale,1)
+})

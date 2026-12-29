@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // A LAN desktop with no WebRTC can host a normal direct guest through a
 // paired phone. The guest runs in a second Chrome process on a static origin.
 import assert from 'node:assert/strict'
@@ -140,7 +141,7 @@ async function race(h,phone,g){
   const code=await h.textContent('#roomCopy strong')
   assert.match(code,/^\d{6}$/)
   await g.goto(origin(remote)+'/?lan=0')
-  await g.click('#friends')
+  await homeAction(g,'#friends')
   await g.fill('#roomName','海星')
   assert.ok(await g.isHidden('#roomPair'))
   await g.fill('#roomCode',code)

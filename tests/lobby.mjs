@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Exercise the production HTTP + WebSocket listener via isolated browser contexts.
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
@@ -27,7 +28,7 @@ async function player(name,touch=false){
   page.on('request',req=>{if(req.url().startsWith('http')&&new URL(req.url()).origin!==site.origin)faults.push('unexpected external request')})
   page.on('websocket',ws=>{if(ws.url()!=='ws://'+site.host+'/lumen/relay')faults.push('unexpected WebSocket')})
   await page.goto(site.href)
-  await page.click('#friends')
+  await homeAction(page,'#friends')
   await page.waitForSelector('#roomQuick:enabled')
   await page.fill('#roomName',name)
   return page
@@ -40,7 +41,7 @@ async function grid(p,n){
 }
 async function reenter(p){
   await p.click('#roomLeave')
-  await p.click('#friends')
+  await homeAction(p,'#friends')
   await p.waitForSelector('#roomQuick:enabled')
 }
 try{
@@ -73,7 +74,7 @@ try{
   await g.waitForSelector('[data-join]',{state:'detached'})
   console.log('Verified private room isolation, published room, six drivers and removal on disband.')
 
-  await h.click('#friends')
+  await homeAction(h,'#friends')
   await h.waitForSelector('#roomQuick:enabled')
   await h.selectOption('#roomQuickCourse','bridge')
   await g.selectOption('#roomQuickCourse','cape')

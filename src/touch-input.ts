@@ -10,7 +10,7 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
   const buttons=new Map(touchKeys.map(key=>[key,race.querySelector<HTMLButtonElement>('#touch [data-key="'+key+'"]')!]))
   // Each finger owns its initial action. A near miss can slide onto steering,
   // but never consumes a spray or nitro on the way across the screen.
-  type Finger={key?:TouchKey,stamp:number}
+  type Finger={key?:TouchKey,start:number,stamp:number}
   const fingers=new Map<number,Finger>()
   const heldCount=new Map<string,number>()
   function layout(){
@@ -60,7 +60,11 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
     if(e.pointerType!=='touch' && !(e.target as Element).closest('#touch'))return
     e.preventDefault()
     race.setPointerCapture(e.pointerId)
-    const finger={stamp:e.timeStamp}
+    // Some WebViews recycle a contact after suppressing the final up.
+    // Relinquish only that contact's share of a possibly shared button.
+    const prior=fingers.get(e.pointerId)
+    if(prior)assign(prior)
+    const finger={start:e.timeStamp,stamp:e.timeStamp}
     fingers.set(e.pointerId,finger)
     assign(finger,hitTest(geometry,e.clientX,e.clientY))
   })
@@ -79,7 +83,7 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
   race.addEventListener('pointermove',move,{passive:true})
   function release(e:PointerEvent){
     const finger=fingers.get(e.pointerId)
-    if(!finger)return
+    if(!finger||(e.timeStamp>0&&e.timeStamp<finger.start))return
     // A short flick can end before the browser delivers any pointermove.
     if(e.type==='pointerup')move(e)
     assign(finger)

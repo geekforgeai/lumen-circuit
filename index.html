@@ -5,14 +5,14 @@
 <meta name="lumen-lobby" content="https://lumen-circuit-lobby.zjxlink.chatgpt.site">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091637">
-<meta name="application-version" content="0.19.0">
+<meta name="application-version" content="0.20.1">
 <title>逐光环线 · 海岸巡回赛</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
 <link rel="stylesheet" href="./src/bindings.css">
 <link rel="stylesheet" href="./src/touch-editor.css">
 <link rel="stylesheet" href="./src/showroom.css">
-  <link rel="stylesheet" href="./src/workshop.css">
+<link rel="stylesheet" href="./src/workshop.css">
 <link rel="stylesheet" href="./src/room.css">
 <link rel="stylesheet" href="./src/training.css">
 <link rel="stylesheet" href="./src/social-view.css">
@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="./src/medal-result.css">
 <link rel="stylesheet" href="./src/audio-view.css">
 <link rel="stylesheet" href="./src/race-film.css">
+<link rel="stylesheet" href="./src/marina.css">
+<link rel="stylesheet" href="./src/trial-result.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -36,40 +38,39 @@
   <symbol id="pause" viewBox="0 0 32 32"><path stroke-width="6" d="M10 7v18M22 7v18"/></symbol>
   <symbol id="arrow" viewBox="0 0 32 32"><path stroke-width="4" d="m21 6-10 10 10 10"/></symbol>
   <symbol id="carIcon" viewBox="0 0 32 32"><path d="M4 15 8 7h16l4 8m-24 0h24l2 4v7h-4v-2H6v2H2v-7zM6 19h4m12 0h4"/></symbol>
-  <symbol id="trackIcon" viewBox="0 0 32 32"><path d="M7 26V5c8-7 11 6 20 0v14c-9 6-12-7-20 0M2 27h10"/><path stroke-width="4" d="M11 7v4m5 1v5m5-9v5m4 1v4"/></symbol>
+  <symbol id="trackIcon" viewBox="0 0 32 32">
+    <path fill="none" stroke-width="2" d="M4 29V5c9-6 16 6 25 0v16c-9 6-16-6-25 0"/>
+    <path fill="currentColor" stroke="none" d="M4 5q3-2 6-1.4v5.3Q7 8.4 4 10.3zm6 3.9c2 .2 4 1 6.4 1.8V16c-2.4-.8-4.4-1.6-6.4-1.8zm6.4-3.6Q20 6.5 23 6.6V12q-3-.1-6.6-1.3zM23 12q3 .4 6-1.7v5.4q-3 2-6 1.7zM4 15.7q3-2 6-1.5v5.3q-3-.4-6 1.5zM16.4 16q3.6 1.2 6.6 1.4v5.3q-3-.2-6.6-1.3z"/>
+  </symbol>
 </defs>
 </svg>
 <main id="app">
 <canvas id="world" hidden></canvas>
 <section id="garage">
-  <img id="backdrop" alt="">
-  <canvas id="lobbyCar" hidden></canvas>
+  <img id="backdrop" fetchpriority="high" alt="">
+  <div id="turntable">
+    <div class="pad" aria-hidden="true"></div>
+    <canvas id="lobbyCar" tabindex="0" aria-label="拖动或用左右方向键旋转赛车"></canvas>
+  </div>
   <div class="logo">
-    <svg viewBox="0 0 430 145" aria-hidden="true"><path fill="#00edff" d="M198 41Q313-21 406 24Q299 3 198 41"/><path fill="#009ff9" d="M285 31 334 19 360 22 321 27 314 33 278 35Z"/><path fill="#ffda00" d="m5 113 392-11-151 20 17-7-201 28 52-21Z"/></svg>
+    <svg viewBox="0 0 430 145" aria-hidden="true"><path fill="#00edff" d="M178 41Q293-34 415 25Q302 -7 178 41"/><path fill="#009ff9" d="m277 24 13-2-7 7-14 2zm20-3 14-1-6 7-15 1zm21-1h15l-6 7-15-1zm21 1 14 2-6 6-14-2zm20 3 11 3-7 5-10-2z"/><path fill="#ffda00" d="m39 135 83-26 266-13-193 36 16-11z"/></svg>
     <h1>逐光环线</h1>
   </div>
-  <nav id="actions" aria-label="游戏模式">
-    <button id="friends" class="big yellow" title="游戏大厅"><svg><use href="#chevrons"/></svg>联机竞速</button>
-    <button id="rankings" class="big"><svg><use href="#trophy"/></svg><span>全服竞速榜</span></button>
-    <button id="sprint" class="big"><svg><use href="#trackIcon"/></svg>六车竞速</button>
-    <button id="start" class="big"><svg><use href="#timer"/></svg>计时挑战</button>
-    <button id="training" class="big"><svg viewBox="0 0 32 32"><path d="M3 27h26M6 27 14 4h4l8 23M11 12h10M8 20h16"/></svg>漂移训练场</button>
-    <button id="chooseTrack" class="big"><svg><use href="#trackIcon"/></svg>选择赛道</button>
-    <button id="chooseCar" class="big"><svg><use href="#carIcon"/></svg>我的车库</button>
+  <nav class="home-nav" aria-label="大厅">
+    <div class="launch">
+      <button id="trackBadge" title="选择赛道"><svg aria-hidden="true"><use href="#trackIcon"/></svg><span></span></button>
+      <button id="start" title="按 Enter 立即开跑"><svg aria-hidden="true"><use href="#chevrons"/></svg>立即开跑</button>
+    </div>
+    <div class="shortcuts">
+      <button id="events" aria-label="赛事选择" aria-haspopup="dialog" aria-controls="eventsMenu"><svg><use href="#trophy"/></svg><span>赛事<i>选择</i></span></button>
+      <button id="chooseCar" aria-label="我的车库" aria-haspopup="dialog"><svg><use href="#carIcon"/></svg><span><i>我的</i>车库</span></button>
+    </div>
   </nav>
-  <button id="weeklyRace"><img alt=""><span>每周挑战<b></b></span><svg><use href="#chevrons"/></svg></button>
-  <button id="medals" aria-label="赛道奖牌" title="赛道奖牌与官方幽灵">
-    <svg viewBox="0 0 38 44" aria-hidden="true"><path d="M4 2h10l7 11-8 5zM24 2h10L24 18l-8-5z"/>
-      <circle cx="19" cy="27" r="14"/><path d="m10 29 9-12 9 12M13 31q6 4 12 0M19 18v10"/></svg>
-    <span>赛道奖牌<b id="medalCount">官方幽灵</b></span>
-  </button>
-  <div class="identity"><button id="carBadge" aria-label="切换赛车"></button><button id="trackBadge" aria-label="切换赛道"></button></div>
-  <div class="garage-tools">
-    <button id="bindings" class="big" title="按键设置"><svg><use href="#pad"/></svg>按键设置</button>
-    <button id="guide" class="big" title="驾驶指南"><svg><use href="#book"/></svg>驾驶指南</button>
-    <button id="stats" class="big" title="个人纪录" aria-label="个人纪录"><svg><use href="#trophy"/></svg></button>
+  <div class="identity">
+    <button id="prevCar" aria-label="上一辆赛车"><svg><use href="#arrow"/></svg></button>
+    <button id="carBadge" title="打开车库" aria-live="polite"><span></span></button>
+    <button id="nextCar" aria-label="下一辆赛车"><svg><use href="#arrow"/></svg></button>
   </div>
-  <div id="startTip"><kbd>Enter</kbd> 竞速　<kbd>T</kbd> 计时</div>
 </section>
 <section id="race" hidden>
   <div id="streaks"></div>
@@ -115,19 +116,52 @@
   <button type="button" id="skipShot" aria-label="跳过冲线慢镜头">跳过 <svg><use href="#chevrons"/></svg></button>
 </div>
 <div id="utilities">
+  <button id="audio" class="ico" aria-label="声音设置" aria-haspopup="dialog" aria-controls="audioView" title="声音设置">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 12h6l8-7v22l-8-7H3z"/><path class="wave" d="M21 11q4 5 0 10m4-14q8 9 0 18"/><path class="off" d="m22 12 7 8m0-8-7 8"/></svg>
+  </button>
+  <button id="preferences" class="ico" aria-label="设置" aria-haspopup="dialog" aria-controls="settingsMenu" title="设置">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 1h6l.7 4 3 1.3 3.4-2.2 4 4-2.3 3.5L29 14l3 .5v4l-3 .6-1.3 2.8 2.1 3.1-4 4-3.5-2.2-2.6 1.2-.7 3h-6l-.7-3-2.7-1.2L6 29l-4-4 2.2-3.2L3 19l-3-.5v-4l3-.7 1.3-2.5L2 8l4-4 3.6 2.3L12.3 5zM16 9a7 7 0 1 0 0 14 7 7 0 0 0 0-14"/></svg>
+  </button>
+</div>
+<dialog id="eventsMenu" class="home-sheet" aria-labelledby="eventsTitle">
+  <header><h2 id="eventsTitle">赛事选择</h2><button data-dismiss aria-label="关闭"><svg viewBox="0 0 32 32"><path d="m6 6 20 20M6 26 26 6"/></svg></button></header>
+  <div id="actions">
+    <button id="friends" class="big yellow" title="游戏大厅"><svg><use href="#people"/></svg>联机竞速</button>
+    <button id="rankings" class="big"><svg><use href="#trophy"/></svg><span>全服竞速榜</span></button>
+    <button id="sprint" class="big"><svg><use href="#trackIcon"/></svg>六车竞速</button>
+    <button id="solo" class="big"><svg><use href="#timer"/></svg>计时挑战</button>
+    <button id="training" class="big"><svg viewBox="0 0 32 32"><path d="M3 27h26M6 27 14 4h4l8 23M11 12h10M8 20h16"/></svg>漂移训练场</button>
+    <button id="chooseTrack" class="big"><svg><use href="#trackIcon"/></svg>选择赛道</button>
+  <button id="weeklyRace"><img alt=""><span>每周挑战<b></b></span><svg><use href="#chevrons"/></svg></button>
+  <button id="medals" aria-label="赛道奖牌" title="赛道奖牌与官方幽灵">
+    <svg viewBox="0 0 38 44" aria-hidden="true"><path d="M4 2h10l7 11-8 5zM24 2h10L24 18l-8-5z"/>
+      <circle cx="19" cy="27" r="14"/><path d="m10 29 9-12 9 12M13 31q6 4 12 0M19 18v10"/></svg>
+    <span>赛道奖牌<b id="medalCount">官方幽灵</b></span>
+  </button>
+  </div>
+</dialog>
+<dialog id="settingsMenu" class="home-sheet" aria-labelledby="settingsTitle">
+  <header><h2 id="settingsTitle">设置</h2><button data-dismiss aria-label="关闭"><svg viewBox="0 0 32 32"><path d="m6 6 20 20M6 26 26 6"/></svg></button></header>
+  <div class="options-head"></div>
+  <div class="profile-choice"><strong>驾驶手感</strong>
   <div id="handling" role="group" aria-label="驾驶手感">
     <button id="deep" aria-pressed="true" title="持续按住方向和漂移，加大角度过发夹弯">大角度</button>
     <button id="sport" aria-pressed="false" title="沿车的行进方向前进，反打收漂">自由操控</button>
     <button id="assist" aria-pressed="false" title="保留原版转向和弯道辅助">原版辅助</button>
   </div>
-  <button id="visuals" class="ico" aria-label="画面设置" title="画面设置"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="18" rx="3"/><path d="M11 28h10m-5-5v5M8 18l5-5 4 4 6-7"/></svg></button>
-  <button id="audio" class="ico" aria-label="声音设置" aria-haspopup="dialog" aria-controls="audioView" title="声音设置">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 12h6l8-7v22l-8-7H3z"/><path class="wave" d="M21 11q4 5 0 10m4-14q8 9 0 18"/><path class="off" d="m22 12 7 8m0-8-7 8"/></svg>
-  </button>
+  </div>
+  <div class="garage-tools">
+
+    <button id="bindings" class="big" title="按键设置"><svg><use href="#pad"/></svg>按键设置</button>
+    <button id="guide" class="big" title="驾驶指南"><svg><use href="#book"/></svg>驾驶指南</button>
+    <button id="stats" class="big" title="个人纪录" aria-label="个人纪录"><svg><use href="#trophy"/></svg>个人纪录</button>
+
+  <button id="visuals" class="ico" aria-label="画面设置" title="画面设置"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="18" rx="3"/><path d="M11 28h10m-5-5v5M8 18l5-5 4 4 6-7"/></svg>画面设置</button>
   <button id="fullscreen" class="ico" aria-label="全屏" title="切换全屏">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path class="expand" d="M4 12V4h8m8 0h8v8M4 20v8h8m8 0h8v-8"/><path class="collapse" d="M4 12h8V4m8 0v8h8M4 20h8v8m8 0v-8h8"/></svg>
-  </button>
-</div>
+  全屏</button>
+  </div>
+</dialog>
 <section id="overlay" hidden>
   <article id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
     <div class="strip"></div>
