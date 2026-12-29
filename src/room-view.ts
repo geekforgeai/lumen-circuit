@@ -56,7 +56,7 @@ type RoomActions={
 const digits=(s:string)=>(s.normalize('NFKC').split('#room=').at(-1)??'').replace(/\D/g,'').slice(0,6)
 const nickname=(s:string)=>Array.from(s).slice(0,8).join('')
 
-function rosterSlot(){
+function rosterSlot(previews:Map<HTMLElement,()=>void>){
   const slot=document.createElement('li')
   slot.className='room-slot'
   slot.innerHTML=`
@@ -75,6 +75,7 @@ function rosterSlot(){
   function clear(){
     if(!position)return
     position=undefined
+    previews.delete(slot)
     if(car)thumb.replaceChildren()
     car=card=''
     name.textContent=model.textContent=''
@@ -104,13 +105,17 @@ function rosterSlot(){
     }
     const v=vehicles.find(v=>v.id===p.car)??vehicles[0]
     const key=JSON.stringify([mine,v.id,p.paint,p.kit])
-    // The shared studio takes one snapshot per livery. Ping and ready
-    // updates leave it alone, even when a player has the garage open.
+    // A slot owns at most one pending snapshot. A newer livery replaces
+    // it before the next frame, without showing the previous driver's car.
     if(car!==key){
       model.textContent=v.name+' '+String(v.id).padStart(2,'0')
-      const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(380,Math.max(250,innerWidth*.25))
-      try{thumb.replaceChildren(carThumbnail(v.id,p.paint,p.kit,Math.round(width)))}
-      catch{thumb.textContent=model.textContent}
+      thumb.replaceChildren()
+      const {paint,kit}=p
+      previews.set(slot,()=>{
+        const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(380,Math.max(250,innerWidth*.25))
+        try{thumb.replaceChildren(carThumbnail(v.id,paint,kit,Math.round(width)))}
+        catch{thumb.textContent=model.textContent}
+      })
       car=key
     }
     if(name.textContent!==p.name)name.textContent=p.name
@@ -287,8 +292,44 @@ export function createRoomView(actions:RoomActions){
   const renderList=createRoomList(get('.room-directory'),id=>{
     if(state?.directory.status==='online')enter('join',id)
   })
-  const slots=Array.from({length:capacity},rosterSlot)
+  const previews=new Map<HTMLElement,()=>void>()
+  const slots=Array.from({length:capacity},()=>rosterSlot(previews))
   get('.room-roster').append(...slots.map(s=>s.slot))
+  const portrait=matchMedia('(orientation:portrait)')
+  let previewFrame:number|undefined
+  function stopPreviews(){
+    if(previewFrame!==undefined)cancelAnimationFrame(previewFrame)
+    previewFrame=undefined
+  }
+  function canPreview(){
+    return previews.size && dialog.open && dialog.dataset.screen==='room' && !document.hidden && !portrait.matches
+  }
+  function drawPreview(){
+    previewFrame=undefined
+    if(!canPreview())return
+    const showroom=document.querySelector('#showroom[open]')
+    if(showroom){
+      // The garage is using the same renderer. Resume when it is free.
+      showroom.addEventListener('close',schedulePreviews,{once:true})
+      return
+    }
+    const slot=slots.find(s=>s.slot.classList.contains('mine') && previews.has(s.slot))?.slot ??
+      previews.keys().next().value!
+    const draw=previews.get(slot)!
+    previews.delete(slot)
+    draw()
+    if(previews.size)previewFrame=requestAnimationFrame(drawPreview)
+  }
+  function schedulePreviews(){
+    if(!canPreview())return stopPreviews()
+    // Paint names and controls before borrowing WebGL for the local car.
+    // Drain the remaining seats one per frame without delaying ready/start.
+    if(previewFrame===undefined)previewFrame=requestAnimationFrame(()=>{
+      previewFrame=requestAnimationFrame(drawPreview)
+    })
+  }
+  document.addEventListener('visibilitychange',schedulePreviews)
+  portrait.addEventListener('change',schedulePreviews)
   const laps=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-room-laps]'))
   const prompt=get<HTMLDialogElement>('dialog[aria-labelledby="roomPromptText"]')
   const guide=get<HTMLDialogElement>('#roomGuide')
@@ -705,9 +746,11 @@ export function createRoomView(actions:RoomActions){
       document.body.append(dialog)
       dialog.showModal()
     }
+    schedulePreviews()
     if(changed && busy)button('Cancel').focus({preventScroll:true})
   }
   function hide(leaving=false){
+    stopPreviews()
     clearNotice()
     clearChat()
     slots.forEach(slot=>slot.clear())

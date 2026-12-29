@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hitTest, moveButton, parseLayout, resolveLayout, touchKeys,
+import { hitTest, moveButton, parseLayout, resolveLayout, touchKeys, touchViewport,
   type TouchGeometry, type TouchLayout, type TouchViewport } from '../src/touch-layout.ts'
 
 const compact={width:568,height:320}
@@ -8,6 +8,55 @@ const regular={width:844,height:390}
 const wide={width:915,height:412}
 const notched={...regular,left:47,right:40,top:5,bottom:21}
 const hands=['left','right'] as const
+
+test('rotation uses the race surface even while the window reports a stale portrait width',t=>{
+  const phone={...regular,left:47,right:47,top:0,bottom:21}
+  const root={clientWidth:390,clientHeight:390}
+  const race={clientWidth:844,clientHeight:390}
+  const insets:Record<string,string>={'--safe-left':'47px','--safe-right':'47px','--safe-bottom':'21px'}
+  const globals={
+    window:{innerWidth:390,innerHeight:390},
+    document:{documentElement:root,getElementById:(id:string)=>id==='race'?race:null},
+    getComputedStyle:()=>({getPropertyValue:(name:string)=>insets[name]??''})
+  }
+  for(const [key,value] of Object.entries(globals)){
+    const before=Object.getOwnPropertyDescriptor(globalThis,key)
+    t.after(()=>{
+      if(before)Object.defineProperty(globalThis,key,before)
+      else Reflect.deleteProperty(globalThis,key)
+    })
+    Object.defineProperty(globalThis,key,{configurable:true,value})
+  }
+  // At 390 × 390 all six controls in this layout end up on the left
+  // of an 844 × 390 screen. Recompute from the unmodified saved ratios.
+  const saved:TouchLayout={
+    ArrowLeft:{x:.1,y:.593,scale:1},ArrowRight:{x:.35,y:.572,scale:1},
+    KeyS:{x:.742,y:.87,scale:1},ShiftLeft:{x:.881,y:.676,scale:1},
+    spray:{x:.796,y:.455,scale:1.1},KeyE:{x:.868,y:.228,scale:1.1}
+  }
+  const original=structuredClone(saved)
+  assert.deepEqual(touchViewport(),phone)
+  for(const hand of hands){
+    const pads=resolveLayout(saved,touchViewport(),hand)
+    assert.deepEqual(pads,resolveLayout(original,phone,hand))
+    checkButtons(pads,phone)
+    for(const key of ['KeyS','ShiftLeft','spray','KeyE'] as const){
+      assert.equal(pads[key].x>phone.width/2,hand==='left')
+    }
+  }
+  assert.deepEqual(saved,original)
+  // A hidden race has no layout box. The editor must use the page size
+  // and still respect an intentional left-side placement.
+  race.clientWidth=race.clientHeight=0
+  root.clientWidth=phone.width
+  assert.deepEqual(touchViewport(),phone)
+  const custom=moveButton({},touchViewport(),'left','KeyE',175,185,1.2)
+  race.clientWidth=phone.width
+  race.clientHeight=phone.height
+  const {KeyE}=resolveLayout(custom,touchViewport(),'left')
+  assert.equal(KeyE.x,175)
+  assert.equal(KeyE.scale,1.2)
+})
 
 function checkButtons(pads:TouchGeometry, v:TouchViewport) {
   for (const key of touchKeys) {

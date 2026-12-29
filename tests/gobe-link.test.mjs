@@ -4,7 +4,7 @@ import {openGobe} from '../src/gobe-link.ts'
 import {openPreferred} from '../src/transport.ts'
 import {createRoomDecoder,encodeRoomMessage} from '../src/room-codec.ts'
 
-async function fixture(t,host=true,{integrated=false,first='join',proof,initialError,sdk={}}={}){
+async function fixture(t,host=true,{integrated=false,first='join',proof,initialError,sdk={},request}={}){
   t.mock.timers.enable({apis:['setInterval','setTimeout']})
   const listeners={},sent=[],links=[],packets=[],ops=[],status=[],errors=[]
   const calls=[],sdkArgs=[],collisions=[],sealed=[],opened=[],closed=[]
@@ -29,6 +29,7 @@ async function fixture(t,host=true,{integrated=false,first='join',proof,initialE
     calls.push(body)
     const {op}=body
     ops.push(op)
+    if(request)await request(op,init.signal)
     if(op==='lookup'&&registryError)return Response.json({error:registryError},
       {status:registryError==='denied'?403:registryError==='unavailable'?503:200})
     return Response.json(op==='auth'?{appId:'game',clientId:'id',accessToken:'test'}:
@@ -59,6 +60,98 @@ async function fixture(t,host=true,{integrated=false,first='join',proof,initialE
 }
 
 const socketConnecting=()=>Object.assign(new Error('webSocket is connecting'),{code:91001})
+
+for(const slower of ['lookup','init']){
+  test('guest starts lookup alongside SDK login after auth, waiting for '+slower+' before joining',async t=>{
+    const auth=Promise.withResolvers(),gate=Promise.withResolvers()
+    const proof={kind:'quick',match:'queue-digest'}
+    let initializing=false
+    const f=await fixture(t,false,{first:'pending',proof,
+      request(op){if(op==='auth')return auth.promise;if(op===slower)return gate.promise},
+      sdk:{init(){initializing=true;if(slower==='init')return gate.promise}}
+    })
+    assert.deepEqual(f.ops,['auth'])
+    assert.equal(f.instances(),0)
+    auth.resolve()
+    await f.wait()
+    assert.equal(initializing,true)
+    assert.deepEqual(f.calls[1],{op:'lookup',code:'114477',proof})
+    assert.equal(f.sdkArgs.length,1,'no join while either operation is pending')
+    gate.resolve()
+    await f.wait()
+    assert.equal(f.sdkArgs[1],'id')
+    assert.deepEqual(f.ops,['auth','lookup'])
+    assert.deepEqual(f.errors,[])
+    f.stop()
+    await f.wait()
+  })
+}
+
+test('cancelling during parallel guest login aborts lookup and handles a late SDK rejection',async t=>{
+  const init=Promise.withResolvers()
+  let aborted=false
+  const f=await fixture(t,false,{first:'pending',sdk:{init:()=>init.promise},
+    request(op,signal){
+      if(op==='lookup')return new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+        aborted=true
+        reject(signal.reason)
+      },{once:true}))
+    }
+  })
+  f.stop()
+  assert.equal(aborted,true)
+  init.reject(Error('late login failure'))
+  t.mock.timers.tick(8000)
+  await f.wait()
+  assert.deepEqual(f.ops,['auth','lookup'])
+  assert.equal(f.sdkArgs.length,1)
+  assert.deepEqual(f.counts(),[0,1])
+  assert.deepEqual(f.errors,[])
+})
+
+test('a missing guest lookup waits for SDK login before its first retry',async t=>{
+  const init=Promise.withResolvers()
+  const f=await fixture(t,false,{first:'pending',initialError:'missing',sdk:{init:()=>init.promise}})
+  t.mock.timers.tick(800)
+  await f.wait()
+  assert.deepEqual(f.ops,['auth','lookup'])
+  f.registryError(undefined)
+  init.resolve()
+  await f.wait()
+  t.mock.timers.tick(399)
+  await f.wait()
+  assert.equal(f.ops.length,2)
+  t.mock.timers.tick(1)
+  await f.wait()
+  assert.deepEqual(f.ops,['auth','lookup','lookup'])
+  assert.equal(f.sdkArgs[1],'id')
+  f.stop()
+  await f.wait()
+})
+
+for(const registered of [true,false]){
+  test('a slow login rechecks a stale first miss only once, host registered='+registered,async t=>{
+    let now=0
+    t.mock.method(performance,'now',()=>now)
+    const init=Promise.withResolvers()
+    const f=await fixture(t,false,{first:'pending',initialError:'missing',sdk:{init:()=>init.promise}})
+    now=8000
+    t.mock.timers.tick(now)
+    await f.wait()
+    assert.deepEqual(f.ops,['auth','lookup'])
+    if(registered)f.registryError(undefined)
+    init.resolve()
+    await f.wait()
+    assert.deepEqual(f.ops,['auth','lookup','lookup'])
+    assert.equal(f.sdkArgs[1],registered?'id':undefined)
+    assert.equal(f.errors.length,registered?0:1)
+    t.mock.timers.tick(3000)
+    await f.wait()
+    assert.equal(f.ops.length,3)
+    f.stop()
+    await f.wait()
+  })
+}
 
 test('a host registering after 2 s is found by a sparse guest retry',async t=>{
   const f=await fixture(t,false,{first:'pending',initialError:'missing'})

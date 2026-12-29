@@ -182,8 +182,13 @@ function driver(room, seat) {
   }
   client.run(p, () => {
     p.app = createRooms({
-      home() {}, selected: () => selected,
+      home() {}, selected: () => selected, warm() { p.warmed = true },
+      progress(count, total) {
+        assert.equal(total, 6)
+        assert.ok(count >= 0 && count <= total)
+      },
       async load(id) {
+        assert.ok(p.warmed)
         assert.equal(id, course)
         p.drive = createDrive(track, selected.profile, selected.car)
         return { track, drive: p.drive }

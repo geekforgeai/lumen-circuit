@@ -19,19 +19,45 @@ import type { FinishFrame } from './finish-take'
 import { gridCamera,finishCamera } from './race-film'
 import skyURL from './assets/sky.webp'
 
-// All courses share the same panorama. Retain one CPU-side image, never a
-// disposed WebGL texture. A network failure must leave the retry path open.
-let panorama:Promise<HTMLImageElement>|undefined
-function loadSky(){
-  return panorama??=new T.ImageLoader().loadAsync(skyURL).catch(error=>{
-    panorama=undefined
-    throw error
+// Give the shared download one head start, even if several rounds load
+// while it is pending. Keep the image on the CPU, never a scene or texture.
+let panorama:HTMLImageElement|undefined
+let loadingSky:Promise<void>|undefined
+let failedSky=false
+export function warmSky(){
+  if(loadingSky&&!failedSky)return
+  failedSky=false
+  loadingSky=new Promise<void>(resolve=>{
+    const timer=setTimeout(resolve,1500)
+    const finish=(image?:HTMLImageElement)=>{
+      clearTimeout(timer)
+      if(image)panorama=image
+      else failedSky=true
+      resolve()
+    }
+    new T.ImageLoader().load(skyURL,finish,undefined,()=>finish())
   })
 }
-export function warmSky(){
-  // Start the request as the loading panel opens. createWorld still awaits
-  // the same promise and owns the error UI.
-  void loadSky().catch(()=>{})
+
+// The sunset and night shaders use the red channel as a cloud mask.
+// Fade to a pale horizon and leave the upper sky clear for stars.
+function clearSky(){
+  const canvas=document.createElement('canvas')
+  canvas.width=2;canvas.height=64
+  const ctx=canvas.getContext('2d')!
+  const gradient=ctx.createLinearGradient(0,0,0,64)
+  gradient.addColorStop(0,'#145ad8')
+  gradient.addColorStop(.72,'#39afff')
+  gradient.addColorStop(1,'#c1eaff')
+  ctx.fillStyle=gradient;ctx.fillRect(0,0,2,64)
+  return canvas
+}
+function skyTexture(){
+  const texture=new T.Texture(panorama??clearSky())
+  texture.colorSpace=T.SRGBColorSpace
+  texture.wrapS=T.MirroredRepeatWrapping
+  texture.needsUpdate=true
+  return texture
 }
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
@@ -43,8 +69,6 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
     const elevation=Math.asin(T.MathUtils.clamp(pos.getY(i)/1050,-1,1))
     uv.setXY(i,uv.getX(i)*2+.11,(elevation+.058)/.81)
   }
-  texture.colorSpace=T.SRGBColorSpace
-  texture.wrapS=T.MirroredRepeatWrapping
   const sky=new T.Mesh(skyGeo,new T.MeshBasicMaterial({map:texture,side:T.BackSide,fog:false,depthWrite:false}))
   // Reuse the painted cloud silhouettes. Evaluate the lighting on the sphere
   // so that the setting sun stays fixed over the water as the camera turns.
@@ -155,15 +179,16 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true) {
-  const texture=new T.Texture(await loadSky())
-  texture.needsUpdate=true
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true,waitForSky=true) {
+  // A multiplayer grid should never wait for a cosmetic download.
+  if(!loadingSky)warmSky()
+  if(waitForSky)await loadingSky
   const mobile=matchMedia('(pointer:coarse)').matches
   const frames=mobile?new MobileFrames():undefined
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:mobile?'default':'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
-  const sky=lightScene(scene,texture,course==='practice'?'harbor':course)
+  const sky=lightScene(scene,skyTexture(),course==='practice'?'harbor':course)
   const circuit=course==='practice'?undefined:buildCourse(scene,course)
   const track=circuit??{...createTrainingCourse(),update:()=>{}}
   if(course==='practice')trainingScenery(scene,track)
@@ -174,6 +199,15 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   fitKit(car.root,kit)
   const groundLight=contactLight(car.root,course,kit.flame,course==='bridge'&&rain)
   car.setEnvironment(course,sky.material.map)
+  function drawScene(){
+    // A late download can only update a world that is still rendering.
+    if(panorama&&sky.material.map?.image!==panorama){
+      sky.material.map?.dispose()
+      sky.material.map=skyTexture()
+      car.setEnvironment(course,sky.material.map)
+    }
+    renderer.render(scene,camera)
+  }
   scene.add(car.root)
   const fx=createEffects(scene,car.root,kit.flame,mobile)
   const weather=course==='bridge'&&rain&&circuit?createBridgeRain(scene,camera,circuit,car.root):undefined
@@ -263,7 +297,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     weather?.update(dt,speed,scale)
     renderTraffic(frame?[]:others,state,dt)
     selectScenery(camera)
-    renderer.render(scene,camera)
+    drawScene()
   }
   // A short tracking pan from the open side of the finish straight. Sample
   // the real road grade and stay inside the barriers even near the rail.
@@ -283,7 +317,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     weather?.update(dt,q.speed,scale)
     renderTraffic(pack,q,dt,true)
     selectScenery(camera,true)
-    renderer.render(scene,camera)
+    drawScene()
   }
   function resetView(){
     frames?.reset()

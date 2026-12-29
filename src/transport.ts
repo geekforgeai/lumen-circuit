@@ -48,6 +48,12 @@ export function openPreferred(host:boolean,events:Events,direct:Start|undefined,
     const live=()=>!disposed&&p.error===undefined&&(!selected||selected===p)
     const otherReady=()=>paths.some(other=>other!==p&&other.ready)
     const callbacks:Events={
+      relayJoin(){
+        // A still-pending direct or domestic connection can win even after
+        // the relay starts. Only the sole remaining route may send early.
+        if(!host&&p===backup&&live()&&paths.every(q=>q===p||q.error!==undefined))
+          return events.relayJoin?.()
+      },
       seal(){
         // A live host can stop new admissions while keeping an existing
         // transport running after it loses its directory registration.

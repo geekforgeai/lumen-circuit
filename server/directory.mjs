@@ -17,7 +17,10 @@ function listing(body,courses){
   if(!isCode(code)||!courses.includes(course)||![1,2,3].includes(laps)||
     !Number.isInteger(count)||count<1||count>SEATS||typeof name!=='string'||name.length>128)return
   const display=Array.from(name.replace(/[\p{Cc}\p{Cf}\p{Cs}<>]/gu,'').trim()).slice(0,8).join('')
-  if(display)return {code,name:display,course,laps,count}
+  if(!display)return
+  const room={code,name:display,course,laps,count}
+  if(['direct+relay','domestic+relay','relay'].includes(body.routes))room.routes=body.routes
+  return room
 }
 
 // Keep the highest sequence after cancellation or expiry. A delayed publish

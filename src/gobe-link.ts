@@ -311,7 +311,11 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
     library=vendor
     const c=client=new vendor.Client({appId,clientId,openId:randomKey(),accessToken})
     const init=new Promise<void>((resolve,reject)=>c.onInitResult(n=>n===0?resolve():reject(Error('Init'))))
-    const [p]=await Promise.all([track(c.init()),init])
+    // A guest's directory proof is independent of the SDK player ID. Overlap
+    // the first read with login, but wait for both before retrying or joining.
+    const lookup=async()=>({info:await api({op:'lookup',code,proof},signal),readAt:performance.now()})
+    const until=performance.now()+7000
+    const [p,,listing]=await Promise.all([track(c.init()),init,host||stopped?undefined:lookup()])
     if(stopped)return
     if(!validId(p?.playerId))throw Error('Missing player')
     me=p.playerId
@@ -320,19 +324,20 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
     else{
       // Another host route may publish the code before GOBE has finished
       // registering. Only retry a genuinely missing mapping, up to six reads.
-      const until=performance.now()+7000
-      for(const delay of [0,400,800,1200,2000,2600]){
+      let read=listing
+      for(const delay of [400,800,1200,2000,2600]){
+        if(read?.info.error!=='missing'||stopped)break
+        const now=performance.now(),remaining=until-now
+        // A slow SDK login can outlast the whole lookup window. Recheck a
+        // stale first miss once, never burst-retry a freshly missing code.
+        if(remaining>0)await waitForListing(Math.min(delay,remaining),signal)
+        else if(read!==listing||now-read.readAt<delay)break
         if(stopped)return
-        const remaining=until-performance.now()
-        if(remaining<=0)break
-        if(delay)await waitForListing(Math.min(delay,remaining),signal)
-        if(stopped)return
-        const info=await api({op:'lookup',code,proof},signal)
-        if(info.error==='missing')continue
-        if(info.error!==undefined||!validId(info.roomId)||!validId(info.ownerId))break
-        identity=info.roomId;owner=info.ownerId;break
+        read=await lookup()
       }
-      if(!identity)throw Error('Missing room')
+      const info=read?.info
+      if(!info||info.error!==undefined||!validId(info.roomId)||!validId(info.ownerId))throw Error('Missing room')
+      identity=info.roomId;owner=info.ownerId
     }
     if(stopped)return
     const r=room=await track(host?c.createRoom({maxPlayers:6,isPrivate:1,isLock:0,roomType:'lumen15',roomName:'Lumen Circuit'}):

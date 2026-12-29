@@ -155,7 +155,7 @@ async function driving(p){
   assert.equal(await rival.count(),1)
 }
 
-async function race(host,guest){
+async function race(host,guest,listed=false){
   const {p:h,traffic:a}=await player('蓝鲸',host)
   const slow=host==='off'&&guest==='off'
   const {p:g,traffic:b}=await player('海星',guest,true,false,slow)
@@ -179,13 +179,19 @@ async function race(host,guest){
       tag.name='lumen-relay';tag.content='self';document.head.append(tag)
     })
   }
-  await h.click('#roomHost')
+  await h.click(listed?'#roomPublic':'#roomHost')
   await h.waitForSelector(room)
   if(host==='on')await h.locator('.room-lan').filter({hasText:'双通道'}).waitFor()
   const code=await h.textContent('#roomCopy strong')
   assert.match(code,/^\d{6}$/)
-  await g.fill('#roomCode',code)
-  await g.tap('#roomJoin')
+  if(listed){
+    await h.locator('.room-slot.mine .room-thumb canvas').waitFor()
+    await g.tap('#roomRefresh')
+    await g.tap('[data-join="'+code+'"]')
+  }else{
+    await g.fill('#roomCode',code)
+    await g.tap('#roomJoin')
+  }
   for(const p of [h,g]){
     await p.waitForSelector(room)
     await p.locator('.room-slot:not(.empty)').nth(1).waitFor()
@@ -193,7 +199,7 @@ async function race(host,guest){
     await p.locator('.room-lan').filter({hasText:direct?'玩家直连':'服务器中转'}).waitFor()
   }
   assert.equal(a.signalling>0,host!=='off')
-  assert.equal(b.signalling>0,guest!=='off')
+  assert.equal(b.signalling>0,guest!=='off'&&(!listed||host!=='off'))
   assert.ok(a.host>0,'host must register the relay even with working RTC')
   assert.equal(b.join>0,!direct)
   assert.ok(await h.isDisabled('#roomStart'))
@@ -247,6 +253,7 @@ try{
   await race('off','off')
   await race('on','off')
   await race('off','on')
+  await race('off','on',true)
   await race('blocked','blocked')
   await race('on','on')
   assert.deepEqual(errors,[])

@@ -29,6 +29,14 @@ async function driver(mobile){
   })
   page.setDefaultTimeout(18000)
   await paceSoftwareFrames(page)
+  await page.addInitScript(()=>{
+    const getContext=HTMLCanvasElement.prototype.getContext
+    window.raceContexts=0
+    HTMLCanvasElement.prototype.getContext=function(type,...args){
+      if(this.id==='world'&&type==='webgl2')window.raceContexts++
+      return getContext.call(this,type,...args)
+    }
+  })
   // Observe the guest's real data channel so we can force one interrupted
   // stream without taking down the signalling server or replacing the clock.
   if(url.endsWith('lan=1'))await page.addInitScript(()=>{
@@ -218,6 +226,7 @@ try{
     await drive(h,g)
     await retire(h,g)
     await start(h,g)
+    for(const p of [h,g])assert.equal(await p.evaluate(()=>window.raceContexts),1,'same grid reuses the scene')
     await retire(h,g,true)
     await h.click('#roomLeave')
     await h.click('#roomDisband')

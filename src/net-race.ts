@@ -20,6 +20,7 @@ const HISTORY=GRACE*3
 const RELAY_GRACE=72
 const RELAY_HISTORY=132
 const LIMIT=10*60*HZ
+const FINISH_WINDOW=10
 const RESET=1<<11
 
 // A lobby RTT can contain a long WebGL stall. If the route improves before
@@ -241,11 +242,13 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   const me=grid.find(r=>r.player.id===self)!
   const history=relayIds.has(self)?RELAY_HISTORY:HISTORY
   let now=0,renderFrame=0,requestedReset=false,serial=0
+  let deadline=Infinity,refereeFrame=0
+  const cutoffFrame=()=>Math.min(LIMIT,Math.ceil(deadline*HZ-1e-7))
   const finished=(s:Status)=>s.times.length===laps
   const stopped=(r:Driver)=>r.status.dnf||finished(r.status)
-  const deadline=()=>Math.min(...grid.map(({status:s})=>finished(s)?sum(s.times)+30:Infinity))
   function record(r:Driver,status:Status){
     r.status=status
+    if(finished(status))deadline=Math.min(deadline,sum(status.times)+FINISH_WINDOW,LIMIT/HZ)
     if(r!==me && !stopped(r))sample(r,status,track,renderFrame-BUFFER)
   }
   function retire(id:number){
@@ -255,16 +258,35 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     r.commands.clear()
   }
   function tick(elapsedMs:number,input:()=>DriveInput){
-    if(!Number.isFinite(elapsedMs)||elapsedMs<0)return
+    if(!Number.isFinite(elapsedMs)||elapsedMs<0||grid.every(stopped))return
     renderFrame=Math.max(renderFrame,Math.min(LIMIT+GRACE,elapsedMs*HZ/1000))
     const sampledThrough=now
     now=Math.floor(renderFrame+1e-7)
-    const end=Math.min(LIMIT,Math.ceil(deadline()*HZ))
-    const target=Math.min(now,end)
+    // On a long suspension the leader may cross during catch-up. Discover
+    // that finish before simulating any other car beyond the new deadline.
+    let cursor=sampledThrough
+    do{
+      const end=cutoffFrame()
+      cursor=Math.min(now,end,cursor+FINISH_WINDOW*HZ-RELAY_GRACE)
+      simulate(cursor,end,sampledThrough,input)
+      if(cursor>=end)break
+    }while(cursor<now&&!grid.every(stopped))
+
+    // The official row stays at the line. Only the owner's live car moves,
+    // with the same controls and physics, until the room closes the race.
+    if(finished(me.status)&&!grid.every(stopped)){
+      for(let f=Math.max(me.frame,sampledThrough)+1;f<=cursor;f++){
+        if(f>now-GRACE&&requestedReset){drive.respawn();requestedReset=false}
+        drive.step(f>now-GRACE?input():neutral)
+      }
+    }
+  }
+  function simulate(target:number,end:number,sampledThrough:number,input:()=>DriveInput){
     for(const r of grid){
       if((!host && r!==me) || stopped(r))continue
       const wait=relayIds.has(r.player.id)?RELAY_GRACE:GRACE
-      while(r.frame<target && r.times.length<laps){
+      // A guest keeps predicting across the line until the host confirms it.
+      while(r.frame<target && (!host||r.times.length<laps)){
         const next=r.frame+1
         let word=0
         if(r===me){
@@ -283,6 +305,8 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
           }
         }else{
           const received=r.commands.get(next)
+          // The cutoff freezes target, not the delivery clock. Allow inputs
+          // already in transit their usual grace period without extra ticks.
           if(received===undefined && next>now-wait && now<LIMIT+GRACE)break
           word=received??0
           r.commands.delete(next)
@@ -290,6 +314,8 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
         advance(r,word)
       }
       if(!host)continue
+      // The line and the cutoff can fall inside the same physics tick.
+      if(r.times.length===laps && sum(r.times)>deadline+1e-7)r.times.pop()
       if(r.frame!==r.status.frame)record(r,{id:r.player.id,frame:r.frame,state:pose(r.drive),
         distance:r.drive.raceDistance,times:r.times.slice(),dnf:false})
       if(r.frame>=end && !finished(r.status))retire(r.player.id)
@@ -300,6 +326,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   // delayed replacements cannot rewrite physics, and queued work is bounded.
   function inputs(){
     const words:number[]=[]
+    if(stopped(me))return {frame:me.status.frame,words}
     for(let i=Math.max(1,me.frame-HISTORY+1,me.status.frame+1);i<=me.frame;i++)words.push(me.commands.get(i)??0)
     return {frame:me.frame,words}
   }
@@ -310,9 +337,11 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     if(!r||stopped(r)||!integer(frame,1,Math.min(now+GRACE,LIMIT))||frame<=r.frame ||
       !Array.isArray(words) || !words.length || words.length>Math.min(HISTORY,frame) ||
       !words.every(n=>integer(n,0,RESET*2-1) && (n&3)!==3))return false
+    const end=cutoffFrame()
+    if(frame-words.length>=end)return false
     for(let i=0;i<words.length;i++){
       const at=frame-words.length+1+i
-      if(at>r.frame && !r.commands.has(at))r.commands.set(at,words[i])
+      if(at>r.frame && at<=end && !r.commands.has(at))r.commands.set(at,words[i])
     }
     return true
   }
@@ -339,11 +368,21 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     if(!integer(seq,serial+1,Number.MAX_SAFE_INTEGER) || !integer(frame,0,LIMIT+GRACE) ||
       !Array.isArray(rows) || rows.length!==grid.length || !grid.every((r,i)=>valid(rows[i],r,frame)))return false
     serial=seq
+    refereeFrame=Math.max(refereeFrame,frame)
     for(const [i,r] of grid.entries()){
+      // Later snapshots still carry the finish checkpoint. Restoring it on
+      // every packet would pull the locally controlled car back to the line.
+      if(stopped(r))continue
       const row=rows[i]
       const {id,frame,distance,state,times,dnf}=row
       record(r,{id,frame,distance,state,times,dnf})
       if(r!==me)continue
+      // The confirmation may be older than the input buffer. If both cars
+      // already crossed, keep driving locally from the visible position.
+      if(finished(r.status)&&r.times.length>=laps){
+        r.commands.clear()
+        continue
+      }
       // Roll back to the host's checkpoint and predict only unacknowledged
       // commands. This also restores a returning guest without replaying a lap.
       const predicted=r.frame
@@ -351,9 +390,10 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
       r.frame=frame
       r.times=times.slice()
       for(const f of r.commands.keys())if(f<=frame)r.commands.delete(f)
-      if(!stopped(r) && predicted-frame<=history){
-        while(r.frame<predicted && r.times.length<laps)advance(r,r.commands.get(r.frame+1)??0)
+      if(!dnf && predicted-frame<=history){
+        while(r.frame<predicted)advance(r,r.commands.get(r.frame+1)??0)
       }
+      if(stopped(r))r.commands.clear()
     }
     return true
   }
@@ -361,7 +401,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     return grid.map(r=>{
       const s=r.status
       const times=s.times.slice(),total=sum(times)
-      const state=r===me?pose(r.drive):stopped(r)?{...s.state}:present(r,renderFrame-BUFFER,track)
+      const state=stopped(r)?{...s.state}:r===me?pose(r.drive):present(r,renderFrame-BUFFER,track)
       return {...r.player,state,distance:s.distance,lap:times.length+1,
         times,total,finish:finished(s)?total:0,dnf:s.dnf}
     }).sort((a,b)=>{
@@ -371,8 +411,8 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     })
   }
   return {tick,receive,inputs,snapshot,apply,standings,retire,
-    respawn(){if(!stopped(me))requestedReset=true},
+    respawn(){if(!me.status.dnf)requestedReset=true},
     get simulatedMs(){return renderFrame*1000/HZ},
     get done(){return grid.every(stopped)},
-    get left(){return Math.max(0,deadline()-now/HZ)}}
+    get left(){return Math.max(0,deadline-Math.max(now,refereeFrame)/HZ)}}
 }
