@@ -1,5 +1,5 @@
 import type { DataConnection, Peer } from 'peerjs'
-import {object,randomKey} from './net-protocol.ts'
+import {object,randomKey,type PublicRoutes} from './net-protocol.ts'
 import {allowGobe,directoryHost,onlineHost,relayHost} from './endpoint.ts'
 import {directSupport,openPreferred,type Route} from './transport.ts'
 import {openGobe} from './gobe-link.ts'
@@ -7,14 +7,16 @@ import {assisted,assistedLink} from './companion.ts'
 import {openLan} from './lan-link.ts'
 
 export type Packet=Record<string,unknown>
-type DomesticScope={kind:'public'}|{kind:'quick';key:string}
+type DomesticScope={kind:'public';routes?:PublicRoutes}|{kind:'quick';key:string}
 export type DomesticRoomProof={kind:'public'|'quick';owner?:string;match?:string}
 export type Link={
-  route?:Route,quickKey?:string,send:(p:Packet)=>void,close:()=>void
+  route?:Route,quickKey?:string,joinSent?:boolean,send:(p:Packet)=>void,close:()=>void
   sendGroup?:(links:Link[],p:Packet,transient?:boolean)=>void
 }
 export type Events={
   seal?:()=>boolean
+  relayJoin?:()=>Packet|undefined
+  publicRoutes?:(routes:PublicRoutes)=>void
   route?:(type:Route,available:boolean)=>void
   opened:()=>void, connected:(link:Link)=>void, closed:(link:Link)=>void
   packet:(link:Link,p:Packet)=>void, fail:(message:string,collision?:boolean)=>void
@@ -72,11 +74,15 @@ export function openLink(code:string,host:boolean,events:Events,credential?:stri
   if(server)return openLan(code,host,events,server,credential)
   const relay=mode==='online'?relayHost():''
   if(relay){
-    const rtc=directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false,true)
+    const routes=!host&&scope?.kind==='public'?scope.routes:undefined
+    const rtc=routes==='relay'||routes==='domestic+relay'||directSupport()?undefined:(e:Events)=>openDirect(code,host,e,false,true)
     // Only a combined lobby and relay verify room ownership together.
     // An external relay gets a fresh room key, never the lobby credential.
     const owner=relay===directoryHost()?credential:undefined
-    const domestic=allowGobe()?(e:Events)=>domesticLink(code,host,e,credential,scope):undefined
+    const domestic=routes!=='relay'&&routes!=='direct+relay'&&allowGobe()?(e:Events)=>domesticLink(code,host,e,credential,scope):undefined
+    // Publish configuration only. A slow channel is still an available option.
+    if(host&&scope?.kind==='public'&&(!rtc||!domestic))
+      events.publicRoutes?.(rtc?'direct+relay':domestic?'domestic+relay':'relay')
     return openPreferred(host,events,rtc,domestic,e=>openLan(code,host,e,relay,owner,true))
   }
   return openDirect(code,host,events,mode==='rtc')

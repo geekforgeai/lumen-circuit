@@ -12,13 +12,14 @@ import { client, loadRooms } from './stress-ui.mjs'
 
 const course = 'harbor', track = getCourse(course)
 const now = () => performance.now()
-const oneWayMs = 30, maxChars = 512, maxSendsPerSec = 50
+const oneWayMs = process.argv.includes('--slow') ? 350 : 30, maxChars = 512, maxSendsPerSec = 50
 const registry = new Map(), sessions = new Map(), rtt = [], racingRtt = []
 const stats = {
   sent: 0, received: 0, sentBytes: 0, receivedBytes: 0,
   longestMessage: 0, peakSendsPerPlayerPerSecond: 0, overLimit: 0, hostOnlyReconnects: 0,
 }
 const missedFinish = new Set()
+const missedStart = new Set()
 let failure, closing = false
 
 // A client may handle transport errors by falling back. Preserve test failures.
@@ -104,6 +105,14 @@ function connect(session, driver) {
         for (const id of receivers) {
           const member = members.get(id)
           assert.ok(member, 'Unknown recipient')
+          // Lose a different part of the start handshake for three drivers.
+          // Never drop a retry. The original round must finish on all six.
+          if ((packet?.t === 'load' && member.driver.seat === 1) ||
+              (packet?.t === 'loaded' && driver.seat === 2) ||
+              (packet?.t === 'go' && member.driver.seat === 3)) {
+            const key = roomId + '/' + packet.t
+            if (!missedStart.has(key)) { missedStart.add(key); continue }
+          }
           // Drop the last fragment of the first final checkpoint for one
           // client per room. The official results must still match.
           if (member.driver.seat === 1 && packet?.t === 'state' && !missedFinish.has(roomId) &&
@@ -187,9 +196,17 @@ function driver(group, seat) {
   }
   client.run(p, () => {
     p.app = createRooms({
-      home() {}, selected: () => selected,
+      home() {}, selected: () => selected, warm() { p.warmed = true },
+      progress(count, total, local) {
+        assert.equal(total, 6)
+        assert.ok(count >= (p.pending ?? 0) && count <= total)
+        p.pending = count
+        if (local) p.loaded = true
+      },
       async load(id) {
         assert.equal(id, course)
+        assert.ok(p.warmed)
+        assert.equal(p.loaded, undefined)
         p.drive = createDrive(track, selected.profile, selected.car)
         return { track, drive: p.drive }
       },
@@ -270,6 +287,8 @@ async function race() {
     host.act('start')
   }
   await until('race start', () => drivers.every(p => p.started))
+  assert.ok(drivers.every(p => p.loaded))
+  assert.equal(missedStart.size, groups.length * 3)
   const tick = setInterval(() => guard(() => {
     for (const p of drivers) p.app.race?.tick(p.app.elapsed, () => p.command(p.drive))
   }), 16)
@@ -318,7 +337,8 @@ try {
     inputsReceived: count('inputs'), statesReceived: count('states'),
     guestOnlyReconnects: count('reconnects'),
     pingRttMs: distribution(rtt), racingPingRttMs: distribution(racingRtt),
-    isolatedRooms: true, matchingResults: true, recoveredMissingFinishes: missedFinish.size,
+    isolatedRooms: true, matchingResults: true, recoveredMissingStarts: missedStart.size,
+    recoveredMissingFinishes: missedFinish.size,
     finishSecondsByRank: groups.map(g => g.host.result.map(row => round(row.finish))),
   }, null, 2))
   assert.equal(missedFinish.size,groups.length)

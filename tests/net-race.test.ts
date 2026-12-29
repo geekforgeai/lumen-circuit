@@ -15,10 +15,10 @@ const idle=()=>({throttle:false,steer:0,drift:false,brake:false,nitro:false})
 const gas=()=>({...idle(),throttle:true})
 const ms=(frame:number)=>frame*1000/60
 const wire=(value:unknown):unknown=>JSON.parse(JSON.stringify(value))
-function bind(players=lineup,laps=1,track=course){
+function bind(players=lineup,laps=1,track=course,relayIds=new Set<number>()){
   return players.map(p=>{
     const d=createDrive(track,p.profile,p.car)
-    return {id:p.id,d,r:createNetRace(track,players,p.id,laps,d)}
+    return {id:p.id,d,r:createNetRace(track,players,p.id,laps,d,relayIds)}
   })
 }
 
@@ -342,7 +342,7 @@ test('a sixth driver can resume mid-jump and retire independently of the remaini
   assert.throws(()=>bind([people[0],{...people[5],id:6}]),/Invalid race grid/)
 })
 
-test('the referee can retire, keep serving, and finalize first-finisher or hard timeouts',()=>{
+test('the referee can retire, keep serving, and finalize the hard timeout',()=>{
   const [host,peer]=bind()
   host.r.retire(0)
   peer.r.retire(3)
@@ -356,16 +356,137 @@ test('the referee can retire, keep serving, and finalize first-finisher or hard 
   assert.ok(peer.r.done)
   assert.ok(peer.r.standings().every(r=>r.dnf&&!r.finish))
   peer.r.tick(620000,()=>assert.fail('retired guest received input'))
+})
 
-  const [leader]=bind()
+test('the host can drift after the line while the official pose and time stay locked for ten seconds',()=>{
+  const [leader,peer]=bind()
   const driver=createLapDriver(course)
-  for(let i=1;i<=7000 && !Number.isFinite(leader.r.left);i++){
-    leader.r.tick(ms(i),()=>driver(leader.d))
+  let frame=0
+  while(frame<7000 && !Number.isFinite(leader.r.left)){
+    leader.r.tick(ms(++frame),()=>driver(leader.d))
   }
-  assert.ok(leader.r.left>29 && leader.r.left<=30)
-  const {finish}=leader.r.standings()[0]
-  leader.r.tick((finish+31)*1000,idle)
+  assert.ok(leader.r.left>9.98 && leader.r.left<=10)
+  const row=leader.r.standings()[0]
+  const crossing=wire(leader.r.snapshot().rows[0])
+  let reads=0
+  for(let f=frame+1;f<=frame+24;f++){
+    leader.r.tick(ms(f),()=>{reads++;return {...gas(),steer:1,drift:true}})
+    leader.r.tick(ms(f),()=>assert.fail('duplicate tick sampled a key'))
+    assert.ok(peer.r.apply(wire(leader.r.snapshot())))
+    assert.deepEqual(peer.r.standings()[0],row)
+  }
+  assert.equal(reads,24)
+  assert.ok(leader.d.raceDistance>row.distance)
+  assert.ok(leader.d.drift>0)
+  assert.deepEqual(wire(leader.r.snapshot().rows[0]),crossing)
+  leader.r.retire(leader.id)
+  leader.r.tick(ms(frame+599),idle)
+  assert.ok(!leader.r.done)
+  leader.r.tick(ms(frame+600),idle)
+  assert.equal(leader.r.left,0)
+  const expired=leader.d.raceDistance
+  assert.ok(!leader.r.done,'allow missing pre-cutoff inputs their normal jitter window')
+  leader.r.tick(ms(frame+615),()=>assert.fail('no driving after cutoff'))
+  assert.equal(leader.d.raceDistance,expired)
   assert.ok(leader.r.done)
-  assert.equal(leader.r.standings()[0].finish,finish)
+  assert.deepEqual(leader.r.standings()[0],row)
   assert.ok(leader.r.standings()[1].dnf)
+  leader.r.tick(ms(frame+616),()=>assert.fail('results must stop the drive'))
+})
+
+test('a guest predicts past the line, confirms once and keeps steering between authoritative snapshots',()=>{
+  const [host,guest]=bind()
+  const driver=createLapDriver(course)
+  let frame=0
+  while(frame<7000 && guest.d.lap===1){
+    guest.r.tick(ms(++frame),()=>driver(guest.d))
+    assert.ok(host.r.receive(guest.id,wire(guest.r.inputs())))
+    host.r.tick(ms(frame),idle)
+    if(guest.d.lap===1&&frame%6===0)assert.ok(guest.r.apply(wire(host.r.snapshot())))
+  }
+  const locked=host.r.standings()[0]
+  assert.equal(locked.id,guest.id)
+  assert.ok(locked.finish>0)
+  const first=wire(host.r.snapshot())
+  assert.equal(guest.r.left,Infinity,'local prediction cannot start the official countdown')
+  const steer=()=>({...gas(),steer:-1,drift:true})
+  // Delay confirmation beyond the 45-frame direct-link replay buffer.
+  for(let i=0;i<50;i++)guest.r.tick(ms(++frame),gas)
+  for(let i=0;i<9;i++)guest.r.tick(ms(++frame),steer)
+  const predicted=guest.d.raceDistance
+  assert.ok(predicted>locked.distance)
+  assert.ok(guest.r.apply(first))
+  assert.equal(guest.d.raceDistance,predicted)
+  assert.ok(guest.r.left>9&&guest.r.left<9.1)
+  assert.deepEqual(guest.r.standings()[0],locked)
+  const resume=bind()[1]
+  for(let i=0;i<18;i++){
+    guest.r.tick(ms(++frame),steer)
+    host.r.tick(ms(frame),gas)
+    assert.deepEqual(guest.r.inputs().words,[])
+    assert.ok(guest.r.apply(wire(host.r.snapshot(guest.id))))
+    assert.deepEqual(guest.r.standings()[0],locked)
+  }
+  assert.ok(guest.d.raceDistance>predicted)
+  assert.ok(guest.d.drift<0)
+  assert.ok(host.d.raceDistance>0)
+  assert.ok(resume.r.apply(wire(host.r.snapshot(guest.id))))
+  assert.equal(resume.r.left,host.r.left,'a returning guest inherits the remaining time')
+  resume.r.tick(ms(frame+1),gas)
+  assert.ok(resume.d.raceDistance>locked.distance)
+  assert.deepEqual(resume.r.standings()[0],locked)
+  host.r.retire(host.id)
+  assert.ok(host.r.done&&host.r.left>0,'the room closes early when nobody is still racing')
+  assert.ok(guest.r.apply(wire(host.r.snapshot())))
+  assert.ok(guest.r.done)
+  assert.deepEqual(guest.r.standings()[0],locked)
+})
+
+test('the last eligible finish uses the interpolated crossing, including the cutoff tick',()=>{
+  const run=(delay:number)=>{
+    const [host,guest]=bind(),a=createLapDriver(course),b=createLapDriver(course)
+    for(let frame=1;frame<=7000&&!host.r.done;frame++){
+      guest.r.tick(ms(frame),()=>b(guest.d))
+      host.r.receive(guest.id,guest.r.inputs())
+      host.r.tick(ms(frame),frame<=delay?idle:()=>a(host.d))
+    }
+    assert.ok(host.r.done)
+    const standings=host.r.standings()
+    return {a:host.d.lastLap,b:standings.find(r=>r.id===guest.id)!.finish,
+      scored:standings.find(r=>r.id===host.id)!}
+  }
+  const base=run(0)
+  const last=Math.floor((base.b+10-base.a)*60)
+  const early=run(last),late=run(last+1)
+  assert.ok(early.a<=early.b+10&&early.scored.finish===early.a&&!early.scored.dnf)
+  assert.ok(late.a>late.b+10&&late.a<=late.b+10+1/60)
+  assert.ok(late.scored.dnf&&!late.scored.finish)
+})
+
+test('relay latency cannot cost a finish just before the deadline or grant extra driving time',()=>{
+  function run(delay:number,start:number){
+    const [host,guest]=bind(lineup,1,course,new Set([3]))
+    const a=createLapDriver(course),b=createLapDriver(course)
+    const queue:ReturnType<typeof guest.r.inputs>[]=[]
+    let end=Infinity
+    for(let f=1;f<=7000&&!host.r.done;f++){
+      guest.r.tick(ms(f),f<=start?idle:()=>b(guest.d))
+      queue.push(guest.r.inputs())
+      if(queue.length>delay)host.r.receive(guest.id,queue.shift()!)
+      host.r.tick(ms(f),()=>{assert.ok(f<=end);return a(host.d)})
+      if(end===Infinity&&Number.isFinite(host.r.left))end=f+600
+      if(f>=end){
+        assert.equal(host.r.left,0)
+        assert.ok(host.r.snapshot().rows.every(row=>row.frame<=end))
+        assert.ok(f<=end+72)
+      }
+    }
+    assert.ok(host.r.done)
+    return host.r.standings()
+  }
+  // On this grid 591 idle ticks put the guest about 13 ms inside the window.
+  const onTime=run(0,591)
+  assert.ok(onTime[1].finish>onTime[0].finish+9.98&&!onTime[1].dnf)
+  assert.deepEqual(run(25,591),onTime)
+  assert.ok(run(25,592)[1].dnf)
 })

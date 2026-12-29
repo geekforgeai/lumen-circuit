@@ -1,10 +1,10 @@
 import {tracks,type CourseId} from './catalog.ts'
-import {capacity,cleanName,object,randomKey,validRace,version} from './net-protocol.ts'
+import {capacity,cleanName,object,publicRoutes,randomKey,validRace,version,type PublicRoutes} from './net-protocol.ts'
 import {networkMode} from './link.ts'
 import {directoryHost} from './endpoint.ts'
 
 export type RoomKind='private'|'public'|'quick'
-export type Listing={code:string,name:string,course:CourseId,laps:number,count:number}
+export type Listing={code:string,name:string,course:CourseId,laps:number,count:number,routes?:PublicRoutes}
 export type DirectoryState={
   status:'connecting'|'online'|'offline',online:number,waiting:number,rooms:Listing[],message:string,sleeping?:boolean
 }
@@ -21,7 +21,9 @@ export function decodeDirectory(raw:unknown){
   for(const r of raw.rooms.slice(0,256)){
     if(!object(r)||!digits(r.code)||!validRace(r.course,r.laps)||!num(r.count,capacity)||
       !r.count||!cleanName(r.name)||rooms.some(x=>x.code===r.code))continue
-    rooms.push({code:r.code,name:cleanName(r.name),course:r.course as CourseId,laps:Number(r.laps),count:Number(r.count)})
+    const routes=publicRoutes(r.routes)
+    rooms.push({code:r.code,name:cleanName(r.name),course:r.course as CourseId,laps:Number(r.laps),count:Number(r.count),
+      ...(routes?{routes}:{})})
   }
   const m=raw.match
   let pair:Pair|undefined

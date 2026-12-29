@@ -5,6 +5,15 @@ import type { NetPlayer } from './net-race.ts'
 export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number}
 export type Lobby={course:CourseId,laps:number,players:Member[]}
 export const version=6
+// The directory is unchanged. Drivers must agree on the ten-second cutoff
+// before entering the same race, including a reconnect via another route.
+export const roomVersion=7
+// Optional public listing hint. Missing or unknown means try every local
+// option. A listing can never select a server or grant permission to use one.
+export type PublicRoutes='direct+relay'|'domestic+relay'|'relay'
+export function publicRoutes(value:unknown):PublicRoutes|undefined{
+  return value==='direct+relay'||value==='domestic+relay'||value==='relay'?value:undefined
+}
 export const capacity=6
 export const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export const roomCode=()=>String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)

@@ -105,6 +105,9 @@ h2{margin:0;transform:skew(-12deg);font-size:2.65rem;-webkit-text-stroke:.022em}
 #wait,#portrait{background:#051938e6;align-content:center;gap:.85rem;font-size:1.35rem}
 #wait b,#portrait strong{font-size:3rem;transform:skew(-14deg)}
 #wait i{width:14rem;height:.24rem;background:var(--c);animation:loading .8s infinite alternate}
+#wait.racers i{animation:none;background:#ffffff30}
+#wait.racers i:before{content:"";display:block;height:100%;background:var(--c);transform:scaleX(var(--ready,0));transform-origin:left}
+#loadingStatus{font-variant-numeric:tabular-nums}
 @keyframes loading{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
 #touch,#portrait{display:none}
 .touch #touch{display:block}.touch #keys{display:none}

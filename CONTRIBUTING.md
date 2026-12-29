@@ -44,6 +44,7 @@ npm run build
 - **局域网试玩**　修改 `phone.mjs` 后，先构建，再运行 `node phone.mjs --check` 在回环地址检查游戏文件和源码路径的访问范围。
 
 - **六人联机**　构建后运行 `npm run test:six`。本机回环服务与六个独立浏览器环境完成一场辅助驾驶竞速赛。测试拒绝外部 HTTP 请求，检查每端的五名对手、六份完赛结果与再次准备状态。
+- **公开房与手机转屏**　运行 `npm run build:makers` 和 `npm run test:public`。两端关闭 WebRTC，使用本机中转并模拟单程 370 毫秒延迟。手机在天空图未返回时进入倒计时，测试再现屏幕宽度延迟更新，检查按键位置、冲线后刹车、恢复加速以及两端成绩。可另用 `npm run test:domestic -- --slow` 在本机模拟国内中转单程 350 毫秒延迟。
 
 ## 发起 Pull Request
 

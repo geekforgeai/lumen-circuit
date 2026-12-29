@@ -11,7 +11,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
   let stopped=false,retryAt=0,last=0,waiting:number|undefined=performance.now()
 
   const started=performance.now()
-  let slow=false,firstMissing=0
+  let slow=false,firstMissing=0,joinSent=false
   function send(msg:Packet){
     if(stopped||socket?.readyState!==WebSocket.OPEN)return
     if(socket.bufferedAmount>512*1024){lost(socket);return}
@@ -23,6 +23,13 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
     retryAt=performance.now()+850
     if(session && waiting===undefined)waiting=performance.now()
     ws.close()
+    // The previous host might already have the ticket. Without a confirmed
+    // session, retrying by public code could hand it to a replacement host.
+    if(joinSent&&!session){
+      stopped=true
+      clearInterval(pulse)
+      return events.fail('入房确认中断，请重新加入')
+    }
     const old=[...links.values()]
     links.clear()
     for(const link of old)events.closed(link)
@@ -30,7 +37,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
   }
   function add(id:number){
     if(links.has(id))return
-    const link:Link={route:'relay',
+    const link:Link={route:'relay',joinSent,
       send(packet){if(links.get(id)===link)send({type:'packet',id,packet})},
       close(){
         if(links.get(id)!==link)return
@@ -60,6 +67,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
       case 'taken':return events.fail('该房间号已被使用，请重试',host&&!session)
       case 'ended':return events.fail('房间已关闭，请重新建房')
       case 'missing':
+        joinSent=false
         // A direct host can announce its code before the relay has woken up.
         if(dual&&!session){
           // A cold service can receive the guest before the host, even
@@ -70,7 +78,7 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
         }
         return events.fail(server?'未找到房间，请核对房间码':'未找到房间，请核对房间码和电脑分享地址')
       case 'busy':return events.fail('当前连接较多，请稍后重试')
-      case 'retry':return lost(ws)
+      case 'retry':joinSent=false;return lost(ws)
       case 'pulse':return
     }
     const id=host?msg.id:0
@@ -93,7 +101,18 @@ export function openLan(code:string,host:boolean,events:Events,server='',credent
     catch{events.fail(server?'无法连接比赛服务器':'浏览器无法连接局域网，请从电脑分享的网址进入');return}
     socket=ws
     ws.onopen=()=>{
-      if(ws===socket)send({type:host?'host':'join',code,key,session})
+      if(ws!==socket)return
+      joinSent=false
+      send({type:host?'host':'join',code,key,session})
+      // The relay handles frames in order and only forwards after admission.
+      // Keep reconnects behind the server's session check and wait for ready
+      // before exposing the link to the room, even for a pipelined join.
+      if(ws!==socket||host||session||!dual)return
+      const packet=events.relayJoin?.()
+      if(packet){
+        joinSent=true
+        send({type:'packet',id:0,packet})
+      }
     }
     ws.onmessage=e=>{
       if(ws!==socket||stopped)return

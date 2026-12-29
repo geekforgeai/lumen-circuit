@@ -1,7 +1,7 @@
 import type { CourseId } from './catalog'
 import type { createDrive, DriveInput, Track } from './drive'
 import { createNetRace, startCompensation, type NetPlayer, type NetStanding } from './net-race'
-import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, version, type Lobby } from './net-protocol'
+import { canLaunch, capacity, cleanName, invite, parseLobby, player, randomKey, roomCode, roomVersion, type Lobby, type PublicRoutes } from './net-protocol'
 import { networkMode, openLink, type Link, type Packet } from './link'
 import { createDirectory, type Pair, type RoomKind } from './directory'
 import { allowGobe,onlineHost,relayHost } from './endpoint'
@@ -16,7 +16,9 @@ type Hooks={
   home:()=>void
   selected:()=>Pick<NetPlayer,'car'|'paint'|'kit'|'profile'> & {course:CourseId}
   garage:(picked:()=>void)=>void
-  load:(course:CourseId)=>Promise<{drive:ReturnType<typeof createDrive>,track:Track}>
+  warm:()=>void
+  progress:(ready:number,total:number,local:boolean)=>void
+  load:(course:CourseId,active:()=>boolean)=>Promise<{drive:ReturnType<typeof createDrive>,track:Track}|undefined>
   begin:()=>void
   finish:(result:NetStanding[])=>void
 }
@@ -46,11 +48,13 @@ export function createRooms(hooks:Hooks){
   const directory=createDirectory(assignment)
   let companion=false,sealed=false
   const routes=new Set<Route>()
+  let offered:PublicRoutes|undefined
   let lastDomestic=-Infinity,completedRound=-1,finalRetries=0
   const awaitingFinal=new Set<Link>()
   let retiring=false
   let ticket='',lastPing=0,revision=0
   const loaded=new Set<number>(),guests=new Map<number,Slot>()
+  let reported=0
   const member=(id:number)=>lobby.players.find(p=>p.id===id)
   const me=()=>member(self)
   const pending=new Set<Link>()
@@ -162,7 +166,7 @@ export function createRooms(hooks:Hooks){
       directory.set({op:'quick',course:quickCourse,code:pair?.code,ready:!!pair?.host&&phase==='lobby',avoid:avoid||undefined})
     }else if(phase==='home')directory.set({op:'watch'})
     else if(phase==='lobby'&&host&&kind==='public'){
-      directory.set({op:'publish',code,name,course:lobby.course,laps:lobby.laps,count:lobby.players.length})
+      directory.set({op:'publish',code,name,course:lobby.course,laps:lobby.laps,count:lobby.players.length,routes:offered})
     }else directory.set({op:'live'})
   }
   function assignment(next?:Pair){
@@ -204,7 +208,7 @@ export function createRooms(hooks:Hooks){
     domestic[0]?.sendGroup?.(domestic,p)
   }
   function publish(){
-    if(host)broadcast({t:'lobby',lobby,revision,countdown,sealed})
+    if(host)broadcast({t:'lobby',round,idle:phase==='lobby',lobby,revision,countdown,sealed})
     show()
   }
   function resetReady(){
@@ -215,7 +219,7 @@ export function createRooms(hooks:Hooks){
     stop?.();stop=undefined
     clearInterval(watch)
     upstream=undefined
-    loaded.clear();guests.clear();pending.clear();routes.clear();sealed=false
+    loaded.clear();guests.clear();pending.clear();routes.clear();offered=undefined;sealed=false
     awaitingFinal.clear();completedRound=-1
     game=undefined;finalState=undefined;round=go=lastBroadcast=waitingSince=lastPing=revision=0
     lobby={players:[],course:hooks.selected().course,laps:1}
@@ -275,11 +279,15 @@ export function createRooms(hooks:Hooks){
     social?.rename(name)
     try{localStorage.setItem('lumen.friend.name',name)}catch{}
     host=!join;code=match?.code||join||roomCode();ticket=randomKey()
+    const hint=join&&type==='public'?directory.state.rooms.find(r=>r.code===join)?.routes:undefined
     joinDeadline=!host&&relayHost()?relayJoinDeadline(networkMode()==='online'&&!onlineHost()&&allowGobe()):20000
     phase='connecting';waitingSince=now()
     message=match?'已匹配，正在连接…':host?'正在创建房间…':'正在连接房主…'
     show()
+    const joinPacket=(matchKey?:string)=>({t:'join',v:roomVersion,key:ticket,match:matchKey,p:myInfo()})
     stop=openLink(code,host,{
+      publicRoutes(value){offered=value},
+      relayJoin:()=>joinPacket(pair?.key),
       seal(){
         if(!guests.size&&phase!=='loading'&&phase!=='race'&&phase!=='results')return false
         sealed=true;publish()
@@ -292,6 +300,7 @@ export function createRooms(hooks:Hooks){
       },
       opened(){
         if(!host)return
+        hooks.warm()
         phase='lobby';message='';waitingSince=0
         lobby.players=[{...myInfo(),ready:true,online:true,ping:0}]
         show()
@@ -302,7 +311,7 @@ export function createRooms(hooks:Hooks){
           window.setTimeout(()=>{if(pending.delete(link))link.close()},6000)
         }else{
           upstream=link
-          link.send({t:'join',v:version,key:ticket,match:groupKey(link),p:myInfo()})
+          if(!link.joinSent)link.send(joinPacket(groupKey(link)))
         }
       },
       closed(link){
@@ -326,7 +335,7 @@ export function createRooms(hooks:Hooks){
         if(!match&&collision&&retries<3)connect(n,undefined,retries+1,type)
         else fail(reason)
       }
-    },directory.token,match?{kind:'quick',key:match.key}:type==='public'?{kind:'public'}:undefined)
+    },directory.token,match?{kind:'quick',key:match.key}:type==='public'?{kind:'public',routes:hint}:undefined)
     watch=window.setInterval(pulse,50)
   }
   function reject(link:Link,reason:string){
@@ -341,7 +350,7 @@ export function createRooms(hooks:Hooks){
     return kind==='quick'?!!pair&&!!expected&&p.match===expected:p.match===undefined
   }
   function admit(link:Link,p:Packet){
-    if(p.t!=='join'||p.v!==version)return reject(link,'version')
+    if(p.t!=='join'||p.v!==roomVersion)return reject(link,'version')
     if(typeof p.key!=='string'||!/^[a-f0-9]{32}$/.test(p.key))return reject(link,'invalid')
     if(!validGroup(link,p))return reject(link,'invalid')
     const known=[...guests.entries()].find(([,g])=>g.key===p.key)
@@ -399,7 +408,7 @@ export function createRooms(hooks:Hooks){
     // disconnecting this host link. Acknowledge only its original ticket.
     // Running admission again could replace a seat or close this same link.
     if(p.t==='join'){
-      if(link.route==='domestic'&&p.v===version&&slot.key&&p.key===slot.key&&validGroup(link,p))
+      if(link.route==='domestic'&&p.v===roomVersion&&slot.key&&p.key===slot.key&&validGroup(link,p))
         welcome(link,id,true)
       return
     }
@@ -415,8 +424,15 @@ export function createRooms(hooks:Hooks){
     }
     if(p.t==='bye'){drop(id,true);return}
     if(p.t==='received'&&p.round===round){awaitingFinal.delete(link);return}
-    if(p.t==='pong' && slot.pingAt===p.time){
-      m.ping=Math.round(Math.max(0,now()-slot.pingAt));return
+    if(p.t==='pong'&&typeof p.time==='number'){
+      if(slot.pingAt===p.time)m.ping=Math.round(Math.max(0,now()-slot.pingAt))
+      // RTT can exceed the heartbeat interval. Only the round and loading
+      // window matter for readiness, even if another ping is already out.
+      if(phase==='loading'&&p.round===round&&p.time>=loadAt&&p.time<=slot.pingAt&&!loaded.has(id)){
+        if(p.stage==='ready')markLoaded(id)
+        else if(p.stage==='missing')link.send({t:'load',round,lobby})
+      }
+      return
     }
     if(phase==='lobby'||phase==='results'){
       if(kind==='quick')return
@@ -430,7 +446,7 @@ export function createRooms(hooks:Hooks){
     }
     if(p.round!==round)return
     if(phase==='loading'){
-      if(p.t==='loaded'){loaded.add(id);launch()}
+      if(p.t==='loaded')markLoaded(id)
       if(p.t==='failed')abort()
     }else if(phase==='race'){
       if(p.t==='input'){
@@ -441,13 +457,13 @@ export function createRooms(hooks:Hooks){
     }
   }
   function cloudRelay(link?:Link){
-    return link?.route==='relay'&&networkMode()==='online'&&!!relayHost()
+    return link?.route==='domestic'||(link?.route==='relay'&&networkMode()==='online'&&!!relayHost())
   }
   function guestPacket(p:Packet){
     if(p.t==='say'&&typeof p.id==='number'){chat(p.id,p.index);return}
     if(p.t==='resumeRoom'&&upstream?.route==='domestic'&&self>0){
       if(typeof p.challenge==='string'&&/^[a-f0-9]{32}$/.test(p.challenge))
-        upstream.send({t:'join',v:version,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
+        upstream.send({t:'join',v:roomVersion,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
       return
     }
     if(p.t==='reject'){
@@ -455,18 +471,21 @@ export function createRooms(hooks:Hooks){
       return
     }
     if(p.t==='welcome'){
+      if(typeof p.round!=='number'||!Number.isSafeInteger(p.round)||p.round<round)return
+      if(p.loading===true&&phase==='lobby'&&p.round===round)return
       if(typeof p.id!=='number'||!Number.isInteger(p.id)||p.id<=0||p.id>=capacity)return fail('房间信息异常')
       self=p.id
       const room=parseLobby(p.lobby,self)
       if(!room||typeof p.time!=='number'||!Number.isFinite(p.time))return fail('房间信息异常')
       if((p.kind==='quick')!==!!pair || pair&&room.course!==pair.course)return fail('房间不匹配')
+      if(phase==='connecting')hooks.warm()
       kind=pair?'quick':p.kind==='public'?'public':'private'
       sealed=p.sealed===true
       lobby=room;waitingSince=0;message=''
       revision=Number(p.revision)||0
-      if(upstream?.route==='domestic'&&p.loading===true&&typeof p.round==='number'&&Number.isSafeInteger(p.round)){
+      if(upstream?.route==='domestic'&&p.loading===true){
         if(phase==='loading'&&round===p.round&&game)upstream.send({t:'loaded',round})
-        else if(phase==='lobby'&&canLaunch(room)){round=p.round;void load()}
+        else if(phase==='lobby'&&p.round>round&&canLaunch(room)){round=p.round;void load()}
         return
       }
       if(phase==='race' && game && round===p.round && p.result && game.apply(p.result) && game.done){
@@ -480,7 +499,7 @@ export function createRooms(hooks:Hooks){
       }
       else if(phase!=='results'){
         if(phase==='race'||phase==='loading'){game=undefined;hooks.home()}
-        phase='lobby'
+        phase='lobby';round=p.round
       }
       show();return
     }
@@ -488,24 +507,49 @@ export function createRooms(hooks:Hooks){
       // Update the HUD during the race, when the host no longer sends lobby snapshots.
       const member=me()
       if(member&&typeof p.rtt==='number'&&Number.isFinite(p.rtt)&&p.rtt>=0&&p.rtt<=9999)member.ping=Math.round(p.rtt)
-      upstream?.send({t:'pong',time:p.time})
+      // Recover a missed load or acknowledgement on the existing heartbeat.
+      // A delayed heartbeat must never trigger another round by itself.
+      const pong:Packet={t:'pong',time:p.time}
+      if(typeof p.round==='number'&&Number.isSafeInteger(p.round)){
+        if(phase==='lobby'&&p.round>round)Object.assign(pong,{round:p.round,stage:'missing'})
+        if(phase==='loading'&&p.round===round){
+          if(game)Object.assign(pong,{round,stage:'ready'})
+          if(typeof p.loaded==='number'&&Number.isInteger(p.loaded)&&p.loaded>reported&&p.loaded<=lobby.players.length){
+            reported=p.loaded
+            hooks.progress(reported,lobby.players.length,!!game)
+          }
+        }
+      }
+      upstream?.send(pong)
       return
     }
     if(p.t==='lobby'){
+      if(!self||typeof p.round!=='number'||!Number.isSafeInteger(p.round)||p.round<round)return
       const room=parseLobby(p.lobby,self)
       if(room){
         sealed=p.sealed===true
         lobby=room;revision=Number(p.revision)||0
         if(typeof p.countdown==='number'&&Number.isInteger(p.countdown)&&p.countdown>=0&&p.countdown<=12)countdown=p.countdown
+        // A later lobby heartbeat can repair a lost abort, but a delayed
+        // snapshot from before launch must never cancel the next load.
+        if(p.idle===true&&(phase==='loading'||phase==='lobby')){
+          round=p.round
+          if(phase==='loading'){abort();return}
+        }
         show()
       }
       return
     }
-    if(p.t==='load' && phase==='lobby' && typeof p.round==='number' && Number.isSafeInteger(p.round)){
+    if(p.t==='load' && phase==='lobby' && typeof p.round==='number' && Number.isSafeInteger(p.round)&&p.round>round){
       const room=parseLobby(p.lobby,self)
       if(!room||!canLaunch(room))return
       lobby=room;round=p.round
       void load()
+      return
+    }
+    if(p.t==='abort'&&(phase==='lobby'||phase==='loading')&&typeof p.round==='number'&&Number.isSafeInteger(p.round)&&p.round>=round){
+      round=p.round
+      if(phase==='loading'||kind==='quick')abort()
       return
     }
     if(p.round!==round)return
@@ -513,20 +557,27 @@ export function createRooms(hooks:Hooks){
       upstream.send({t:'received',round})
       return
     }
-    if(p.t==='abort'&&phase==='loading'){abort();return}
     if(p.t==='go'&&phase==='loading'&&game&&typeof p.at==='number'&&Number.isFinite(p.at)&&typeof p.sent==='number'&&Number.isFinite(p.sent)){
       // The WebGL warmup may have queued old pings. Start timing from the
       // freshly received launch message and compensate only its transit time.
       go=now()+(p.at-p.sent)-startCompensation(me()!.ping)
       if(Math.abs(go-now())>15000)return fail('发车时间不同步，请重新入房')
       launch()
-    }else if(p.t==='state'&&phase==='race'&&game){
+    }else if(p.t==='state'&&(phase==='race'||phase==='loading')&&game){
+      // A validated snapshot also proves the host has started this round.
+      // Keep its original clock if the one-shot start message went missing.
+      const elapsed=typeof p.elapsed==='number'&&p.elapsed>=-3500&&p.elapsed<=600500?p.elapsed:undefined
+      if(phase==='loading'&&elapsed===undefined)return
       if(!game.apply(p.data))return
+      if(phase==='loading'&&elapsed!==undefined){
+        go=now()-elapsed-startCompensation(me()!.ping)
+        launch()
+      }
       if(game.done){complete();return}
       // A loaded main thread can also delay GO itself. Catch up to the
       // host's freshest clock sample, never move backwards on late packets.
-      if(typeof p.elapsed==='number' && p.elapsed>=-3500 && p.elapsed<=600500){
-        const lag=p.elapsed-(now()-go)
+      if(elapsed!==undefined){
+        const lag=elapsed-(now()-go)
         if(lag>45)go-=lag
       }
     }
@@ -534,25 +585,36 @@ export function createRooms(hooks:Hooks){
 
   async function load(){
     const current=round,key=ticket
-    phase='loading';loadAt=now();retiring=false;view.hide();announce()
+    const active=()=>phase==='loading'&&round===current&&ticket===key
+    phase='loading';loadAt=now();retiring=false;reported=0;view.hide();announce()
+    hooks.progress(0,lobby.players.length,false)
     social?.screen('racing')
     try{
-      const world=await hooks.load(lobby.course)
-      if(phase!=='loading'||round!==current||ticket!==key)return
+      const world=await hooks.load(lobby.course,active)
+      if(!world||!active())return
       raceLaps=lobby.laps
       const relayIds=new Set<number>()
       if(host){
         for(const [id,slot] of guests)if(cloudRelay(slot.link))relayIds.add(id)
       }else if(cloudRelay(upstream))relayIds.add(self)
       game=createNetRace(world.track,lobby.players,self,raceLaps,world.drive,relayIds)
-      if(host){loaded.add(0);launch()}
-      else upstream?.send({t:'loaded',round})
+      if(host)markLoaded(0)
+      else{
+        hooks.progress(Math.max(1,reported),lobby.players.length,true)
+        upstream?.send({t:'loaded',round})
+      }
     }catch(e){
       console.error(e)
-      if(phase!=='loading'||round!==current||ticket!==key)return
+      if(!active())return
       if(!host)upstream?.send({t:'failed',round})
       abort()
     }
+  }
+  function markLoaded(id:number){
+    if(loaded.has(id))return
+    loaded.add(id)
+    hooks.progress(loaded.size,lobby.players.length,loaded.has(0))
+    launch()
   }
   function launch(){
     if(phase!=='loading'||!game)return
@@ -595,7 +657,9 @@ export function createRooms(hooks:Hooks){
   function ping(id:number,time:number){
     const slot=guests.get(id)!
     slot.pingAt=time
-    slot.link?.send({t:'ping',time,rtt:member(id)?.ping})
+    const packet:Packet={t:'ping',time,rtt:member(id)?.ping}
+    if(phase==='loading')Object.assign(packet,{round,loaded:loaded.size})
+    slot.link?.send(packet)
   }
   function catchUp(time:number){
     if(!game)return
@@ -655,7 +719,10 @@ export function createRooms(hooks:Hooks){
         domestic[0].sendGroup!(domestic,{t:'state',round,data,elapsed:time-go},!final)
       }
       if(game.done)complete()
-    }else upstream?.send({t:'input',round,data:game.inputs()})
+    }else{
+      const data=game.inputs()
+      if(data.words.length)upstream?.send({t:'input',round,data})
+    }
   }
   function back(){
     if(phase!=='results')return

@@ -5,7 +5,7 @@
 <meta name="lumen-lobby" content="https://lumen-circuit-lobby.zjxlink.chatgpt.site">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091637">
-<meta name="application-version" content="0.20.1">
+<meta name="application-version" content="0.20.2">
 <title>逐光环线 · 海岸巡回赛</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
@@ -170,7 +170,7 @@
     <div id="choices"></div>
   </article>
 </section>
-<div id="wait" hidden><b id="loadingCourse"></b><span>正在准备赛道…</span><i></i></div>
+<div id="wait" hidden><b id="loadingCourse"></b><span id="loadingStatus" role="status">正在准备赛道…</span><i aria-hidden="true"></i></div>
 <dialog id="rankConsent" aria-labelledby="rankConsentTitle">
   <h2 id="rankConsentTitle">参加公开竞速榜</h2>
   <p>本次打开游戏期间，从榜单或每周挑战开跑会提交比赛操作，供服务器复算成绩。上榜将公开昵称、头像、车手 ID、用车和成绩，其他车手可以申请加好友。</p>

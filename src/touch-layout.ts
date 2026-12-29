@@ -14,10 +14,17 @@ const clamp = (n:number, min:number, max:number) => Math.max(min, Math.min(max, 
 const minScale = 0.8, maxScale = 1.4
 
 export function touchViewport():TouchViewport {
-  const css = getComputedStyle(document.documentElement)
+  const root = document.documentElement
+  const css = getComputedStyle(root)
   const inset = (edge:string) => parseFloat(css.getPropertyValue('--safe-'+edge)) || 0
+  // During rotation innerWidth can still be the portrait width after the HUD
+  // has gone landscape. Measure both axes from the buttons' containing block.
+  // The race is hidden while editing, when the editor fills the root instead.
+  const race = document.getElementById?.('race')
+  const {clientWidth,clientHeight} = race?.clientWidth && race.clientHeight ? race : root
+  const measured = clientWidth>0 && clientHeight>0
   return {
-    width:window.innerWidth, height:window.innerHeight,
+    width:measured?clientWidth:window.innerWidth, height:measured?clientHeight:window.innerHeight,
     left:inset('left'), right:inset('right'), top:inset('top'), bottom:inset('bottom'),
   }
 }

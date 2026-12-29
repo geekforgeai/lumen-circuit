@@ -4,7 +4,7 @@ import {build} from 'esbuild'
 import {createDirectory} from '../src/directory.ts'
 import {getCourse} from '../src/courses.ts'
 import {createDrive} from '../src/drive.ts'
-import {version} from '../src/net-protocol.ts'
+import {roomVersion,version} from '../src/net-protocol.ts'
 import {dispatch} from '../server/directory.mjs'
 
 const listing={op:'publish',code:'425108',course:'harbor',name:'海风',laps:1,count:1}
@@ -209,9 +209,8 @@ test('the unmetered directory keeps its short refresh interval',async t=>{
   d.close()
 })
 
-// Only replace the view, art and transport. The directory must withdraw on
-// load. Social presence updates once on entry, then sleeps until results.
-test('public room withdraws once at load, resumes on abort or rematch, and never polls in-race',async t=>{
+// Only replace the view, art and transport.
+async function roomHarness(t){
   const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
       export {createRooms} from './src/rooms.ts'
       export {social} from './src/social.ts'
@@ -228,13 +227,23 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
       `}))
     }
   }]})
-  const {calls,socialCalls,server,tick,hidden,ops}=harness(t)
-  const {createRooms,social}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const io=harness(t)
+  const client=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  return {...io,...client}
+}
+
+// The directory must withdraw on load. Social presence updates once on
+// entry, then sleeps until results.
+test('public room withdraws once at load, resumes on abort or rematch, and never polls in-race',async t=>{
+  const {calls,socialCalls,server,tick,hidden,ops,createRooms,social}=await roomHarness(t)
   social.init({})
   const track=getCourse('harbor')
-  let finished=false,samples=0
+  let finished=false,samples=0,warmed=false
+  const progress=[]
   const rooms=createRooms({
     social,
+    warm(){warmed=true},
+    progress(...state){progress.push(state)},
     readInput(){
       samples++
       return {throttle:true,steer:0,brake:false,drift:false,nitro:false}
@@ -247,10 +256,16 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   await tick()
   window.actions.publish('房主')
   window.events.opened()
+  assert.ok(warmed)
   const guest={send(){},close(){}}
   const send=packet=>window.events.packet(guest,packet)
+  const rejected=[]
+  const older={send(packet){rejected.push(packet)},close(){}}
+  window.events.connected(older)
+  window.events.packet(older,{t:'join',v:version,key:'a'.repeat(32),p:{name:'旧版',car:23,profile:'sport'}})
+  assert.equal(rejected[0]?.reason,'version')
   window.events.connected(guest)
-  send({t:'join',v:version,key:'e'.repeat(32),p:{name:'朋友',car:23,profile:'sport'}})
+  send({t:'join',v:roomVersion,key:'e'.repeat(32),p:{name:'朋友',car:23,profile:'sport'}})
   const ready=()=>send({t:'ready',ready:true,revision:0})
   ready()
   await tick(250)
@@ -267,6 +282,7 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   await tick()
   send({t:'loaded',round:2})
   assert.ok(rooms.race)
+  assert.deepEqual(progress.slice(-3),[[0,2,false],[1,2,true],[2,2,true]])
   const n=calls.length
   const presence=socialCalls.length
   assert.ok(social.state.me.uid)
@@ -315,5 +331,62 @@ test('public room withdraws once at load, resumes on abort or rematch, and never
   await tick()
   assert.equal(ops().at(-1),'publish')
   assert.equal(server.players[owner].room.count,2)
+  rooms.leave()
+})
+
+test('domestic relay guest recovers a lost abort and ignores reordered packets from cancelled starts',async t=>{
+  const {tick,createRooms}=await roomHarness(t)
+  const track=getCourse('harbor')
+  const sent=[]
+  let loads=0,returns=0,starts=0
+  const rooms=createRooms({
+    selected:()=>({course:'harbor',car:7,profile:'sport'}),
+    async load(){loads++;return {track,drive:createDrive(track,'sport',7)}},
+    warm(){},progress(){},home(){returns++},begin(){starts++}
+  })
+  rooms.open()
+  await tick()
+  window.actions.join(listing.code,'朋友',true)
+  const host={route:'domestic',send(packet){sent.push(packet)},close(){}}
+  window.events.connected(host)
+  const receive=packet=>window.events.packet(host,packet)
+  const lobby={course:'harbor',laps:1,players:['房主','朋友'].map((name,id)=>({
+    name,id,car:7,profile:'sport',ready:true,online:true,ping:0
+  }))}
+  const waiting={...lobby,players:[lobby.players[0],{...lobby.players[1],ready:false}]}
+  const idle=round=>receive({t:'lobby',round,idle:true,lobby:waiting,revision:0})
+  const load=round=>receive({t:'load',round,lobby})
+  const welcome={t:'welcome',kind:'public',id:1,time:performance.now(),revision:0}
+  receive({...welcome,round:0,lobby:waiting})
+  assert.equal(rooms.id,1)
+
+  load(1)
+  await tick()
+  assert.deepEqual(sent.at(-1),{t:'loaded',round:1})
+  // The next idle heartbeat is the only evidence that the host cancelled.
+  idle(1)
+  assert.equal(returns,1)
+  load(1)
+  await tick()
+  window.actions.ready(true)
+  assert.equal(sent.at(-1).t,'ready','the guest can ready up again in the same room')
+  assert.equal(loads,1)
+
+  receive({t:'abort',round:2})
+  load(2)
+  receive({...welcome,round:2,loading:true,lobby})
+  await tick()
+  assert.equal(loads,1,'neither late load nor reconnect may reopen a cancelled round')
+  assert.equal(rooms.roster[1].ready,false,'a stale welcome cannot restore old readiness')
+
+  load(3)
+  idle(1)
+  receive({t:'abort',round:2})
+  await tick()
+  assert.deepEqual(sent.at(-1),{t:'loaded',round:3})
+  assert.equal(rooms.roster[1].ready,true)
+  receive({t:'go',round:3,at:performance.now()+3200,sent:performance.now()})
+  assert.ok(rooms.race)
+  assert.deepEqual([loads,returns,starts],[2,1,1])
   rooms.leave()
 })

@@ -22,6 +22,7 @@ function run({host=false,occupied=false,rtc=true,domestic=true,onStart}:Options=
     close(){log.push('discarded')}
   })
   const stop=openPreferred(host,{
+    relayJoin:()=>({t:'join'}),
     opened(){log.push('opened')},
     connected(l){
       log.push('connected '+l.route)
@@ -36,6 +37,23 @@ function run({host=false,occupied=false,rtc=true,domestic=true,onStart}:Options=
   },rtc?path('direct'):undefined,domestic?path('domestic'):undefined,path('relay'))
   return {channels,link,started,stopped,joined,log,stop}
 }
+
+test('relay may pipeline a join only when no other route can still win',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const sole=run({rtc:false,domestic:false}),r=run(),host=run({host:true})
+  await Promise.resolve()
+  assert.equal(sole.channels.relay.relayJoin?.()?.t,'join')
+  assert.equal(host.channels.relay.relayJoin?.(),undefined)
+  t.mock.timers.tick(3500)
+  t.mock.timers.tick(7500)
+  assert.equal(r.channels.relay.relayJoin?.(),undefined)
+  r.channels.direct.fail('error')
+  assert.equal(r.channels.relay.relayJoin?.(),undefined)
+  r.channels.domestic.fail('error')
+  assert.equal(r.channels.relay.relayJoin?.()?.t,'join')
+  r.stop();host.stop();sole.stop()
+  assert.equal(r.channels.relay.relayJoin?.(),undefined)
+})
 
 test('WebRTC success before its deadline never opens either guest relay',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})

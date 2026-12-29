@@ -42,6 +42,18 @@ test('only opted-in, joinable rooms appear in the directory',()=>{
   assert.deepEqual(call(3).rooms,[])
 })
 
+test('public route hints contain only supported options, never custom endpoints',()=>{
+  const {call}=service()
+  for(const routes of ['direct+relay','domestic+relay','relay']){
+    call(1,'publish',{...room,routes})
+    assert.deepEqual(call(2).rooms,[{...room,routes}])
+  }
+  for(const routes of [undefined,{},'https://other.example.com']){
+    call(1,'publish',{...room,routes})
+    assert.deepEqual(call(2).rooms,[room])
+  }
+})
+
 test('stale messages cannot republish a cancelled or expired listing',()=>{
   const {call,tick}=service()
   call(1,'publish',room)

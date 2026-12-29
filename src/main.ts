@@ -440,9 +440,15 @@ const rooms=createRooms({
   social,
   readInput,
   home:garage,
+  warm:warmSky,
+  progress(ready,total,local){
+    el('wait').classList.add('racers')
+    el('wait').style.setProperty('--ready',String(ready/total))
+    el('loadingStatus').textContent=(local?'等待车手就绪':'正在准备赛道')+'　'+ready+' / '+total
+  },
   selected:()=>({course:chosen.course.id,car:chosen.car.id,paint:chosen.paint,kit:currentKit(),profile}),
   garage:openCar,
-  async load(course){
+  async load(course,active){
     endShot()
     clearResults?.();clearResults=undefined
     mode='loading';clear();hide();unlockAudio();audio.silence()
@@ -450,7 +456,13 @@ const rooms=createRooms({
     el('wait').hidden=false
     race=recording=roadTest=undefined
     warmSky()
-    await new Promise(r=>requestAnimationFrame(r))
+    // Background tabs may stop receiving paint callbacks. Do not block the
+    // entire grid on an optional loading-panel paint.
+    if(!document.hidden)await new Promise<void>(resolve=>{
+      const id=requestAnimationFrame(()=>{clearTimeout(timer);resolve()})
+      const timer=setTimeout(()=>{cancelAnimationFrame(id);resolve()},100)
+    })
+    if(!active())return
     const result=await prepareWorld(course,true)
     for(const p of rooms.roster){
       const color=p.paint??vehicles.find(v=>v.id===p.car)!.color
@@ -660,6 +672,8 @@ function showGarage(screen:'garage'|'other'){
   countText.textContent='';audio.silence()
 }
 function beginCountdown(seconds:number){
+  // The race surface was hidden while joining the room or rotating the phone.
+  pads.resize()
   scheduleFrame()
   budget.resetWindow()
   count=seconds;seenCount=0;mode='count';last=performance.now();remaining=0
@@ -678,8 +692,8 @@ function syncRace(active:boolean){
         contenders.push({id:p.id+1,name:p.name,car:p.car,paint:p.paint,kit:p.kit,state:p.state,place:i+1})
       }
     })
-    const wait=Number.isFinite(live.left)?'　剩余 '+Math.ceil(live.left)+' 秒':''
-    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 等待其他车手'+wait:wait?'首车已冲线'+wait:''
+    const wait=Number.isFinite(live.left)?'　'+(live.left>0?Math.ceil(live.left)+' 秒':'结算中'):''
+    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 可继续驾驶'+wait:wait?'首车已冲线'+wait:''
     world!.traffic(contenders)
     const finishLine=world!.track.length*rooms.laps
     // A guest can predict crossing before the host confirms the last gate.
@@ -688,7 +702,7 @@ function syncRace(active:boolean){
       take?.capture((me.finish?me.distance:d.raceDistance)-finishLine,me.finish?me.state:d,contenders,
         ()=>order.filter(p=>p!==me&&p.finish).map(p=>({...p,id:p.id+1})))
     }
-    hud!.display(active&&!me.finish&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
+    hud!.display(active&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
       {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,label:rooms.label,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
     return
   }
@@ -721,17 +735,20 @@ function syncRace(active:boolean){
     world!.traces.show(reel.frames,reel.baseline,reel.duration)
   }
 }
-let onlineWorld=false
+let worldGrid=''
 async function prepareWorld(course:CourseId|'practice',online=false){
   canvas.hidden=false
   const {car,paint}=challenge?.choice??chosen
   const kit=challenge?.mode==='rank'&&challenge.initial.kind==='weekly'?stock:currentKit()
-  if(online || onlineWorld || challenge || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
+  // Traffic caches the mesh for each seat. Reuse the one current scene only
+  // on an identical grid. Never carry a ranked ghost or online fleet offline.
+  const grid=online?JSON.stringify(rooms.roster.map(p=>[p.id,p.car,p.paint,kitId(p.kit)])):''
+  if(challenge || grid!==worldGrid || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
     (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,car.id,paint,kit,display.rain)
-    onlineWorld=online||!!challenge
+    world=await createWorld(canvas,course,car.id,paint,kit,display.rain,!online)
+    worldGrid=challenge?'challenge':grid
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(challenge?.choice??chosen).course)
   }else world.resize()
   world.setScale(budget.effectiveScale(display.economy))
@@ -811,6 +828,8 @@ async function start(drill?:Drill){
   social.screen('racing')
   mode='loading';clear();hide();unlockAudio();audio.silence()
   el('loadingCourse').textContent=drill?'漂移训练场':(challenge?.choice??chosen).course.name
+  el('wait').classList.remove('racers')
+  el('loadingStatus').textContent='正在准备赛道…'
   el('wait').hidden=false
   warmSky()
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
@@ -894,10 +913,10 @@ function pause(manual=false){
     const choices:Choice[]=[['继续比赛',hide]]
     if(!me.dnf&&!me.finish)choices.push(['退出比赛',()=>{rooms.retire();hide()}])
     choices.push([rooms.id?'离开房间':'解散房间',()=>panel('确认离开？',
-      rooms.id?'离开后本场将记为退赛。':'解散后所有车手都会退出本场比赛。',
+      rooms.id?(me.finish?'离开后将无法查看本场结算。':'离开后本场将记为退赛。'):'解散后所有车手都会退出本场比赛。',
       [['继续比赛',hide],['确认离开',rooms.leave]],hide)])
     choices.push(['声音设置',openMixer])
-    panel('联机菜单','比赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
+    panel('联机菜单',me.finish?'成绩已锁定，可继续驾驶至结算。':'比赛继续计时，退出比赛后可在房间等待结算。',choices,hide)
     el('panel').className='pausing'
     return
   }
@@ -1043,7 +1062,7 @@ function finish(){
 }
 function respawn(){
   if(mode==='drive'&&!challenge){
-    take?.reset()
+    if(!rooms.race)take?.reset()
     audio.silence()
     taps.clear();tappedKeys.clear();queuedSprays=0
     if(rooms.race)rooms.race.respawn()
@@ -1154,9 +1173,17 @@ el('fullscreen').onclick=async()=>{
 }
 const portrait=matchMedia('(orientation:portrait)')
 portrait.addEventListener('change',e=>{if(e.matches)pause()})
+// A mobile browser can finish rotating its CSS viewport after window.resize.
+// Recompute both the visible controls and hit areas without saving a layout.
+function syncPads(){
+  if(!el('race').hidden&&!document.hidden)pads.resize()
+}
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncPads).observe(el('race'))
+window.visualViewport?.addEventListener('resize',syncPads)
+document.addEventListener('fullscreenchange',syncPads)
 window.addEventListener('resize',()=>{
   if(portrait.matches)pause()
-  pads.resize()
+  syncPads()
   if(world && !canvas.hidden){
     world.resize()
     if(shotTime!==undefined)animateShot(0)
@@ -1170,9 +1197,10 @@ document.addEventListener('visibilitychange',()=>{
   budget.resetWindow()
   music.background(document.hidden)
   if(document.hidden){endShot();clear();audio.silence();pause()}
+  else syncPads()
 })
 window.addEventListener('pagehide',()=>{music.background(true);audio.silence()})
-window.addEventListener('pageshow',()=>music.background(document.hidden))
+window.addEventListener('pageshow',()=>{music.background(document.hidden);syncPads()})
 window.addEventListener('online',()=>music.retry())
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
