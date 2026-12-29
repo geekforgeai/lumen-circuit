@@ -47,43 +47,119 @@
   box-shadow:0 .32rem #03132b8c;white-space:nowrap
 }
 .show-race svg{width:4rem;height:62%;transform:skew(19deg)}
-.show-race:hover{translate:.3rem}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.show-race:hover{translate:.3rem}}
+/* Leave the common dialog chrome unchanged for the leaderboard and rooms. */
+:is(#showroom,#courseSelect) .show-head{
+  left:1.7%;top:2.2%;right:2.2%;gap:1.2rem;
+}
+:is(#showroom,#courseSelect) .show-head h2{
+  font-size:max(22px,3.65rem);transform:skew(-13deg,-1.5deg);
+  letter-spacing:.025em;text-shadow:.025em .055em .2em #06173e91;
+}
+:is(#showroom,#courseSelect) .show-head h2::after{
+  top:104%;left:3%;right:-10%;height:.37em;
+  clip-path:polygon(0 65%,52% 4%,46% 38%,100% 5%,27% 100%,38% 54%);
+  background:#fff000;
+}
+:is(#showroom,#courseSelect) .show-head button{
+  transform:none;border:0;box-shadow:none;background:none;
+  width:max(42px,4rem);height:max(40px,4rem)
+}
+:is(#showroom,#courseSelect) .show-head svg{
+  transform:none;width:60%;height:60%;filter:drop-shadow(0 .16em .42em #001633c4)
+}
+:is(#showroom,#courseSelect) .show-settings svg{width:55%;height:55%}
+:is(#carConfirm,#courseConfirm){
+  bottom:5.2%;right:3.1%;width:21.2%;height:max(43px,10.5%);
+  font-size:max(17px,2.94rem);color:#061942;border:none;
+  background:var(--launch);
+  box-shadow:0 .24rem .95rem #08204344,inset 0 .1rem .15rem #fff8ab;
+  letter-spacing:.01em;gap:.78rem;
+}
+#showroom .show-art{object-fit:cover;object-position:60% 50%}
+#showroom:not(.tuning)::after{
+  content:'';position:absolute;pointer-events:none;inset:0;
+  background:linear-gradient(180deg,#04173362,transparent 18%,transparent 74%,#03173772)
+}
+#showroom .show-safe{z-index:1}
+#showroom #customize,#studioFocus,#showFleet,.car-turn,.spin-arrow{
+  position:absolute;display:flex;align-items:center;justify-content:center;
+  border:0;box-shadow:none;background:none;transform:none;gap:.74rem;padding:0;
+  height:max(40px,4rem);text-shadow:.04em .07em .25em #021337;z-index:2;
+  font-weight:900;font-size:max(13px,1.78rem);color:#fff
+}
+#showroom #customize{
+  right:calc(3% + max(42px,4rem));top:2.2%;
+  font-size:max(13px,1.62rem);padding:0 .88rem
+}
+#showroom:not(.tuning,.studio-details) .show-settings{display:none}
+#showroom.studio-details:not(.tuning) .show-settings{margin-right:max(142px,15.6rem)}
+#studioFocus{top:2.2%;right:2%;width:max(42px,4rem)}
+#studioFocus svg{width:67%;height:67%;stroke-width:3;stroke-linecap:butt}
+#showroom #customize svg,#showFleet svg{transform:none;width:1.16em;height:1.16em}
+#showFleet{bottom:5.3%;left:3%;height:max(43px,10.5%);padding-inline:1.1rem}
+#showFleet span,#showroom #customize,.spin-arrow{font-style:italic}
+.car-turn{
+  top:45%;width:max(42px,4.4rem);height:max(46px,6rem);border-radius:.5rem;
+  background:radial-gradient(ellipse,#0016347a,transparent 71%);
+  filter:drop-shadow(0 2px 3px #09203a66)
+}
+#carPrev{left:1%}
+#carNext{right:1%}
+.car-turn svg{width:70%;height:70%;stroke-width:3}
+#showroom :is(.car-turn,#customize,#studioFocus,#showFleet):hover{color:var(--c)}
 .show-stage{
   display:grid;place-items:center;pointer-events:none;font-size:1.8rem;
   text-shadow:.08em .08em #071634
 }
 #showCar{
-  position:absolute;left:26%;top:20%;width:70%;height:70%;
+  position:absolute;left:4%;top:4%;width:92%;height:96%;
   pointer-events:auto;touch-action:none;cursor:grab;outline-offset:-.3rem;
   -webkit-touch-callout:none
 }
 #showCar:active{cursor:grabbing}
 .spin-arrow{
-  position:absolute;left:56%;width:10.5%;top:75.8%;z-index:1;
-  filter:drop-shadow(0 .1rem .15rem #051933)
+  width:22%;bottom:6%;left:39%;padding-bottom:1.75rem;z-index:1;
+  filter:drop-shadow(0 .1rem .25rem #051933)
+}
+.spin-arrow svg{position:absolute;bottom:0;left:0;width:100%}
+#showroom:is(.studio-details,.tuning) #showCar{left:25%;width:74%;height:69%;top:14%}
+#showroom:is(.studio-details,.tuning) :is(.car-turn,.spin-arrow),
+#showroom.tuning :is(#showFleet,#studioFocus,#customize,#fleet),
+#showroom.studio-wide :is(#showFleet,.car-turn,#customize){
+  display:none
+}
+#showroomTitle:focus{outline:none}
+#studioFocus[aria-pressed=true] svg:first-child,#studioFocus[aria-pressed=false] svg:last-child{display:none}
+#showroom.studio-details #showFleet{
+  bottom:3.5%;height:max(38px,10.5%);width:10%;left:1%;
+  font-size:max(13px,1.5rem);padding:0;gap:.3em
+}
+#showroom.studio-details #carConfirm{bottom:3.5%;width:19%}
+@media(max-aspect-ratio:3/2),(max-width:740px){
+  #showroom.studio-details #showCar{left:32%;width:66%}
+  #showroom.studio-details #showFleet svg{display:none}
 }
 .car-spec{
-  position:absolute;left:2.65%;top:22%;width:23%;height:50.6%;
-  transform:skew(-10deg);display:flex;flex-direction:column;
-  padding:1.1rem 1.9rem 1.25rem;border:var(--rim);border-radius:1rem;
-  background:linear-gradient(110deg,#06193afa,#08244ae8 62%,#041739fb);
+  position:absolute;left:3%;top:24%;width:max(24%,185px);height:49%;
+  display:flex;flex-direction:column;
+  padding:1.2rem 1.6rem;border:var(--rim);border-color:#8acedc78;border-radius:1rem;
+  background:linear-gradient(120deg,#021535ea,#092549bd);
   box-shadow:inset 0 0 2.2rem #19548c52,0 .3rem .65rem #04173355
 }
-.car-spec h3,.course-description h3{
+.course-description h3{
   margin:0;font-size:3.65rem;line-height:1.15;letter-spacing:.035em;
   transform:skew(-6deg);font-weight:1000;-webkit-text-stroke:.012em
 }
-.car-spec h3 b{
-  display:inline-block;color:#ffde00;font:1000 1.12em/.95 'Arial Black',Arial,sans-serif;letter-spacing:.015em
-}
+
 .car-style{
-  align-self:flex-start;color:#052046;background:var(--c);font-size:1.6rem;
+  align-self:flex-start;color:#052046;background:var(--c);font-size:max(12px,1.55rem);margin-left:.48rem;
   margin-top:.44rem;letter-spacing:.1em;font-weight:900;border-radius:.2rem;
   transform:skew(-14deg);padding:.18em .95em;line-height:1.16
 }
 .car-meters{
   display:grid;flex:1;grid-template-rows:repeat(4,1fr);
-  margin:1.1rem 0 1.3rem;font-size:1.52rem;font-weight:900
+  margin:1.1rem 0 1.3rem;font-size:max(11px,1.45rem);font-weight:900
 }
 .car-meters div{display:flex;align-items:center;gap:1.25rem;letter-spacing:.1em}
 .car-meters span{
@@ -95,18 +171,18 @@
   transition:width .24s ease-out
 }
 .car-paints{padding-top:1.36rem;border-top:.09rem solid #35daf5c9;display:flex}
-.car-paints button{flex:1;display:grid;place-items:center;transform:skew(10deg);height:3.75rem}
+.car-paints button{position:relative;flex:1;display:grid;place-items:center;height:max(32px,3.75rem)}
 .car-paints button::before{
-  content:'';width:2.98rem;aspect-ratio:1;border-radius:50%;
+  content:'';width:max(18px,2.8rem);aspect-ratio:1;border-radius:50%;
   background:radial-gradient(ellipse at 37% 15%,#ffffffec 5%,transparent 13%),
     linear-gradient(140deg,#fff7,transparent 48%,#07142a38 65%,transparent),var(--paint);
   box-shadow:inset .06rem .12rem .1rem #ffffffe0,inset -.08rem -.18rem .17rem #0003,0 .14rem .22rem #031737a6
 }
 .car-paints button[aria-pressed=true]::before{outline:.27rem solid #ffdc01;outline-offset:.14rem}
 .car-lineup{
-  position:absolute;left:1.65%;width:73.8%;height:13.6%;bottom:1.7%;
-  display:flex;align-items:stretch;gap:.8rem;padding:.75rem 1rem;
-  background:#031735f5;border:var(--rim);border-radius:.85rem;transform:skew(-14deg)
+  position:absolute;left:12.3%;bottom:2.2%;width:62%;height:13.5%;
+  display:flex;align-items:stretch;gap:.8rem;padding:.64rem 1.2rem;
+  background:#021735ac;border:var(--rim);border-color:#c4edff5f;border-radius:.85rem;transform:skew(-14deg)
 }
 .car-lineup button{
   flex:1;min-width:0;position:relative;border:max(.95px,.12rem) solid var(--c);
@@ -125,23 +201,28 @@
   pointer-events:none;position:absolute;inset:0;width:100%;height:100%;
   object-fit:contain;transform:skew(14deg)
 }
-#courseSelect .show-art{object-fit:cover;object-position:57% 53%}
+#courseSelect .show-art{object-fit:cover;object-position:53% 48%}
 #courseSelect::after{
   content:'';position:absolute;pointer-events:none;inset:0;
-  background:linear-gradient(103deg,#011537 0%,#02183bdb 18%,transparent 39%),
-    linear-gradient(0deg,#031637 0%,#03183be6 15%,transparent 34%)
+  background:radial-gradient(ellipse 60% 53% at 12% 101%,#00183dff 14%,#011c41d9 38%,transparent 83%),
+    radial-gradient(ellipse 32% 22% at 9% 1%,#00153482,transparent),
+    linear-gradient(180deg,#0017387d,transparent 21%,transparent 78%,#04244672);
 }
 #courseSelect .show-safe{z-index:1}
-.show-events{
-  position:absolute;right:9%;top:3.2%;display:flex;z-index:3;
-  padding:.22rem;transform:skew(-15deg);border:.12rem solid var(--c);
-  box-shadow:0 .25rem .25rem #0004;background:#001739f7;border-radius:.4rem;
+#courseSelect .show-events{
+  position:absolute;right:calc(3.2% + max(42px,4rem));top:2.2%;display:flex;
+  z-index:3;gap:.6rem;align-items:center
 }
 .show-events button{
-  font-weight:900;padding:0 1.04rem;min-height:max(30px,3rem);
-  letter-spacing:.04em;font-size:max(11px,1.45rem);border-radius:.26rem
+  position:relative;font-weight:900;padding:0 .88rem;min-height:max(40px,4rem);
+  letter-spacing:.04em;font-size:max(13px,1.57rem);text-shadow:0 .09em .36em #001637;
+  transform:skew(-10deg);color:#ffffffe0
 }
-.show-events button[aria-pressed=true]{background:#65f4ff;color:#031837}
+.show-events button[aria-pressed=true]{color:#fff}
+.show-events button[aria-pressed=true]::after{
+  content:'';position:absolute;bottom:11%;left:10%;right:10%;
+  height:max(2px,.18rem);background:#43faff;border-radius:.16rem;box-shadow:0 1px .4rem #00215c99
+}
 .course-list{
   display:flex;flex-direction:column;gap:1.58%;
   position:absolute;left:3%;width:30.25%;top:20%;height:70%
@@ -177,14 +258,6 @@
   content:'';position:absolute;left:calc(100% + .7rem);width:1.7rem;height:3rem;
   background:#ffdb00;transform:skew(16deg);clip-path:polygon(0 0,100% 50%,0 100%)
 }
-.course-details{
-  position:absolute;display:flex;top:78%;height:16.5%;left:36%;width:38%;
-  align-items:center;justify-content:center;gap:2rem;transform:skew(-14deg)
-}
-.course-route{width:46%;height:97%;border-right:.18rem solid var(--c);padding-right:1rem}
-.course-route svg{width:100%;height:100%;overflow:visible;transform:skew(14deg);filter:drop-shadow(0 .15rem .12rem #0008)}
-.course-description{flex:1;white-space:nowrap}
-.course-description h3{font-size:3rem;letter-spacing:0;text-shadow:.07em .07em .08em #05152e}
 .course-stars{display:flex;gap:.26rem;transform:skew(14deg);margin:.4rem 0}
 .course-stars i{
   display:block;background:#ffde05;width:2.2rem;height:2.2rem;
@@ -205,23 +278,84 @@
 .car-lineup button{min-width:max(52px,5.9rem);touch-action:pan-x;scroll-margin-inline:10px}
 .car-lineup button[aria-pressed=true]::before{top:-.72rem;z-index:1}
 .car-lineup button[data-car="16"]{margin-left:.6rem}
-#courseConfirm{width:23%;height:11.6%;bottom:7.4%;right:2.8%}
+#courseSelect .course-details{
+  position:absolute;display:flex;bottom:22.5%;left:5.3%;height:13%;gap:2.25rem;
+  align-items:center;filter:drop-shadow(0 .2rem .42rem #001637af)
+}
+#courseSelect .course-description{
+  flex:none;display:grid;align-items:center;grid-template-columns:auto 1fr;
+  column-gap:1.3rem;row-gap:.25rem;transform:skew(-11deg);white-space:nowrap
+}
+#courseSelect .course-description h3{
+  font-size:max(22px,3.98rem);font-weight:1000;transform:none;text-shadow:none
+}
+#courseSelect .course-stars{
+  gap:.48rem;align-items:center;font:italic 1000 max(17px,2.56rem)/1 Arial,sans-serif;
+  transform:skew(10deg)
+}
+#courseSelect .course-stars i{height:1em;width:1em}
+#courseSelect .course-tag{
+  grid-column:1/-1;font-size:max(13px,1.98rem);letter-spacing:.035em;opacity:.95
+}
+#courseSelect .course-route{height:100%;width:13rem;min-width:60px;border:0;padding:0}
+#courseSelect .course-route svg{width:100%;height:100%;overflow:visible}
+.course-rail{
+  position:absolute;bottom:4.6%;left:1.2%;width:54%;height:max(49px,14%);
+  display:flex;align-items:center;gap:.3rem
+}
+.course-rail :is(.course-prev,.course-next){
+  height:100%;width:max(32px,3.32rem);flex:none;display:grid;place-items:center;
+  filter:drop-shadow(0 .12rem .2rem #00163790)
+}
+.course-rail :is(.course-prev,.course-next) svg{width:87%;height:68%;stroke-width:3.2}
+#courseSelect .course-list{
+  --spacing:max(5px,.68rem);
+  position:relative;inset:auto;display:flex;gap:var(--spacing);width:100%;height:100%;min-width:0;
+  flex-direction:row;overflow:auto hidden;scrollbar-width:none;scroll-snap-type:x mandatory;
+  padding:.4rem .45rem;touch-action:pan-x;transform:skew(-15deg)
+}
+#courseSelect .course-list button{
+  flex:0 0 calc((100% - 2 * var(--spacing))/3);min-height:0;
+  touch-action:pan-x;transform:none;background:#061d44;scroll-snap-align:center;
+  overflow:hidden;box-shadow:0 .14rem .62rem #0017388a;
+  border:0;outline-offset:0;border-radius:.55rem;
+}
+#courseSelect .course-art{
+  width:100%;border-radius:inherit;mask-image:none
+}
+#courseSelect .course-list .course-art img{
+  inset:0 auto auto -11%;width:122%;height:100%;transform:skew(15deg);
+  object-fit:cover;object-position:50% 36%;
+}
+#courseSelect .course-list button[aria-pressed=true]{
+  outline:max(2.5px,.35rem) solid #00f5fa;outline-offset:max(-2px,-.08rem);
+  box-shadow:0 0 .75rem #00eaff95
+}
+#courseSelect .course-list button[aria-pressed=true]::after{display:none}
+#courseSelect .course-list button:focus-visible{outline-color:white}
+#courseConfirm{width:23%}
+#courseConfirm svg{width:3.15rem;height:53%}
+@media(max-height:410px){
+  .course-rail{width:58%}
+  #courseSelect .course-details{bottom:23%}
+  #courseSelect .course-list{--spacing:7px;padding:.56rem .55rem}
+  #courseSelect .course-route{width:11rem}
+  #courseConfirm{width:max(25%,130px);right:4%}
+  #carConfirm{width:max(22%,110px);right:4%}
+  .spin-arrow{bottom:4%}
+}
+
 .show-portrait{display:none}
 @media(max-aspect-ratio:3/2){
-  .car-spec{left:4%;top:25%;height:44%}
   .course-list{top:20%;height:62%;left:4%}
-  .course-details{width:41%;left:32%}
-  .spin-arrow{top:74%}
 }
 @media(max-height:410px){
-  .show-events{right:max(10%,57px);top:3%}
   .show-head{left:max(3%,15px);right:max(2.5%,15px)}
   .car-spec{padding:1rem 1.35rem}
-  .car-meters{font-size:max(10px,1.55rem);margin:.75rem 0 .9rem}
+  .car-meters{margin:.75rem 0 .9rem}
   .car-paints{padding-top:.9rem}
-  .car-paints button{height:4.55rem}
+  .car-paints button{height:max(32px,4.55rem)}
   .car-paints button::after{content:'';position:absolute;inset:-4px 0}
-  .car-paints button::before{width:3.16rem}
 }
 @media(orientation:portrait){
   .show-portrait{

@@ -1,5 +1,6 @@
-import garageURL from './assets/garage.png'
-import stageURL from './assets/showroom.webp'
+import marinaURL from './assets/marina.webp'
+import {homeMenus,marina} from './marina'
+import {decorateTrial} from './trial-result'
 import { selection, tracks, vehicles, type CourseId } from './catalog'
 import { createRooms } from './rooms'
 import {social} from './social'
@@ -18,8 +19,9 @@ import { invite } from './net-protocol'
 import type { NetStanding } from './net-race'
 import { getCourse } from './courses'
 import {kitId,loadBuilds,stock} from './custom'
-import { drawGarageCar, openGarage, openTracks, scenes } from './showroom'
-import { createWorld } from './world'
+import { openGarage, openTracks } from './showroom'
+import { thumbnails } from './course-thumbnails'
+import { createWorld, warmSky } from './world'
 import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
 import {readMix,Soundtrack} from './music'
@@ -106,6 +108,7 @@ const display={
 }
 el('app').classList.toggle('compactRace',display.compact)
 let chosen=selection(opts)
+sprint=opts.sprint===true
 type Challenge={choice:typeof chosen,profile:Handling,rival?:RankEntry,target?:GhostRun}
 type RankRun=Challenge & {mode:'rank',initial:RankBoard,recorder:ReturnType<typeof createRankRecorder>}
 type MedalRun=Challenge & {mode:'medal',kind:MedalKind,tier:MedalTier,target:GhostRun,ghostCar:number}
@@ -120,19 +123,23 @@ if(chosen.paint!==undefined && !builds[chosen.car.id])
 const currentKit=()=>builds[chosen.car.id]?.kit??stock
 let length=getCourse(chosen.course.id).length
 const distance=(laps=1)=>(length*laps/1000).toFixed(2)+' km'
+const preview=marina()
+homeMenus(preview.stop)
+;(el('backdrop') as HTMLImageElement).src=marinaURL
+function showEvent(){
+  const name=chosen.course.name+' · '+(sprint?'六车竞速':'计时挑战')
+  el('trackBadge').querySelector('span')!.textContent=name
+  el('trackBadge').setAttribute('aria-label','选择赛道，当前'+name)
+  el('start').title=(sprint?levels[selected]+' · 3 圈':'单圈计时')+' · Enter 开跑'
+}
 function updateLobby(){
   const {car,course,paint,label}=chosen
   social.setCar(car.id)
   length=getCourse(course.id).length
-  el('carBadge').textContent=label
-  el('trackBadge').textContent=course.name+'　/　'+distance()
+  el('carBadge').querySelector('span')!.textContent=label
+  showEvent()
   el('loadingCourse').textContent=course.name
-  const view=el('lobbyCar') as HTMLCanvasElement
-  const cover=el('backdrop') as HTMLImageElement
-  const custom=car.id!==7||paint!==undefined||kitId(currentKit())!==0
-  view.hidden=!custom
-  if(custom && !drawGarageCar(view,car.id,paint,currentKit()))view.hidden=true
-  cover.src=view.hidden?garageURL:stageURL
+  preview.show(car.id,paint,currentKit())
 }
 updateLobby()
 function selectHandling(next:Handling){
@@ -160,11 +167,12 @@ for(const id of profiles)el(id).onclick=()=>{
 const mix=readMix(opts.audio,!!(opts.muted??read('lumen.harbor.trial.v1').muted))
 const isQuiet=()=>!(mix.music&&mix.musicVolume||mix.effects&&mix.effectsVolume)
 if(Object.hasOwn(levels,opts.level))selected=opts.level
+showEvent()
 showGhost=opts.ghost!==false
 function save(key=optionKey){
   try{
     const value=key===storeKey?record:key===raceKey?standingsRecord:{
-      audio:mix,muted:isQuiet(),builds,level:selected,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,...display,
+      audio:mix,muted:isQuiet(),builds,level:selected,sprint,ghost:showGhost,profile,car:chosen.car.id,paint:chosen.paint,course:chosen.course.id,...display,
     }
     localStorage.setItem(key,JSON.stringify(value))
     storageOK=true
@@ -228,8 +236,17 @@ function settings(){
   clear()
   editBindings(()=>{clear();pads.resize();hud?.controls();if(mode==='pause')drawPaused()},touch)
 }
+function cycleCar(direction:number){
+  const pos=vehicles.indexOf(chosen.car)
+  const car=vehicles[(pos+direction+vehicles.length)%vehicles.length].id
+  chosen=selection({course:chosen.course.id,car,paint:builds[car]?.paint})
+  selectHandling(profile)
+  updateLobby()
+  save()
+}
 function chooseCar(){openCar()}
 function openCar(picked?:()=>void){
+  preview.stop()
   openGarage(chosen.car.id,chosen.paint,builds,(car,paint,kit)=>{
     builds[car]={paint,kit}
     chosen=selection({course:chosen.course.id,car,paint})
@@ -249,13 +266,20 @@ function chooseTrack(){
     else trial()
   },settings)
 }
+let clearTrial:(()=>void)|undefined
+function leaveTrial(){
+  clearTrial?.()
+  clearTrial=undefined
+}
 function hide(){
+  if(mode!=='replay')leaveTrial()
   overlay.hidden=true; controls.hidden=mode!=='garage'
   syncMusic()
   ;(document.activeElement as HTMLElement|null)?.blur()
 }
 let backAction=hide
 function panel(title:string,html:string,choices:Choice[],back:()=>void=hide){
+  leaveTrial()
   backAction=back
   el('panel').className=''
   el('heading').textContent=title
@@ -339,18 +363,25 @@ function stats(){
     '<p>'+(storageOK?'纪录保存在当前浏览器。':'本次纪录仅在当前页面保留。')+'</p>',
     [['计时挑战',trial],['返回',hide]])
 }
-function trial(){sprint=false;start()}
+function runEvent(isRace:boolean){
+  sprint=isRace
+  showEvent()
+  save()
+  void start()
+}
+function trial(){runEvent(false)}
 function selectRace(){
+  let pending=selected
   mergeRecords()
   const descriptions={easy:'对手入弯前会主动减速，适合熟悉路线。',normal:'对手会争夺内线，利用出弯小喷和氮气超车。',hard:'对手更早入弯，频繁漂移，并把氮气留给直道。'}
   panel('六车竞速',row(chosen.course.name+' · '+handlingLabel(),'3 圈　/　'+distance(3))+
     '<div id="difficulty">'+Object.entries(levels).map(([k,v])=>'<button data-level="'+k+'">'+v+'</button>').join('')+'</div>'+
     '<div id="pace"></div>'+row('三圈最佳','<span id="levelBest"></span>'),
-    [['开始竞速',()=>{sprint=true;save();start()}],['返回',hide]])
+    [['开始竞速',()=>{selected=pending;runEvent(true)}],['返回',hide]])
   const options=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-level]'))
   function select(k:Difficulty){
-    selected=k
-    for(const b of options)b.setAttribute('aria-pressed',String(b.dataset.level===selected))
+    pending=k
+    for(const b of options)b.setAttribute('aria-pressed',String(b.dataset.level===pending))
     el('pace').textContent=descriptions[k]
     el('levelBest').textContent=standingsRecord[k]?clock(standingsRecord[k]):'--:--.--'
   }
@@ -365,12 +396,22 @@ let shotDone:(()=>void)|undefined
 function endShot(){
   if(shotTime===undefined)return
   shotTime=undefined
+  holdFinish()
   el('finishShot').hidden=true
   el('app').classList.remove('cinematic')
   shotFocus?.focus({preventScroll:true})
   shotFocus=null
   shotDone?.()
   shotDone=undefined
+}
+function holdFinish(){
+  if(mode!=='finish'||!clearTrial||!world)return
+  const d=world.drive
+  const frame=take?.ready?take.sample(1):{
+    t:1,player:d,side:d.offset>0?-1:1,others:[]
+  }
+  world.resetView()
+  world.photo(0,frame,true)
 }
 function startShot(time?:number,previous?:number){
   if(!world||!take?.ready||!display.film||document.hidden||portrait.matches||
@@ -382,6 +423,7 @@ function startShot(time?:number,previous?:number){
   el('app').classList.add('cinematic')
   el('skipShot').focus({preventScroll:true})
   shotTime=0
+  scheduleFrame()
   world.photo(0,take.sample(0),film.hasRecord())
 }
 function animateShot(dt:number){
@@ -407,6 +449,7 @@ const rooms=createRooms({
     el('loadingCourse').textContent=tracks.find(t=>t.id===course)!.name
     el('wait').hidden=false
     race=recording=roadTest=undefined
+    warmSky()
     await new Promise(r=>requestAnimationFrame(r))
     const result=await prepareWorld(course,true)
     for(const p of rooms.roster){
@@ -528,7 +571,7 @@ function updateWeekly(){
   const image=button.querySelector('img')!
   if(image.dataset.track===course)return
   image.dataset.track=course
-  image.src=scenes[course]
+  image.src=thumbnails[course]
   button.querySelector('b')!.textContent=rankCourse(course)
 }
 function openRank(course:CourseId,kind:RankKind){
@@ -617,6 +660,7 @@ function showGarage(screen:'garage'|'other'){
   countText.textContent='';audio.silence()
 }
 function beginCountdown(seconds:number){
+  scheduleFrame()
   budget.resetWindow()
   count=seconds;seenCount=0;mode='count';last=performance.now();remaining=0
   hide()
@@ -720,6 +764,7 @@ function review(){
   if(!studio?.reel.ready || !world || (mode!=='drive'&&mode!=='pause'&&mode!=='finish'))return
   returnTo=mode
   mode='replay'
+  scheduleFrame()
   clear()
   hide()
   audio.silence()
@@ -756,15 +801,18 @@ function exitReview(){
     overlay.hidden=false
     ;(el('choices').firstElementChild as HTMLButtonElement)?.focus({preventScroll:true})
   }
-  world.render(0)
+  if(clearTrial)holdFinish()
+  else world.render(0)
 }
 
 async function start(drill?:Drill){
   if(mode==='loading')return
+  preview.stop()
   social.screen('racing')
   mode='loading';clear();hide();unlockAudio();audio.silence()
   el('loadingCourse').textContent=drill?'漂移训练场':(challenge?.choice??chosen).course.name
   el('wait').hidden=false
+  warmSky()
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
     const previous=studio
@@ -954,6 +1002,7 @@ function finish(){
   mergeRecords()
   if(race){raceResult();return}
   const prior=ghost?.time
+  const gap=medalTicks(prior??0)-medalTicks(d.lastLap)
   const run=recording?.finish(d.lastLap)
   const replace=!!run&&(!ghost||run.time<ghost.time)
   const note=replace?'正在保存幽灵车…':run?'幽灵已保留，下次挑战可继续追赶。':'本圈超过录制限制，仅保留成绩。'
@@ -967,13 +1016,18 @@ function finish(){
   if(isBest)record.best=d.lastLap
   social.recordLap(chosen.course.id,d.lastLap)
   save(storeKey)
-  panel(isBest?'刷新个人纪录':'冲线成功',
+  panel(previous&&medalTicks(d.lastLap)<medalTicks(previous)?'刷新个人纪录':'冲线成功',
     row(chosen.course.name+'　/　单圈计时',chosen.label)+'<div id="bestTime">'+clock(d.lastLap)+'</div>'+
-    row('个人最佳',clock(record.best)+medal)+(prior?row('对比上次幽灵',(prior>d.lastLap?'快 ':'慢 ')+Math.abs(d.lastLap-prior).toFixed(2)+' 秒'):'')+
+    row('个人最佳',clock(record.best)+medal)+(prior?row('对比上次幽灵',gap===0?'持平':(gap>0?'快 ':'慢 ')+(Math.abs(gap)/100).toFixed(2)+' 秒'):'')+
     row('极速 / 小喷次数',Math.round(d.topSpeed*3.6)+' km/h　/　'+d.miniCount+' 次')+
     '<p id="ghostMessage">'+(showGhost?note:'幽灵显示已关闭，可在暂停界面开启。')+'</p>'+
     (!storageOK?'<p>成绩仅在当前页面保留。</p>':''),
     [['再跑一圈',start],['返回大厅',garage],['慢动作回放',review]],garage)
+  clearTrial=decorateTrial({course:chosen.course.name,time:d.lastLap,previous,onChallenge:()=>{
+    const course=chosen.course.id
+    showGarage('other')
+    medalView.open(course,kind,'goals')
+  }})
   if(replace && run){
     ghost=run
     const message=el('ghostMessage')
@@ -985,6 +1039,7 @@ function finish(){
     })
   }
   startShot(d.lastLap,previous)
+  if(shotTime===undefined)holdFinish()
 }
 function respawn(){
   if(mode==='drive'&&!challenge){
@@ -1023,7 +1078,7 @@ window.addEventListener('keydown',e=>{
       e.preventDefault();return
     }
     if(e.code==='Tab'){
-      const buttons=[...overlay.querySelectorAll('button')]
+      const buttons=[...overlay.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter(b=>b.getClientRects().length)
       const idx=buttons.indexOf(document.activeElement as HTMLButtonElement)
       buttons[(idx+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus()
       e.preventDefault()
@@ -1031,7 +1086,7 @@ window.addEventListener('keydown',e=>{
     return
   }
   if(mode==='garage'&&e.code==='Enter'&&!e.repeat&&!(document.activeElement instanceof HTMLButtonElement)){
-    e.preventDefault();selectRace();return
+    e.preventDefault();runEvent(sprint);return
   }
   if(mode==='garage'&&e.code==='KeyT'&&!e.repeat){e.preventDefault();trial();return}
   if(mode!=='drive'&&mode!=='count')return
@@ -1073,7 +1128,10 @@ window.addEventListener('pointerdown',e=>{
 el('close').onclick=()=>backAction()
 el('guide').onclick=guide
 el('stats').onclick=stats
-el('start').onclick=trial
+el('start').onclick=()=>runEvent(sprint)
+el('solo').onclick=trial
+el('prevCar').onclick=()=>cycleCar(-1)
+el('nextCar').onclick=()=>cycleCar(1)
 el('training').onclick=trainingMenu
 el('watch').onclick=review
 el('tryAgain').onclick=retryDrill
@@ -1103,6 +1161,7 @@ window.addEventListener('resize',()=>{
     world.resize()
     if(shotTime!==undefined)animateShot(0)
     else if(mode==='replay')drawReview(0,true)
+    else if(clearTrial)holdFinish()
     else world.render(0,undefined,false,film.progress(count))
   }
 })
@@ -1136,8 +1195,18 @@ function readInput():DriveInput{
   return current
 }
 
-function frame(now:number){
+// Menus, paused races and still results need no display-rate callback.
+// A transition can happen inside a frame or in a network message.
+let queuedFrame=false
+function scheduleFrame(){
+  if(queuedFrame)return
+  queuedFrame=true
   requestAnimationFrame(frame)
+}
+function frame(now:number){
+  queuedFrame=false
+  if(shotTime===undefined&&mode!=='count'&&mode!=='drive'&&mode!=='replay')return
+  scheduleFrame()
   if(shotTime!==undefined){
     animateShot(Math.max(0,(now-last)/1000))
     last=now
@@ -1207,5 +1276,9 @@ function frame(now:number){
   world.render(Math.min(dt,.12),undefined,false,film.progress(count))
   if(!live && !studio?.drill && d.lap>(race?3:1))finish()
 }
-requestAnimationFrame(frame)
-if(invite(location.hash)||location.hash==='#lobby')rooms.open()
+function openInvitation(){
+  if(mode!=='garage'||!overlay.hidden||document.querySelector('dialog[open]'))return
+  if(invite(location.hash)||location.hash==='#lobby')rooms.open()
+}
+openInvitation()
+window.addEventListener('hashchange',openInvitation)

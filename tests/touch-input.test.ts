@@ -80,3 +80,18 @@ test('two fingers can share a button, then clear during rotation without a stuck
   assert.equal(pressed.length,3)
   assert.ok(!input.active()&&!input.held('nitro')&&!input.held('right'))
 })
+
+test('a recycled pointer cannot leave a stuck action or release a newer contact',()=>{
+  const {input,emit,pressed,lit}=controls()
+  emit('pointerdown',1,'ShiftLeft',10)
+  emit('pointerdown',2,'ShiftLeft',11)
+  emit('pointerdown',1,'ArrowLeft',20)
+  emit('pointerup',2,'ShiftLeft',21)
+  assert.ok(!input.held('drift')&&input.held('left'))
+  emit('lostpointercapture',1,'ShiftLeft',15)
+  assert.ok(input.held('left'))
+  emit('pointerup',1,'ArrowLeft',22)
+  assert.deepEqual(pressed,['drift','left'])
+  assert.equal(lit.size,0)
+  assert.ok(!input.active())
+})

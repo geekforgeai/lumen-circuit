@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createRaceCar} from '../src/car.ts'
+import {raceReflections} from '../src/car-reflections.ts'
 import {createBridgeRain} from '../src/bridge-rain.ts'
 import {getCourse} from '../src/track-layout.ts'
 import {bridgeTowers} from '../src/course-bridge.ts'
@@ -44,6 +45,24 @@ test('paint and glass share the scene sky and adjust detail without a material r
   assert.equal(body.uniforms.coatDetail.value,1)
   assert.equal(paint.version,version)
   assert.equal(shaderFor(paint).fragmentShader,body.fragmentShader)
+})
+
+test('the display car uses its own lighting program without a second sky texture',()=>{
+  const car=createRaceCar(7,undefined,false,false,'showroom')
+  const paint=panel(car.root,'paint'),glass=panel(car.root,'glass')
+  const road=createRaceCar(7)
+  road.setEnvironment('port')
+  raceReflections(paint,glass,true).setEnvironment('port')
+  for(const [name,mat] of [['paint',paint],['glass',glass]] as const){
+    const race=panel(road.root,name)
+    assert.notEqual(mat.customProgramCacheKey(),race.customProgramCacheKey())
+    const shader=shaderFor(mat)
+    assert.equal(shader.uniforms.coatDetail.value,0)
+    assert.equal(shader.uniforms.coatSky.value,null)
+    assert.match(shader.fragmentShader,/float openBay=/)
+    assert.doesNotMatch(shaderFor(race).fragmentShader,/float openBay=/)
+    assert.equal(shader.fragmentShader.match(/uniform sampler2D coat/g)?.length,1)
+  }
 })
 
 test('traffic, the showroom and ghosts never allocate the extra shading path',()=>{

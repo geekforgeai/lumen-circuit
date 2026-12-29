@@ -1,11 +1,13 @@
 import * as T from 'three'
 import { buildCourse } from './courses'
+import {courseVisibility} from './course-visibility'
 import { createTrainingCourse, trainingScenery } from './training-course'
 import { createTraces } from './training-traces'
 import type { TrainingFrame } from './training-replay'
 import type { CourseId } from './catalog'
 import {kitId,stock,type Kit} from './custom'
-import {fitKit,placeShadow} from './fit-kit'
+import {fitKit} from './fit-kit'
+import {contactLight} from './contact-light'
 import { createRaceCar } from './car'
 import { createDrive } from './drive'
 import { createEffects } from './effects'
@@ -15,7 +17,22 @@ import { MobileFrames } from './render-budget'
 import { angleGap,ChaseMotion } from './chase-motion'
 import type { FinishFrame } from './finish-take'
 import { gridCamera,finishCamera } from './race-film'
-import skyURL from './assets/sky.png'
+import skyURL from './assets/sky.webp'
+
+// All courses share the same panorama. Retain one CPU-side image, never a
+// disposed WebGL texture. A network failure must leave the retry path open.
+let panorama:Promise<HTMLImageElement>|undefined
+function loadSky(){
+  return panorama??=new T.ImageLoader().loadAsync(skyURL).catch(error=>{
+    panorama=undefined
+    throw error
+  })
+}
+export function warmSky(){
+  // Start the request as the loading panel opens. createWorld still awaits
+  // the same promise and owns the error UI.
+  void loadSky().catch(()=>{})
+}
 
 function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   const sunset=course==='port'||course==='bazaar'||course==='hanami'||course==='caldera'
@@ -139,19 +156,23 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
 }
 
 export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true) {
+  const texture=new T.Texture(await loadSky())
+  texture.needsUpdate=true
   const mobile=matchMedia('(pointer:coarse)').matches
   const frames=mobile?new MobileFrames():undefined
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:mobile?'default':'high-performance',alpha:false})
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
-  const sky=lightScene(scene,await new T.TextureLoader().loadAsync(skyURL),course==='practice'?'harbor':course)
+  const sky=lightScene(scene,texture,course==='practice'?'harbor':course)
   const circuit=course==='practice'?undefined:buildCourse(scene,course)
   const track=circuit??{...createTrainingCourse(),update:()=>{}}
   if(course==='practice')trainingScenery(scene,track)
+  const selectScenery=courseVisibility(scene)
   const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
   const car=createRaceCar(model,paint)
   fitKit(car.root,kit)
+  const groundLight=contactLight(car.root,course,kit.flame,course==='bridge'&&rain)
   car.setEnvironment(course,sky.material.map)
   scene.add(car.root)
   const fx=createEffects(scene,car.root,kit.flame,mobile)
@@ -166,7 +187,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   function resize() {
     frames?.reset()
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
-    const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(2150000/(w*h))) * scale
+    const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt((mobile?1280000:2150000)/(w*h))) * scale
     // Allocate the drawing buffer once per change, even when both the
     // viewport and the desired pixel density changed during rotation.
     if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)||renderer.getPixelRatio()!==ratio)
@@ -191,7 +212,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const altitude=state.airHeight
     car.root.position.set(x,ground+altitude,z)
     car.root.rotation.set(grade+state.airPitch,yaw,0,'YXZ')
-    placeShadow(car.root,altitude)
+    groundLight(altitude,boost)
     car.root.rotateY(-heading)
     const slip=angleGap(state.travelYaw,heading)
     car.update(dt,speed,steer,boost,drift,slip)
@@ -241,6 +262,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     camera.updateMatrixWorld()
     weather?.update(dt,speed,scale)
     renderTraffic(frame?[]:others,state,dt)
+    selectScenery(camera)
     renderer.render(scene,camera)
   }
   // A short tracking pan from the open side of the finish straight. Sample
@@ -252,7 +274,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.position.set(x,y,z)
     car.root.rotation.set(Math.atan(p.grade??0)+(q.airPitch??0),Math.atan2(-p.tx,-p.tz),0,'YXZ')
     car.root.rotateY(-q.heading)
-    placeShadow(car.root,q.airHeight??0)
+    groundLight(q.airHeight??0,q.boost)
     car.update(dt,q.speed,q.steer,q.boost,q.drift)
     finishCamera(camera,track,frame,record)
     camera.updateMatrixWorld()
@@ -260,6 +282,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     track.update(visualTime+=dt)
     weather?.update(dt,q.speed,scale)
     renderTraffic(pack,q,dt,true)
+    selectScenery(camera,true)
     renderer.render(scene,camera)
   }
   function resetView(){

@@ -205,6 +205,10 @@ function build(d:Form,body:Parts,trim:Parts,glass:Parts,light:Parts,paint:number
     if(wedge||proto){
       sidePanel(trim,black,wedge?.15:.44,.927,v=>.33+.225*(1-v)**2,v=>.61+.16*v,.011)
       sidePanel(trim,graphite,wedge?.15:.44,.927,v=>.592+.16*v,v=>.617+.16*v,.018)
+    }else if(gt&&!trim.compact){
+      sidePanel(trim,carbon,.56,.841,v=>.485-.112*v,v=>.678+.083*v,.022)
+      sidePanel(body,paint,.548,.692,v=>.48-.122*v,v=>.707+.069*v,.032)
+      sidePanel(trim,graphite,.691,.711,v=>.438-.01*v,v=>.718+.006*v,.031)
     }else if(!hatch&&!sakura){
       sidePanel(trim,carbon,.576,.818,v=>.533-.095*v,v=>.675+.085*v,.018)
       sidePanel(body,paint,.57,.742,v=>.492-.095*v,v=>.695+.085*v,.027)
@@ -295,7 +299,7 @@ function cabin(d:Form,body:Parts,trim:Parts,glass:Parts,paint:number,hood:(x:num
     const slope=z<a?(a-z)/(a-start):z>b?(z-b)/(end-b):0
     const mid=d.roof-.034*(z-.21)**2
     const y=hood(x,z)
-    const h=(1-clamp(slope)**(hatch?1.66:1.65))*(cos(angle)**(hatch?.415:.713))
+    const h=(1-clamp(slope)**(hatch?1.66:gt?1.32:1.65))*(cos(angle)**(hatch?.415:gt?.505:.713))
     return [x+margin*sin(angle),mix(y-.014,mid,h)+margin*cos(angle),z]
   }
   glass.patch(proto?0x251456:0x152547,24,48,(u,v)=>dome(2*u-1,mix(start,end,v)),true)
@@ -310,9 +314,14 @@ function cabin(d:Form,body:Parts,trim:Parts,glass:Parts,paint:number,hood:(x:num
       },s>0)
       const frame=targa?carbon:paint
       body.patch(frame,3,42,(u,v)=>dome(s*mix(.616,.677,u),mix(start,end,v),.018),s>0)
+      if(gt&&!trim.compact){
+        trim.patch(black,1,32,(u,v)=>dome(s*mix(.598,.623,u),mix(start,end,v),.02),s>0)
+        trim.patch(black,1,32,(u,v)=>dome(s*mix(.675,.701,u),mix(start,end,v),.02),s>0)
+        trim.patch(black,20,1,(u,v)=>dome(mix(-.61,.61,u),(s>0?b:a)+s*.024*v,.016),s>0)
+      }
       if(!targa)body.patch(frame,8,20,(u,v)=>dome(s*mix(.642,.998,v),mix(b-.009+.39*v,end,u),.016),s<0)
       trim.patch(carbon,2,8,(u,v)=>dome(s*mix(.634,.998,v),.184+.113*u+.037*v,.016),s<0)
-      trim.patch(carbon,2,28,(u,v)=>dome(s*mix(.921,.994,u),mix(start,end,v),.017),s>0)
+      trim.patch(carbon,2,28,(u,v)=>dome(s*mix(gt?.966:.921,.994,u),mix(start,end,v),.017),s>0)
     }
   }
   if(hatch){
@@ -416,6 +425,10 @@ function faces(d:Form,body:Parts,trim:Parts,light:Parts,paint:number,
           const start=.541,end=w-.028
           plate(trim,carbon,.074,s,[[start+.097,.16],[end,.151]],[[start,.397],[end-.042,.472]])
           plate(trim,black,.08,s,[[start+.121,.169],[end-.025,.176]],[[start+.022,.382],[end-.064,.436]])
+          if(gt&&!trim.compact){
+            plate(body,paint,.105,s,[[.575,.141],[.675,.151]],[[.462,.43],[.503,.423]])
+            plate(body,paint,.103,s,[[.657,.141],[.86,.151]],[[.675,.178],[.84,.182]])
+          }
           if(!gt)plate(body,proto?silver:paint,.088,s,[[.421,.16],[.469,.15]],[[.769,.473],[.819,.467]])
         }
       }
@@ -471,6 +484,10 @@ function faces(d:Form,body:Parts,trim:Parts,light:Parts,paint:number,
           plate(light,0xff5352,.051,s,[[.277,y+.012],[.647,y+.015],[.695,y+.032]],
             [[.303,y+.039],[.669,y+.046],[.755,y+.063]])
         }else if(!aft&&gt){
+          if(!trim.compact){
+            plate(trim,0x416394,.037,s,[[.329,y-.013],[.44,y-.067],[.76,y-.004]],
+              [[.372,y+.024],[.45,y+.004],[.838,y+lift]])
+          }
           plate(light,white,.042,s,[[.342,y-.011],[.44,y-.053],[.748,y+.006]],
             [[.367,y+.006],[.445,y-.015],[.823,y+lift-.016]])
           plate(trim,0x2f3c58,.048,s,[[.505,y-.004],[.717,y+.038]],[[.512,y+.032],[.793,y+.119]])

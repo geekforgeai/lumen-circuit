@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Run after the portable build. Two isolated player profiles talk to the real
 // local server. RANK_SHOTS=.review/v18 saves desktop and mobile screenshots.
 import assert from 'node:assert/strict'
@@ -35,8 +36,8 @@ async function player(touch,name,avatar){
   await installClock(p)
   await p.goto(site.href)
   await shot(p,touch?'mobile-garage':'garage')
-  await click('#assist')
-  await click('#socialMe')
+  await homeAction(p,'#assist')
+  await homeAction(p,'#socialMe')
   const id=p.locator('#socialId').filter({hasText:/\d{8}/})
   await id.waitFor()
   driver.uid=(await id.innerText()).match(/\d{8}/)[0]
@@ -50,7 +51,7 @@ async function player(touch,name,avatar){
 }
 
 async function board({p,click}){
-  await click('#rankings')
+  await homeAction(p,'#rankings')
   await p.waitForSelector(screen('board'))
   assert.equal(await p.innerText('#rankTitle'),'全服竞速榜')
   assert.equal(await p.inputValue(control('kind')),'assist')
@@ -110,7 +111,11 @@ async function inspectGhost({p,click}){
   await p.waitForFunction(()=>window.readyToTick(),null,{polling:60})
   // A late start leaves the challenger ahead of the camera, not hidden
   // inside our car. Check both the projected name and the live split.
-  await tick(p,3750,150)
+  await p.evaluate(()=>{
+    for(let i=0;i<24&&document.querySelector('#count').textContent!=='GO!';i++)window.tick(150,150)
+  })
+  assert.equal(await p.textContent('#count'),'GO!')
+  await tick(p,750,150)
   await p.keyboard.down('ArrowUp')
   await tick(p,1300,100)
   assert.match(await p.textContent('#delta'),/落后/)
@@ -128,7 +133,7 @@ async function weekly({p,click,act}){
   const selection=()=>p.locator('#carBadge,#trackBadge,#assist[aria-pressed="true"]').allTextContents()
   const before=await selection()
   assert.equal(before.length,3)
-  await click('#weeklyRace')
+  await homeAction(p,'#weeklyRace')
   await p.waitForSelector(screen('weekly'))
   await p.locator('.rv-week-best').filter({hasText:'本周尚未挑战'}).waitFor()
   const course=await p.innerText('.rv-event')
@@ -146,7 +151,9 @@ async function weekly({p,click,act}){
   await p.locator('#choices button').filter({hasText:'返回榜单'}).click()
   await p.waitForSelector(screen('weekly'))
   await act('back')
+  await p.click('#events')
   await p.waitForSelector('#weeklyRace')
+  await p.click('#eventsMenu [data-dismiss]')
   assert.deepEqual(await selection(),before)
 }
 

@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Two isolated browsers, no seeded accounts or intercepted API calls.
 // Optional SOCIAL_LAP=1 drives a complete wall-clock lap through normal controls.
 import assert from 'node:assert/strict'
@@ -32,8 +33,8 @@ async function shot(p,label){
   if(process.env.SOCIAL_SHOTS)await p.screenshot({path:process.env.SOCIAL_SHOTS+'-'+label+'.jpg',quality:90,animations:'disabled'})
 }
 async function profile({p,click,act},name,id){
-  await click('#assist')
-  await click('#socialMe')
+  await homeAction(p,'#assist')
+  await homeAction(p,'#socialMe')
   await p.locator('#socialId').filter({hasText:/\d{8}/}).waitFor()
   const uid=(await p.innerText('#socialId')).match(/\d{8}/)[0]
   await act('edit')
@@ -44,7 +45,9 @@ async function profile({p,click,act},name,id){
   await shot(p,'card'+id)
   await act('back')
   await p.reload()
+  await click('#preferences')
   await p.locator('#socialMe bdi').filter({hasText:name}).waitFor()
+  await click('#settingsMenu [data-dismiss]')
   await click('#socialFriends')
   await p.locator('.sv-copy').filter({hasText:uid}).waitFor()
   return uid
@@ -90,7 +93,7 @@ try{
   const other=await player(false)
   const c=await profile(other,'阿澈',2)
   await other.act('close')
-  await other.click('#friends')
+  await homeAction(other.p,'#friends')
   await other.p.fill('#roomCode',await h.p.innerText('#roomCopy strong'))
   await other.click('#roomJoin')
   await other.click('#roomReady')

@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Run against the built game. MEDAL_SHOTS=.review/v181 saves review images.
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
@@ -75,8 +76,7 @@ async function open(touch){
   await installClock(p)
   await p.goto(site.href)
   await shot(touch?'mobile-garage':'garage')
-  if(touch)await p.tap('#medals')
-  else await p.click('#medals')
+  await homeAction(p,'#medals')
   await p.waitForSelector('#medalView[open][data-page=collection]')
   assert.equal(await p.locator('[data-medal=track]').count(),14)
 }
@@ -151,7 +151,7 @@ async function desktop({blocks,time}){
   await p.waitForSelector('#medalView[open][data-page=goals]')
   await p.reload()
   assert.equal(await p.innerText('#medalCount'),'1 / 14')
-  await p.click('#medals')
+  await homeAction(p,'#medals')
   await act('goals')
   assert.equal(await p.locator('[data-medal=tier][data-won=true]').count(),3)
   await p.selectOption('[data-medal=kind]','assist')
@@ -185,7 +185,7 @@ async function mobile(){
   await p.locator('#choices button').filter({hasText:'返回奖牌'}).tap()
   await p.waitForSelector('#medalView[open][data-page=ghost]')
   await act('home')
-  await p.tap('#rankings')
+  await homeAction(p,'#rankings')
   await p.selectOption('[data-rank=kind]','assist')
   await p.tap('[data-rank=practice]')
   await p.waitForSelector('#medalView[open][data-page=ghost]')

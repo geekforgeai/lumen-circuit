@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Run after npm run verify. Exercise both the offline data URLs and the
 // split-site deployment in Chrome, without exposing the game to the network.
 import assert from 'node:assert/strict'
@@ -158,7 +159,7 @@ async function check(mobile){
     await click('#chooseCar')
     await click('#carConfirm')
     assert.equal((await state()).count,before,'garage must not restart the music')
-    await click('#assist')
+    await homeAction(p,'#assist')
     await freezeAtCountdown(p)
     await click('#start')
     await p.waitForSelector('#race:visible',{timeout:45000})

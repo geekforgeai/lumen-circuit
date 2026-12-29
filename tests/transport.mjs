@@ -1,3 +1,4 @@
+import {homeAction} from './home-menu.mjs'
 // Test the dual-transport build with real Chrome RTCDataChannels and the
 // production relay. Keep signalling and ICE on the test machine.
 import assert from 'node:assert/strict'
@@ -95,7 +96,7 @@ async function player(name,mode,mobile=false,idle=false,slow=false){
   })
   if(idle)await p.clock.install()
   await p.goto(url)
-  await p.click('#friends')
+  await homeAction(p,'#friends')
   await p.waitForSelector('#roomQuick:enabled')
   if(name)await p.fill('#roomName',name)
   return {p,traffic}

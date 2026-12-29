@@ -1,4 +1,4 @@
-import {createDrive,type DriveInput,type Handling,type Track} from './drive.ts'
+import {createDrive,wallLimit,type DriveInput,type Handling,type Track} from './drive.ts'
 import {capacity,object} from './net-protocol.ts'
 import type {Kit} from './custom.ts'
 
@@ -12,6 +12,8 @@ export type NetStanding=NetPlayer & {
 const HZ=60
 const GRACE=15 // frames of jitter before a missing command becomes neutral
 const BUFFER=2.5 // Keep side-by-side cars visible at 200 km/h.
+const COAST=6 // At most 100 ms of visual prediction if no new packet arrives.
+const SETTLE=4 // Recover a short dropout over up to 67 ms.
 const HISTORY=GRACE*3
 // A relayed command and its authoritative echo cross the relay twice.
 // Extend only local buffers. Never enlarge packets or accept future input.
@@ -87,42 +89,124 @@ type Status=Sample & {id:number,times:number[],dnf:boolean}
 type Driver={
   player:NetPlayer,drive:Drive,frame:number,times:number[],commands:Map<number,number>,
   status:Status,trail:Sample[]
+  correction?:{frame:number,ds:number,offset:number,heading:number,coast:number,span:number}
 }
 function pose(d:Drive):Pose{
   const {s,offset,speed,heading,steer,drift,boost,airHeight,airPitch}=d
   return {s,offset,speed,heading,steer,drift,boost,airHeight,airPitch}
 }
-function sample(r:Driver,status:Status){
-  r.status=status
-  if(status.frame<=r.trail[r.trail.length-1].frame)return
+const yaw=(da:number)=>Math.atan2(Math.sin(da),Math.cos(da))
+const bounded=(value:number,limit:number)=>Math.max(-limit,Math.min(limit,value))
+// A reversal or a single noisy sample must not set the projected heading.
+function trend(previous:number,current:number,limit:number){
+  return previous*current<=0?0:bounded(current,Math.min(limit,Math.abs(previous)))
+}
+const FORK_MARGIN=2.4
+function nearFork(track:Track,s:number){
+  const f=track.divider
+  return f && s>=f.start-FORK_MARGIN && s<=f.end+FORK_MARGIN
+}
+function sample(r:Driver,status:Status,track:Track,frame:number){
+  const prev=r.trail[r.trail.length-1],dt=status.frame-prev.frame
+  if(dt<=0)return
+  // A reset, a different branch or a reconnect is a cut. Never replay
+  // positions across a median or fly back over a gap.
+  const a=prev.state,b=status.state,f=track.divider
+  const split=f?(f.left+f.right)/2:0
+  const cut=dt>GRACE || Math.abs(b.offset-a.offset)>4 ||
+    (a.airHeight>0 && prev.distance-status.distance>2.5) ||
+    (Math.abs(a.speed)>12 && Math.abs(b.speed)<4) ||
+    (nearFork(track,a.s)&&nearFork(track,b.s)&&(a.offset-split)*(b.offset-split)<0)
+  // Only reconcile previously extrapolated poses. On-time packets still
+  // pass straight through the same 2.5-frame interpolation buffer.
+  const before=!cut && prev.frame>0 && frame>prev.frame && !a.airHeight && !b.airHeight
+    ?present(r,frame,track):undefined
+  r.correction=undefined
+  if(cut)r.trail.length=0
   r.trail.push(status)
   if(r.trail.length>BUFFER+4)r.trail.shift()
+  if(!before)return
+  const after=smooth(r.trail,frame,track)
+  const diff=before.s-after.s
+  const ds=diff-Math.round(diff/track.length)*track.length
+  const offset=before.offset-after.offset,heading=yaw(before.heading-after.heading)
+  if(Math.abs(ds)<10 && Math.abs(offset)<2 && Math.abs(heading)<.5 &&
+     !nearFork(track,before.s) && !nearFork(track,after.s)){
+    // A late 10 Hz stream can spend part of each interval frozen at
+    // COAST. Pay back the corresponding distance during those frames,
+    // instead of speeding up first and then stopping until the next packet.
+    // Only do this when the error matches the expected missing distance.
+    const coast=Math.max(0,COAST-(frame-status.frame))
+    const gap=dt-coast,travel=(status.distance-prev.distance)/dt
+    const paced=dt<=COAST && gap>=1 && Math.abs(ds+gap*travel)<Math.abs(travel)*.25 &&
+      Math.abs(offset+gap*(b.offset-a.offset)/dt)<.08 && Math.abs(heading+gap*yaw(b.heading-a.heading)/dt)<.025
+    r.correction={frame,ds,offset,heading,coast:paced?coast:0,span:paced?dt:SETTLE}
+  }
 }
-function smooth(trail:Sample[],frame:number,length:number):Pose{
+function present(r:Driver,frame:number,track:Track):Pose{
+  const p=smooth(r.trail,frame,track),c=r.correction
+  // Settle only the difference, once per unit of race time. Reading
+  // standings twice in one frame must not advance the visible position.
+  if(!c || frame>=c.frame+c.span || nearFork(track,p.s))return p
+  const age=frame-c.frame
+  const weight=Math.min(1,(c.span-age)/(c.span-c.coast))
+  const s=(p.s+c.ds*weight+track.length)%track.length
+  const offset=p.offset+c.offset*weight,heading=p.heading+c.heading*weight
+  if(!nearFork(track,s) && Math.abs(offset)<=wallLimit(track.halfWidth,heading)){
+    p.s=s;p.offset=offset;p.heading=heading
+  }
+  return p
+}
+function smooth(trail:Sample[],frame:number,track:Track):Pose{
+  const {length}=track
   const i=trail.findIndex(c=>c.frame>=frame)
   if(i===0 || trail.length<2)return {...trail[0].state}
   if(i<0){
     const b=trail[trail.length-1],a=trail[trail.length-2]
     const dt=b.frame-a.frame
-    if(a.state.airHeight && a.distance-b.distance>2.5)return {...b.state}
-    if(dt>GRACE || dt<=0 || Math.abs(b.state.offset-a.state.offset)>4)return {...b.state}
-    // Bridge a late packet for at most 100 ms, in road coordinates. Never
-    // predict a change of lane or write the projected pose into race timing.
-    const rate=(b.distance-a.distance)/dt
-    const limit=Math.abs(b.state.speed)/HZ*1.25
-    const delta=Math.min(6,frame-b.frame)*Math.max(-limit,Math.min(limit,rate))
-    return {...b.state,s:(b.state.s+delta+length)%length}
+    const lead=Math.min(COAST,frame-b.frame),speed=Math.abs(b.state.speed)
+    const delta=lead*bounded((b.distance-a.distance)/dt,speed/HZ*1.25)
+    const p={...b.state,s:(b.state.s+delta+length)%length}
+    // Don't coast into a divider while waiting for the driver's lane choice.
+    // Hold outside its tip, without backing up past the last confirmed pose.
+    const fork=track.divider
+    if(fork && nearFork(track,p.s)){
+      const width=-wallLimit(0,p.heading)
+      if(p.offset>fork.left-width && p.offset<fork.right+width)
+        p.s=delta>0?Math.max(b.state.s,fork.start-FORK_MARGIN):Math.min(b.state.s,fork.end+FORK_MARGIN)
+      return p
+    }
+    // At 10 Hz a frozen lateral position makes drifting cars step sideways.
+    // Continue only small, grounded turns, clear of walls and split roads.
+    const prev=trail[trail.length-3]
+    if(prev && speed>4 && !a.state.airHeight && !p.airHeight && !nearFork(track,b.state.s)){
+      const span=a.frame-prev.frame
+      const offset=p.offset+lead*trend((a.state.offset-prev.state.offset)/span,
+        (p.offset-a.state.offset)/dt,Math.min(speed*.5,10)/HZ)
+      const heading=p.heading+lead*trend(yaw(a.state.heading-prev.state.heading)/span,
+        yaw(p.heading-a.state.heading)/dt,2.4/HZ)
+      if(Math.abs(offset)<=wallLimit(track.halfWidth,heading)){p.offset=offset;p.heading=heading}
+    }
+    return p
   }
   const a=trail[i-1],b=trail[i]
   const t=(frame-a.frame)/(b.frame-a.frame)
-  // A restore or a reset is a cut. Never slide across a divider or a whole lap.
-  if(a.state.airHeight && a.distance-b.distance>2.5)return {...b.state}
-  if(b.frame-a.frame>GRACE || Math.abs(b.state.offset-a.state.offset)>4)return {...b.state}
   const lerp=(x:number,y:number)=>x+(y-x)*t
   const pos=lerp(a.distance,b.distance)
   const x=a.state,y=b.state,angle=y.heading-x.heading
-  return {s:((pos%length)+length)%length,offset:lerp(x.offset,y.offset),
-    speed:lerp(x.speed,y.speed),heading:x.heading+Math.atan2(Math.sin(angle),Math.cos(angle))*t,
+  const s=((pos%length)+length)%length,heading=x.heading+yaw(angle)*t
+  let offset=lerp(x.offset,y.offset)
+  const fork=track.divider
+  // A chord between two valid samples can clip the nose of the divider.
+  // Use the confirmed lane inside it, with the same clearance as separateLanes.
+  if(fork && s>=fork.start-2.2 && s<=fork.end+2.2){
+    const lane=x.s>=fork.start-2.2 && x.s<=fork.end+2.2?x:y
+    const width=-wallLimit(0,heading)
+    offset=lane.offset>(fork.left+fork.right)/2
+      ?Math.max(offset,fork.right+width):Math.min(offset,fork.left-width)
+  }
+  return {s,offset,
+    speed:lerp(x.speed,y.speed),heading,
     steer:lerp(x.steer,y.steer),drift:lerp(x.drift,y.drift),boost:lerp(x.boost,y.boost),
     airHeight:lerp(x.airHeight,y.airHeight),airPitch:lerp(x.airPitch,y.airPitch)}
 }
@@ -160,6 +244,10 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
   const finished=(s:Status)=>s.times.length===laps
   const stopped=(r:Driver)=>r.status.dnf||finished(r.status)
   const deadline=()=>Math.min(...grid.map(({status:s})=>finished(s)?sum(s.times)+30:Infinity))
+  function record(r:Driver,status:Status){
+    r.status=status
+    if(r!==me && !stopped(r))sample(r,status,track,renderFrame-BUFFER)
+  }
   function retire(id:number){
     const r=grid.find(row=>row.player.id===id)
     if(!host||!r||stopped(r))return
@@ -202,7 +290,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
         advance(r,word)
       }
       if(!host)continue
-      if(r.frame!==r.status.frame)sample(r,{id:r.player.id,frame:r.frame,state:pose(r.drive),
+      if(r.frame!==r.status.frame)record(r,{id:r.player.id,frame:r.frame,state:pose(r.drive),
         distance:r.drive.raceDistance,times:r.times.slice(),dnf:false})
       if(r.frame>=end && !finished(r.status))retire(r.player.id)
     }
@@ -254,7 +342,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     for(const [i,r] of grid.entries()){
       const row=rows[i]
       const {id,frame,distance,state,times,dnf}=row
-      sample(r,{id,frame,distance,state,times,dnf})
+      record(r,{id,frame,distance,state,times,dnf})
       if(r!==me)continue
       // Roll back to the host's checkpoint and predict only unacknowledged
       // commands. This also restores a returning guest without replaying a lap.
@@ -273,7 +361,7 @@ export function createNetRace(track:Track,players:NetPlayer[],self:number,laps:n
     return grid.map(r=>{
       const s=r.status
       const times=s.times.slice(),total=sum(times)
-      const state=r===me?pose(r.drive):smooth(r.trail,renderFrame-BUFFER,track.length)
+      const state=r===me?pose(r.drive):stopped(r)?{...s.state}:present(r,renderFrame-BUFFER,track)
       return {...r.player,state,distance:s.distance,lap:times.length+1,
         times,total,finish:finished(s)?total:0,dnf:s.dnf}
     }).sort((a,b)=>{

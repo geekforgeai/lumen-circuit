@@ -33,6 +33,10 @@ v0.12 的选图背景基于审核过的效果图，去除了赛车、仪表和�
 
 根据第三阶段审核的概念图制作了去除界面与车辆的[海港展台](../src/assets/showroom.webp)及四张选图背景，分别为[白帆港](../src/assets/harbor.webp)、[风机岬](../src/assets/cape.webp)、[落日货港](../src/assets/port.webp)、[星潮大桥](../src/assets/bridge.webp)。WebP 图片随离线文件分发。车库的旋转车模和车型缩略图由 Three.js 渲染。赛道轮廓取自实际路线数据，比赛中的道路、建筑及赛车均为实时 3D 场景。
 
+## v0.20 展台
+
+使用内置图像生成工具，根据已审核的逐光环线概念图制作了无车、无界面文字的[白帆港大厅](../src/assets/marina.webp)、[日落车库](../src/assets/sunset-studio.webp)和[星潮大桥房间](../src/assets/bridge-grid.webp)背景。大厅和车库在背景上绘制可旋转的赛车，房间按玩家车型与改装绘制车位。计时结算保留实际赛道和冲线车辆的画面。
+
 ## [车库背景](../src/assets/garage.png)
 
 Asset for the playable web game. Edit this original 16:9 widescreen garage menu image into a clean, cinematic in-game background plate. Keep the original beautiful sunny harbor garage, islands, sailboats, white-and-red lighthouse and same white-blue #07 racing car in front three-quarter view. Remove ALL UI everywhere, including every letter, wordmark, title, button, icon, pagination dot, top right symbols, bottom selector and all menu text. Leave the 07 painted on the car door. Reconstruct natural garage details where UI used to be. The left 32 percent of the scene behind the former menu needs to be dark navy shadowy open workshop equipment and metal wall for UI readability, naturally transitioning into the light on the right two thirds of the scene. Keep car entirely visible to the right of x=34%, its rightmost wheel at x=89%. Keep original framing and floor reflections, bright pop colors, high quality stylized clean 3D. No people, no other cars, no captions or watermark.

@@ -11,7 +11,7 @@ export function gridProgress(count:number){
 }
 
 function aim(camera:PerspectiveCamera,track:Track,q:Pose,side:number,lead:number,
-  height:number,target:number,fov:number,shift:number){
+  height:number,target:number,fov:number,shift:number,focus=.81){
   const p=track.sample(q.s,q.offset)
   const lane=Math.min(track.halfWidth-1,Math.max(1-track.halfWidth,q.offset+side))
   const cp=track.sample(q.s+lead,lane)
@@ -21,7 +21,7 @@ function aim(camera:PerspectiveCamera,track:Track,q:Pose,side:number,lead:number
   camera.fov=fov/Math.min(1,Math.max(.63,camera.aspect/1.78))
   camera.updateProjectionMatrix()
   camera.lookAt(p.x-p.tz*q.offset+p.tx*target,
-    (p.y??0)+(q.airHeight??0)+.81,p.z+p.tx*q.offset+p.tz*target)
+    (p.y??0)+(q.airHeight??0)+focus,p.z+p.tx*q.offset+p.tz*target)
   if(shift)camera.rotateY(-Math.atan(shift*Math.tan(camera.fov*Math.PI/360)*camera.aspect))
 }
 
@@ -38,14 +38,14 @@ export function finishCamera(camera:PerspectiveCamera,track:Track,frame:FinishFr
   }
   // Retain the open side chosen for this take throughout the tracking pan.
   // The wider record shot leaves room for text on the right at the stripe.
-  aim(camera,track,q,side*6.15,6.2-2.2*t,1.49-.45*t,.05,35.6+1.2*t,.27)
+  aim(camera,track,q,side*6.15,6.2-2.2*t,1.68-.27*t,.05,35.6+1.2*t,.27,1.08)
 }
 
 export function recordCaption(time?:number,previous?:number){
   if(!time||time<=0||!Number.isFinite(time))return
   const prior=previous&&previous>0&&Number.isFinite(previous)?previous:0
-  if(prior&&time>=prior)return
   const ticks=medalTicks(prior)-medalTicks(time)
+  if(prior&&ticks<=0)return
   return {
     title:prior?'刷新个人纪录':'首次完赛',
     time:medalTime(time),

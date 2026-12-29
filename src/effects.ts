@@ -193,6 +193,8 @@ function particles(scene:THREE.Scene,smoke:boolean,count:number) {
           float angle=velocity.x+velocity.z*.5+(1.-life)*velocity.y;
           vec2 axis=vec2(cos(angle),sin(angle));
           loc=mat2(axis,vec2(-axis.y,axis.x))*loc;
+          // Dissolve the nearest bank before it cuts through the lens.
+          life*=smoothstep(.4,1.75,-view.z);
         #else
           sparkColor=tint;
           vec2 v=(modelViewMatrix*vec4(velocity,0.)).xy;
@@ -215,8 +217,8 @@ function particles(scene:THREE.Scene,smoke:boolean,count:number) {
           float core=1.-smoothstep(.01,.72,dot(loc,loc));
           float curl=1.-smoothstep(0.,.32,dot(p,p));
           float rim=1.-smoothstep(.01,.23,dot(q,q));
-          float mist=.16*core+.13*curl+.11*rim;
-          vec3 hue=mix(vec3(.55,.57,.75),vec3(1.,.96,.94),life*.74+.23*curl);
+          float mist=.18*core+.17*curl+.12*rim;
+          vec3 hue=mix(vec3(.44,.61,.85),vec3(1.,.97,.91),life*.68+.31*curl);
           gl_FragColor=vec4(hue,mist*life);
         #else
           float core=max(0.,1.-abs(loc.y));
@@ -232,8 +234,9 @@ function particles(scene:THREE.Scene,smoke:boolean,count:number) {
   mesh.visible=mesh.frustumCulled=false
   mesh.renderOrder=smoke?1:2
   scene.add(mesh)
-  let next=0
+  let next=0,active=false
   function emit(x:number,z:number,s:number,c:number,side:number,impact:boolean,ground:number,color=0xffac16){
+    active=true
     const p=entries[next]
     next=(next+1)%count
     const out=side*(smoke?Math.random()*2:1+Math.random()*5)
@@ -248,6 +251,7 @@ function particles(scene:THREE.Scene,smoke:boolean,count:number) {
     return p
   }
   function update(dt:number) {
+    if(!active)return
     let n=0
     for(const p of entries){
       if(p.life<=0) continue
@@ -263,15 +267,15 @@ function particles(scene:THREE.Scene,smoke:boolean,count:number) {
       tint?.setXYZ(n,p.tint.r,p.tint.g,p.tint.b)
       n++
     }
-    mesh.visible=n>0
+    mesh.visible=active=n>0
     geom.instanceCount=n
     if(n>0) pos.needsUpdate=vel.needsUpdate=shape.needsUpdate=true
     if(n>0&&tint) tint.needsUpdate=true
   }
   return {emit,update,reset(){
     for(const p of entries) p.life=0
-    mesh.visible=false
-    next=0
+    mesh.visible=active=false
+    geom.instanceCount=next=0
   }}
 }
 
@@ -325,6 +329,11 @@ export function createEffects(scene:THREE.Scene,car:THREE.Group,flame=0,mobile=f
         const puff=smoke.emit(ax+side*cx*.862,az-side*sx*.862,sx,cx,side,false,ay+b*side*.862)
         // Keep new smoke at its axle sample on slow frames. A fraction of
         // the tyre's world velocity carries it through a sideways slide.
+        // Load the outside tyre, leaving a lighter, lower trail inside.
+        // Reuse the same pairs instead of emitting extra billboards.
+        const load=-side*Math.sign(d.slipAngle)*heat
+        puff.size*=.93+.13*load
+        puff.vy+=.17*load
         puff.life+=dt-step*t
         puff.vx+=carry*(x-px)
         puff.vz+=carry*(z-pz)

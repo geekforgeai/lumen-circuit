@@ -91,3 +91,15 @@ test('resolution reacts to sustained slow frames, ignores isolated hiccups and r
   feed(180,1/30)
   assert.equal(b.scale,1)
 })
+
+test('assisted view eases through tangent seams at both 30 and 120 Hz',()=>{
+  const assist={...road,free:false}
+  const values=[30,120].map(hz=>{
+    const eye=new ChaseMotion()
+    eye.update(0,assist,Math.PI-.1,0,false)
+    for(let i=0;i<hz/30;i++)eye.update(1/hz,assist,-Math.PI+.1,0,false)
+    return angleGap(Math.PI-.1,eye.yaw)
+  })
+  assert.ok(values[0]>.1&&values[0]<.15)
+  assert.ok(Math.abs(values[0]-values[1])<1e-7)
+})

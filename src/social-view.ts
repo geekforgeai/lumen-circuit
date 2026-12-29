@@ -144,15 +144,8 @@ export function mountSocialView(){
   const bar=document.createElement('div')
   bar.id='socialBar'
   bar.innerHTML=`<button class="ico" id="socialMe" aria-label="我的车手名片"><img class="sv-avatar" alt=""><bdi></bdi></button>
-    <button class="ico" id="socialFriends">${icon('people')}好友<i></i><span></span></button>`
-  const dock=document.createElement('footer')
-  dock.id='socialDock'
-  dock.append(garage.querySelector('.garage-tools')!,garage.querySelector('.identity')!,el('handling'))
-  garage.append(dock)
-  const track=el('chooseTrack')
-  track.setAttribute('aria-label','选择赛道')
-  track.title='选择赛道'
-  el('trackBadge').before(track)
+    <button class="ico" id="socialFriends" aria-label="好友" title="好友">${icon('people')}好友<i></i><span></span></button>`
+  el('settingsMenu').querySelector('.options-head')!.append(bar.querySelector('#socialMe')!)
   utilities.prepend(bar)
 
   const dialog=document.createElement('dialog')
@@ -275,6 +268,7 @@ export function mountSocialView(){
       face.src=social.avatar(s.me.avatar)
     }
     friends.querySelector('span')!.textContent=String(s.friends.filter(p=>p.state!=='offline').length)
+    friends.setAttribute('aria-label','好友 · '+friends.querySelector('span')!.textContent+' 人在线'+(s.requests.length?' · 有新申请':''))
     friends.classList.toggle('sv-pending',s.requests.length>0)
     friends.classList.toggle('sv-disconnected',!s.available||!!s.error||!s.me.uid)
     const offer=nextInvite()

@@ -16,7 +16,8 @@ test('grid preview occupies only the first 1.4 s of the three-second countdown',
 test('record reveal compares the stored best in visible hundredths, never the ghost',()=>{
   assert.deepEqual(recordCaption(63.76,66.56),{title:'刷新个人纪录',time:'01:03.76',delta:'快了 2.80 秒'})
   assert.deepEqual(recordCaption(64.125,0),{title:'首次完赛',time:'01:04.12',delta:''})
-  assert.equal(recordCaption(64.125,64.126)?.delta,'')
+  assert.equal(recordCaption(64.125,64.126),undefined)
+  assert.equal(recordCaption(64.129,64.131)?.delta,'快了 0.01 秒')
   assert.equal(recordCaption(64.125,64.125),undefined)
   assert.equal(recordCaption(64.125,58.5),undefined)
   assert.equal(recordCaption(),undefined)

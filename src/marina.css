@@ -1,0 +1,122 @@
+/* Home keeps the bay open. Move tools into sheets instead of scaling an
+   entire desktop dashboard down to the phone's height. */
+#backdrop{width:100%;height:100%;display:block;object-fit:cover;object-position:50% 44%}
+#garage{--center:61%;--edge:max(4.15vw,var(--safe-left));--bottom:max(3vh,var(--safe-bottom))}
+#garage::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#041a40a1,transparent 36%),linear-gradient(0deg,#02143874,transparent 17%),linear-gradient(180deg,#00143859,transparent 17%);pointer-events:none}
+#garage .logo{left:max(3.5%,var(--safe-left));top:max(3%,var(--safe-top));pointer-events:none}
+#turntable{position:absolute;width:min(79vw,149vh);aspect-ratio:2;left:var(--center);top:58%;translate:-50% -50%;opacity:0}
+#turntable.displayed{opacity:1}
+.pad{position:absolute;inset:51% 2% 8%;border-radius:50%;background:repeating-conic-gradient(#fff9 0deg 43deg,transparent 44deg 60deg);
+  mask-image:radial-gradient(ellipse closest-side,transparent 95%,black 96% 99%,transparent 100%);
+  -webkit-mask-image:radial-gradient(ellipse closest-side,transparent 95%,black 96% 99%,transparent 100%)}
+#lobbyCar{position:absolute;width:100%;height:100%;inset:0;cursor:grab;touch-action:none;
+  mask-image:linear-gradient(#000 81%,transparent 100%);-webkit-mask-image:linear-gradient(#000 81%,transparent 100%)}
+#lobbyCar:active{cursor:grabbing}
+#lobbyCar:focus-visible{outline:2px solid white;outline-offset:-8px}
+.home-nav,.identity{z-index:1;position:absolute}
+.home-nav{top:27.4%;left:var(--edge)}
+.home-nav button,.identity button{display:flex;align-items:center;gap:.55em;white-space:nowrap;
+  font-weight:1000;font-size:max(18px,2.42rem);text-shadow:0 .09em .22em #071632b8;-webkit-text-stroke:.024em}
+#trackBadge{font-size:max(15px,2.08rem);padding:0 .68em;min-height:max(38px,5.1rem);transform:skew(-12deg)}
+#trackBadge svg{width:1.57em;height:1.27em;transform:skew(-4deg);filter:drop-shadow(0 .06em .14em #04234c80)}
+#start{height:max(48px,6.7rem);width:max(185px,26rem);justify-content:center;margin:.5rem 0 2.05rem;
+  color:#071f49;font-size:max(23px,3.55rem);letter-spacing:.022em;text-shadow:none;gap:.35em;
+  background:var(--launch);box-shadow:.34rem 0 #21fafa,inset 0 .12rem .18rem #fff9a3,0 .27rem .62rem #05224775;
+  transform:skew(-20deg);border-radius:.32rem;-webkit-text-stroke:.044em}
+#start svg{width:1.52em;height:1em;transform:skew(20deg)}
+.shortcuts{display:grid;gap:.5rem}
+.shortcuts button{min-height:max(42px,5.1rem);padding-inline:.2em}
+.shortcuts span,.identity #carBadge span{transform:skew(-14deg)}
+.shortcuts i{font-style:normal}
+.shortcuts svg{height:1.55em;width:1.55em;stroke-width:2.15;filter:drop-shadow(0 .1em .1em #04224770)}
+.identity{display:flex;left:51.5%;bottom:var(--bottom);transform:translateX(-50%);gap:1.8rem}
+.identity button{font-size:max(16px,2.32rem);min-width:max(42px,4rem);min-height:max(42px,4.7rem);justify-content:center}
+.identity svg{height:1.03em;width:1.03em;filter:drop-shadow(0 .09em .1em #061839aa)}
+#carBadge{padding-inline:1rem}
+#nextCar svg{transform:scaleX(-1)}
+#utilities{align-items:center;top:max(1.7%,var(--safe-top));right:max(2.6%,var(--safe-right));gap:.8rem}
+#utilities .ico{position:relative;border:0;box-shadow:none;transform:none;min-width:44px;min-height:44px;width:5rem;height:4.7rem;background:transparent}
+#utilities .ico svg{transform:none;width:62%;height:62%;filter:drop-shadow(0 .12rem .21rem #0a386499)}
+#audio>svg>path:first-child{fill:currentColor}
+#utilities #audio.muted{color:#b8ddff}
+#socialFriends{font-size:0}
+#socialFriends span,#socialFriends i{display:none}
+#socialFriends.sv-pending:after{font-size:max(13px,1.28rem);right:.12em;top:.24em}
+#garage.sv-shift :is(.home-nav,.identity,.logo),#garage.sv-shift~#utilities{visibility:hidden}
+#garage.sv-shift #turntable{transform:translateX(-22vw)}
+#garage.sv-shift::before{opacity:.25}
+@media(hover:hover){
+  .shortcuts button:hover,#trackBadge:hover,.identity button:hover,#utilities .ico:hover{color:#fff273}
+  #start:hover,.shortcuts button:hover{translate:.35rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  #turntable{transition:opacity .16s,transform .2s ease-out}
+  :is(.home-nav,.identity,#utilities,.home-sheet,#showroom,#courseSelect,.trialDone #choices) button:enabled:active{scale:.966}
+  .home-sheet[open]{animation:sheetEnter .17s ease-out}
+  @keyframes sheetEnter{from{opacity:0;translate:0 .7rem}}
+}
+@media(pointer:coarse),(max-height:500px),(max-aspect-ratio:13/10){
+  #garage{--center:50%;--bottom:max(4.1vh,var(--safe-bottom))}
+  #garage::before{background:linear-gradient(0deg,#04183ecc,transparent 27%),linear-gradient(180deg,#00153373,transparent 18%)}
+  #garage .logo{scale:.78;transform-origin:top left}
+  #backdrop{object-position:65% 41%}
+  #turntable{width:min(85vw,153vh);top:49.7%}
+  #utilities{right:max(2.6vw,var(--safe-right));top:max(1vh,var(--safe-top));gap:max(.5rem,3px)}
+  .home-nav{display:contents}
+  .launch,.shortcuts{position:absolute;z-index:1;bottom:var(--bottom)}
+  .shortcuts{left:max(3vw,var(--safe-left));display:flex;flex-direction:row-reverse;gap:max(2vw,9px)}
+  .shortcuts button{font-size:max(14px,2.35rem);min-width:max(45px,6.4rem);flex-direction:column;gap:.15em;min-height:44px}
+  .shortcuts svg{width:2.1em;height:1.7em}
+  .shortcuts i{display:none}
+  .launch{right:max(3.8vw,calc(var(--safe-right) + 10px))}
+  #trackBadge{min-height:max(38px,4.8rem);padding:0 .14em;font-size:max(13px,2.05rem);margin:0 auto .45rem}
+  #start{margin:0;width:max(144px,26.4rem);height:max(44px,6.6rem);font-size:max(19px,3.35rem)}
+  .identity{gap:0;left:50%}
+  #carBadge{font-size:max(15px,2.6rem)}
+}
+@media(max-height:350px){#garage{--bottom:max(2.2vh,var(--safe-bottom))}#turntable{width:142vh;max-width:84vw}}
+/* Native dialogs trap focus, including when opened by a gamepad keyboard. */
+.home-sheet{color:#fff;border:none;border-left:max(3px,.26rem) solid var(--c);border-radius:.65rem;
+  background:linear-gradient(130deg,#103465fc,#051530fa 73%);padding:clamp(14px,2rem,36px) clamp(20px,3.1rem,52px);
+  width:min(92vw,72rem);max-height:92vh;overflow:auto;touch-action:pan-y;font-size:max(14px,1.75rem)}
+.home-sheet::backdrop{background:#000f2b9e}
+.home-sheet header,.profile-choice{display:flex;align-items:center;justify-content:space-between}
+.home-sheet h2{letter-spacing:.05em;font-weight:1000;margin:0;font-size:1.65em;transform:skew(-13deg)}
+.home-sheet h2:after{content:"";display:block;height:.12em;background:#ffe514;clip-path:polygon(0 35%,100% 0,36% 100%)}
+.home-sheet [data-dismiss]{display:grid;place-items:center;width:max(38px,3.2em);height:max(38px,2.2em)}
+.home-sheet [data-dismiss] svg{width:1.5em;height:1.5em}
+.home-sheet button{touch-action:manipulation}
+#actions,.garage-tools{display:grid;grid-template-columns:repeat(2,1fr);gap:max(6px,.84rem);margin-top:1em}
+#actions button,.garage-tools button,#socialMe{
+  display:flex;align-items:center;justify-content:flex-start;gap:.74em;transform:none;border:none;background:#488fc02b;
+  font:inherit;letter-spacing:.025em;text-align:left;padding-inline:1.1em;width:100%;height:max(42px,5.75rem);
+  border-radius:.28em;box-shadow:none;white-space:nowrap}
+#actions button:hover,.garage-tools button:hover,#socialMe:hover{background:#1f4e79}
+#actions #friends{background:#ffdf12;color:#082145}
+#actions button svg,.garage-tools button svg{width:1.55em;height:1.55em;transform:none;stroke-width:2;flex:none}
+#actions #weeklyRace{position:relative;overflow:hidden;isolation:isolate}
+#weeklyRace img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;z-index:-1;opacity:.78}
+#weeklyRace:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#081f40f2,transparent 120%);z-index:-1}
+#weeklyRace span,#medals span{display:flex;flex-direction:column;gap:.25em}
+#actions button b{font-size:.76em;color:#91f4ff;font-weight:650}
+#weeklyRace svg{margin-left:auto}
+#medals svg{color:#ffe675}
+#socialMe{margin-top:.8em;background:transparent;padding:0}
+#socialMe img{width:2.35em;height:2.35em}
+#socialMe:after{content:"车手名片　›";color:#95edff;font-size:.83em;margin-left:auto}
+.profile-choice{border-block:1px solid #8fe9ff36;padding:.64em 0;margin-top:.5em}
+#handling{display:flex;gap:.2em}
+#handling button{font-size:.88em;min-height:max(38px,3.9rem);padding:0 .9em;border-radius:.24em}
+#handling [aria-pressed=true]{color:#071e46;background:#ffe11c}
+.garage-tools{grid-template-columns:repeat(6,1fr)}
+.garage-tools button{grid-column:span 2;padding-inline:.7em;gap:.46em;justify-content:center}
+.garage-tools :is(#visuals,#fullscreen){grid-column:span 3}
+@media(max-height:480px),(max-width:760px){
+  .home-sheet{width:min(90vw,590px);max-height:95vh;padding:9px 20px;font-size:clamp(13px,2.4rem,16px)}
+  .home-sheet header{height:38px}
+  .home-sheet h2{font-size:1.36em}
+  #actions,.garage-tools,#socialMe{margin-top:7px}
+  .profile-choice{padding:.36em 0}
+  #handling button{padding:0 .62em}
+  .garage-tools button{padding-inline:.3em}
+}

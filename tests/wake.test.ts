@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {BufferGeometry,Group, InstancedBufferGeometry, Mesh, MeshBasicMaterial, Scene} from 'three'
+import {BufferAttribute,BufferGeometry,Group, InstancedBufferGeometry, Mesh, MeshBasicMaterial, Scene} from 'three'
 import {createEffects} from '../src/effects.ts'
 import {colors} from '../src/custom.ts'
 
@@ -22,7 +22,8 @@ function rig(){
   const wake=scene.getObjectByName('slipstream') as Mesh
   const prints=scene.getObjectByName('tyrePrints') as Mesh
   const smoke=scene.getObjectByName('tyreMist') as Mesh<InstancedBufferGeometry>
-  return {car,fx,wake,pulse,prints,smoke,jets}
+  const sparks=scene.getObjectByName('sparks') as Mesh<InstancedBufferGeometry>
+  return {car,fx,wake,pulse,prints,smoke,sparks,jets}
 }
 
 test('boost follows workshop exhaust, loses road glow in flight, and clears on reset',()=>{
@@ -79,4 +80,23 @@ test('rain and reduced resolution cut spray cost, airborne turns leave no tyre m
   fx.reset()
   fx.update(.1,{...slide,airHeight:1})
   assert.ok(!smoke.visible)
+})
+
+test('smoke and sparks stop uploading when idle, then wake after another slide',()=>{
+  const {fx,smoke,sparks}=rig()
+  const turn={...slide,glow:1}
+  fx.update(.1,turn)
+  assert.ok(smoke.visible&&sparks.visible)
+  fx.update(.6,cruise)
+  const versions=()=>[smoke,sparks].map(mesh=>{
+    const pos=mesh.geometry.getAttribute('centerPoint')
+    assert.ok(pos instanceof BufferAttribute)
+    return pos.version
+  })
+  assert.ok(!smoke.geometry.instanceCount&&!sparks.geometry.instanceCount)
+  const previous=versions()
+  fx.update(.04,cruise)
+  assert.deepEqual(versions(),previous)
+  fx.update(.1,turn)
+  assert.ok(versions().every((v,i)=>v>previous[i]))
 })

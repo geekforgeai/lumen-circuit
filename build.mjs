@@ -13,7 +13,7 @@ if(relayOrigin && (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relayOrigin)||new
   throw new Error('LUMEN_RELAY_ORIGIN must be an HTTPS origin without credentials or a path')
 }
 let inline = relayOrigin?html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relayOrigin}">`):html
-for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results','rank-view','medal-view','medal-result','audio-view','race-film']){
+for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results','rank-view','medal-view','medal-result','audio-view','race-film','marina','trial-result']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }
@@ -39,7 +39,7 @@ const help=`逐光环线 · 局域网好友竞速
 1. 在一台已安装 Node.js 24 或更新版本的电脑上完整解压本目录。
 2. Windows 双击「手机试玩.cmd」。其他系统在此目录运行 node phone.mjs。
 3. 电脑和手机连接同一可信局域网，所有人都打开窗口显示的地址。
-4. 一人点「游戏大厅」创建房间，其他人扫描房间二维码或输入六位房间号，加入并准备。
+4. 一人点「赛事选择」里的「联机竞速」创建房间，其他人扫描房间二维码或输入六位房间号，加入并准备。
 5. 比赛期间保持电脑和窗口开启。退出时关闭窗口或按 Ctrl+C。
 
 无需公网。请勿做端口映射。若无法访问，检查是否使用访客网络、是否启用了设备隔离，

@@ -34,10 +34,10 @@ export class Batch {
     this.vertex(a,tint,light);this.vertex(b,tint,light);this.vertex(c,tint,light)
     this.indices.push(i,i+1,i+2)
   }
-  quad(a:Point,b:Point,c:Point,d:Point,tint:number,light=1) {
+  quad(a:Point,b:Point,c:Point,d:Point,tint:number,light=1,farLight=light) {
     const i=this.pos.length/3
-    this.vertex(a,tint,light);this.vertex(b,tint,light)
-    this.vertex(c,tint,light);this.vertex(d,tint,light)
+    this.vertex(a,tint,light);this.vertex(b,tint,farLight)
+    this.vertex(c,tint,farLight);this.vertex(d,tint,light)
     this.indices.push(i,i+1,i+2,i,i+2,i+3)
   }
   tube(a:Point,b:Point,ra:number,rb:number,tint:number,n=7) {
@@ -97,24 +97,37 @@ export function paint(w:number,h:number,fn:(brush:CanvasRenderingContext2D)=>voi
 function asphalt(spring=false) {
   return paint(1024,1024,c=>{
     const r=seeded()
-    // A few broad, weathered tyre paths in the same asphalt atlas. Bake
-    // transverse colour variation once, not per texel or per frame.
+    // Wheel paths, worn paint and the shoulder's contact shadow share one
+    // mip chain. Bake the profile once across the width of a 20 m tile.
     const wear=Float32Array.from({length:1024},(_,x)=>{
-      const u=x/1024, lane=u*3%1
-      const wheel=Math.abs(lane-.5)-.14
-      return 82+3*Math.cos(u*TAU*3)+Math.sin(x*.86)
-        -24*Math.exp(-Math.min(u,1-u)*31)-5.2*Math.exp(-wheel*wheel*180)
+      const edge=Math.min(x,1023-x)
+      if(edge<44)return 29+(edge>40?12:0)
+      if(edge>=47&&edge<=55)return 202
+      const u=x/1024, lane=Math.abs(u*3%1-.5), wheel=lane-.133
+      const seam=lane-.48
+      return 80+3*Math.cos(u*TAU*3)+1.1*Math.sin(x*.65)+1.4*Math.sin(x*.22)
+        -30*Math.exp(-(edge-39)/34)-8.6*Math.exp(-wheel*wheel*190)-6*Math.exp(-seam*seam*5500)
     })
+    // A seamless, low contrast aggregate layer breaks up the long tyre
+    // grooves. Interpolate one row at a time instead of another texture.
+    const fleck=Float32Array.from({length:32*32},()=>10*r()-5)
+    const row=new Float32Array(33)
     const im=c.createImageData(1024,1024)
-    for(let y=0;y<1024;y++) for(let x=0;x<1024;x++) {
-      const i=(x+1024*y)*4
-      const val=wear[x]+16*(r()+r()-1)
-      im.data[i]=val; im.data[i+1]=val+8; im.data[i+2]=val+28;im.data[i+3]=255
+    for(let y=0;y<1024;y++){
+      const a=y&~31,b=(a+32)%1024,t=(y&31)/32
+      for(let j=0;j<32;j++)row[j]=fleck[a+j]*(1-t)+fleck[b+j]*t
+      row[32]=row[0]
+      for(let x=0;x<1024;x++) {
+        const i=(x+1024*y)*4,k=x>>5
+        const stone=row[k]+(row[k+1]-row[k])*(x&31)/32
+        const val=wear[x]+stone+27*(r()-.5)
+        im.data[i]=val; im.data[i+1]=val+9; im.data[i+2]=val+28;im.data[i+3]=255
+      }
     }
     c.putImageData(im,0,0)
-    for(let i=0;i<900;i++) {
+    for(let i=0;i<760;i++) {
       c.fillStyle=r()<.5?'#0813300e':'#eaf8ff0c'
-      const x=r()*1024,y=r()*1024,w=1+r()*3,h=r()*105
+      const x=r()*1020,y=r()*1024,w=1+r()*3,h=r()*82
       c.fillRect(x,y,w,h)
       if(y+h>1024)c.fillRect(x,y-1024,w,h)
     }
@@ -124,11 +137,6 @@ function asphalt(spring=false) {
       c.beginPath()
       c.ellipse(r()<.5?x:1024-x,r()*1024,1.4+r(),2+r()*2,r()*Math.PI,0,TAU)
       c.fill()
-    }
-    for(const x of [0,1024]) {
-      c.fillStyle='#202a42';c.fillRect(x-44,0,88,1024)
-      c.fillStyle='#f7faff'
-      c.fillRect(x+(x===0?47:-57),0,10,1024)
     }
   })
 }
@@ -186,6 +194,7 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
   const rail=theme==='hanami'?0x834338:spring?0xe94070:kerb
   const cap=theme==='skyway'?0xffbc10:spring?0xff759f:theme==='citrus'?0xffaf40:0x498afe
   const ground=new Batch(), b=new Batch(), panels=new Batch()
+  const laneMask:number[]=[]
   const {length,sample}=course
   const n=Math.ceil(length/3.3/2)*2
   const repeats=Math.round(length/20)
@@ -212,9 +221,13 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
     // and wet reflections then fan out to the edges of each separate deck.
     const blend=(d:number)=>island?Math.max(0,1-Math.min(d-island.start,island.end-d)/24):0
     const from=blend(s),to=blend(next)
+    const pad=gap&&next>gap.start-30&&s<gap.end+30
+    const split=theme==='port'&&s>108&&s<280 || !!island || pad
+    const ink=!split&&(night||!course.glowSide(s))&&s>8&&s<length-8?1:0
     const uv=(l:number,r:number)=>{
       const u=(l+W)/(2*W),t=(r-W)/(2*W)
       ground.uv.push(from*u,v,1+from*t,v,1+to*t,w,to*u,w)
+      laneMask.push(ink,ink,ink,ink)
     }
     uv(left,right)
     if(island){
@@ -223,9 +236,9 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       ground.quad(at(a,-half,0),at(a,half,0),at(z,half,0),at(z,-half,0),road)
       uv(island.center-half,island.center+half)
       for(const side of [-1,1]){
-        const line=(d1:number,y1:number,d2:number,y2:number,c:number)=>
-          b.quad(at(a,d1*side,y1),at(a,d2*side,y2),at(z,d2*side,y2),at(z,d1*side,y1),c)
-        line(half,0,half,.78,night?0x233983:0x577890)
+        const line=(d1:number,y1:number,d2:number,y2:number,c:number,shade=1)=>
+          b.quad(at(a,d1*side,y1),at(a,d2*side,y2),at(z,d2*side,y2),at(z,d1*side,y1),c,shade,1)
+        line(half,0,half,.78,night?0x233983:0x577890,.36)
         line(half,.78,half+.22,.78,0xc1edff)
         line(half+.22,.78,half+.22,-.85,0x3f5278)
         line(half-.15,.013,half,.013,0x02a9ca)
@@ -234,24 +247,30 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       }
     }
     for(const side of [-1,1]) {
-      const ribbon=(d1:number,y1:number,d2:number,y2:number,col:number,light=1)=>
+      const ribbon=(d1:number,y1:number,d2:number,y2:number,col:number,light=1,farLight=light)=>
         b.quad(at(prev,d1*side,y1),at(prev,d2*side,y2),
-          at(curr,d2*side,y2),at(curr,d1*side,y1),col,light)
+          at(curr,d2*side,y2),at(curr,d1*side,y1),col,light,farLight)
       if(island?.side===side){
         const x=side*(side>0?right:left)
-        ribbon(x,0,x,.81,night?0x172454:i%2?kerb:white)
+        ribbon(x,0,x,.81,night?0x172454:i%2?kerb:white,.33,1)
         ribbon(x,.81,x+.3,.81,night?0xff4ca6:0xffda53)
         ribbon(x+.3,.81,x+.3,-.85,0x405172)
         continue
       }
       if(fork && s>fork.start-54 && s<fork.start && side===fork.side && i%2)
         ribbon(Math.abs(fork.center)-.21,.023,Math.abs(fork.center)+.21,.023,0x3beefb)
-      ribbon(9.23,.011,9.89,.075,night?0x3a548c:i%2?white:kerb)
-      ribbon(9.89,.075,10.4,.075,0x52667e)
+      // Raked shoulders and contact shade are baked into the opaque batch.
+      // Let the face catch a little more sky on the sun-facing side.
+      const light=night?1:.86+.13*side*(.4*prev.tz-prev.tx)
+      const curb=night?0x3a548c:i%2?white:kerb
+      ribbon(9.23,.012,9.32,.069,curb,.43,.92)
+      ribbon(9.32,.069,9.89,.075,curb,1,.39)
+      ribbon(9.89,.075,10.4,.075,0x52667e,.47,.66)
       ribbon(10.4,.075,10.4,theme==='skyway'?-1.65:-5.5,theme==='skyway'?0xe4f6ff:0x7f97b3)
       const wall=theme==='spine'?0x893d1f:theme==='caldera'?0x635160:theme==='hanami'?rail:
         night?0x283472:i%2?0xe2eeff:rail
-      ribbon(10,0,10,.68,wall)
+      ribbon(10,0,10,.59,wall,.21*light,light)
+      ribbon(10,.59,10.07,.68,wall,light,1.32)
       if(theme==='neon'){
         ribbon(9.98,.27,9.98,.48,0xd720a9)
         ribbon(9.97,.36,9.97,.44,0xffb5f1)
@@ -262,16 +281,22 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
         ribbon(9.98,.06,9.98,.21,0xfc5123)
         if(i%3===0)ribbon(8.48,.02,8.78,.02,0xffc520)
       }
-      ribbon(10,.68,10.4,.68,theme==='spine'?0xf7b846:night?0x5484eb:i%2?white:cap)
-      ribbon(10.4,.68,10.4,.075,0x617794)
+      ribbon(10.07,.68,10.4,.68,theme==='spine'?0xf7b846:night?0x5484eb:i%2?white:cap,1.09,.78)
+      ribbon(10.4,.68,10.4,.075,0x617794,1,.48)
       const goldRail=theme==='spine'||theme==='skyway'
-      ribbon(10.13,.965,10.13,1.085,goldRail?0xe69831:night?0x53dbff:0x526585)
-      ribbon(10.13,1.085,10.28,1.085,goldRail?0xffda75:night?0xc6fbff:0xc7e3ff)
-      b.box(prev,10.2*side,.67,0,.12,.35,.108,0x536680)
-      if(i%5===1) b.box(prev,9.982*side,.41,0,.052,.145,.54,0xffd98f)
-      const split=theme==='port' && s>108 && s<280 || !!island
-      if(!split && (night || !course.glowSide(s)) && i%3===0 && s>8 && s<length-8) {
-        ribbon(3.25,.009,3.373,.009,night?0xb7ceff:0xabb7ce)
+      ribbon(10.13,.965,10.13,1.085,goldRail?0xffb337:night?0x53dbff:0x829cd0,night?.62:.19,1.08)
+      ribbon(10.13,1.085,10.28,1.085,goldRail?0xffda75:night?0xc6fbff:0xc7e3ff,1.15,.71)
+      // The wall and handrail already close the ends of each post.
+      const post=(d:number,z:number,h:number)=>at(prev,d*side,h,z)
+      b.quad(post(10.14,-.054,.68),post(10.14,-.054,1),post(10.14,.054,1),post(10.14,.054,.68),0x647ba5,.36,1)
+      for(const z of [-.054,.054])
+        b.quad(post(10.14,z,.68),post(10.14,z,1),post(10.26,z,1),post(10.26,z,.68),0x526482,.36,.72)
+      // Night routes already carry illuminated strips at this height.
+      if(!night&&i%5===1) {
+        const stud=(d:number,y:number,h:number,a:number,tint:number)=>
+          b.quad(post(d,-a,y),post(d,-a,y+h),post(d,a,y+h),post(d,a,y),tint,.65,1.13)
+        stud(9.962,.35,.21,.28,0x162947)
+        stud(9.943,.389,.135,.22,0xffc34a)
       }
     }
     prev=curr
@@ -329,7 +354,12 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
     const y=sample(-z).y??0, y2=sample(-z-.6).y??0
     b.quad([x,y+.016,z],[x+.6,y+.016,z],[x+.6,y2+.016,z+.6],[x,y2+.016,z+.6],(i+row)%2?white:0x192334)
   }
-  for(let gate=0;gate<3;gate++){
+  // Keep the finish gantry at the end of each existing batch. The low
+  // finish camera can then omit both posts and the banner without a
+  // separate mesh, material, or index upload.
+  let finishFrame=0,finishPanel=0
+  for(const gate of [1,2,0]){
+    if(!gate){finishFrame=b.indices.length;finishPanel=panels.indices.length}
     const s=length*gate/3
     const f=sample(s)
     for(const side of [-1,1]) {
@@ -346,12 +376,13 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
   }
   const pavement=ground.draw(scene,asphalt(spring))
   pavement.name='road-surface'
-  // Keep the sun glint in world space as the car turns. On the bridge the
-  // light comes from the rail and the small amber markers every five metres.
-  if(sunset || night || theme==='harbor'||theme==='skyway')pavement.material.onBeforeCompile=shader=>{
-    shader.vertexShader='varying vec3 roadPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n roadPoint=position;')
-    shader.fragmentShader='varying vec3 roadPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  pavement.geometry.setAttribute('laneMask',new THREE.Uint8BufferAttribute(laneMask,1))
+  // Keep the sun glint in world space as the car turns.
+  pavement.material.onBeforeCompile=shader=>{
+    const varyings='varying vec3 roadPoint;\nvarying float laneInk;\n'
+    shader.vertexShader='attribute float laneMask;\n'+varyings+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n roadPoint=position; laneInk=laneMask;')
+    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 ray=normalize(roadPoint-cameraPosition);
       float grain=clamp(.47+diffuseColor.b*3.,.6,1.25);
@@ -359,7 +390,10 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
         float sun=max(0.,dot(ray,normalize(vec3(-.41,-.19,-1.))));
         float rim=1.-smoothstep(.01,.10,min(vMapUv.x,1.-vMapUv.x));
         diffuseColor.rgb*=1.-.22*rim;
-        diffuseColor.rgb+=grain*vec3(.145,.098,.058)*pow(sun,36.);
+        // Cool grazing light from the sky and warm highlights in worn
+        // patches. Both use the existing asphalt sample.
+        float haze=1.-smoothstep(.035,.33,abs(ray.y));
+        diffuseColor.rgb+=grain*(vec3(.019,.034,.058)*haze+vec3(.151,.102,.06)*pow(sun,36.));
       `:sunset?`
         vec3 reflection=normalize(vec3(-.36,-.105,-1.));
         float sun=max(0.,dot(ray,reflection));
@@ -367,11 +401,13 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       `:`
         float edge=min(vMapUv.x,1.-vMapUv.x);
         float lamp=1.-abs(fract(vMapUv.y*4.+.5)-.5)*2.;
+        lamp=mix(lamp,.577,smoothstep(.2,.7,fwidth(vMapUv.y)*4.));
         float reach=1.-smoothstep(.03,.2,edge);
         diffuseColor.rgb+=grain*reach*(vec3(.018,.033,.115)+vec3(.21,.10,.031)*lamp*lamp);
         diffuseColor.rgb+=grain*vec3(.045,.015,.055)*(1.-smoothstep(.03,.33,edge));
         ${theme==='aurora'?`
-          float glitter=sin(roadPoint.z*36.+roadPoint.x*24.)*.008;
+          float phase=dot(roadPoint.xz,vec2(14.,21.));
+          float glitter=sin(phase)*.008*(1.-smoothstep(.7,3.,fwidth(phase)));
           float u=fract(vMapUv.x+ray.x*.056+glitter);
           vec3 polar=vec3(.0,.34,.5)*pow(max(0.,1.-abs(u-.13)*4.),3.);
           polar+=vec3(.0,.27,.54)*pow(max(0.,1.-abs(u-.87)*4.),3.);
@@ -380,7 +416,8 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
           polar+=vec3(.87,.05,.56)*flare*pearl;
           diffuseColor.rgb+=grain*polar*(.39+.75*pearl+.14*lamp);
         `:theme==='neon'?`
-          float ripple = .02*sin(roadPoint.x*22.+roadPoint.z*41.);
+          float phase=dot(roadPoint.xz,vec2(12.,18.));
+          float ripple=.012*sin(phase)*(1.-smoothstep(.7,3.,fwidth(phase)));
           float strip=fract(vMapUv.x+ripple+ray.x*.028);
           float pink=pow(max(0.,1.-abs(strip-.155)*4.),3.);
           float violet=pow(max(0.,1.-abs(strip-.84)*4.),2.);
@@ -389,9 +426,23 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
           diffuseColor.rgb+=grain*vec3(.25,.09,.014)*streak*pow(abs(strip-.5)*2.,2.);
         `:''}
       `}
+    `).replace('#include <alphamap_fragment>',`
+      #include <alphamap_fragment>
+      // Filter 13 cm paint in surface space, after wet reflections. Use
+      // the continuous UV derivative across each tiling seam and fade
+      // dashes as their gaps become smaller than a screen pixel.
+      vec2 laneUV=vMapUv*vec2(1.,2.);
+      vec2 footprint=max(fwidth(laneUV),vec2(.0001));
+      vec2 centre=abs(vec2(abs(laneUV.x-.5)-1./6.,fract(laneUV.y)-.5));
+      vec2 size=vec2(.0065,.33);
+      vec2 coverage=clamp((size*.5-centre)/footprint+.5,0.,1.);
+      coverage=min(coverage,size/footprint);
+      float ink=laneInk*coverage.x*coverage.y*(1.-smoothstep(.28,.72,footprint.y));
+      vec3 stripe=${night?'vec3(.51,.65,.98)':'vec3(.49,.56,.69)'};
+      diffuseColor.rgb=mix(diffuseColor.rgb,stripe*(.86+.14*grain),ink);
     `)
   }
-  panels.draw(scene,paint(2048,576,c=>{
+  const signs=panels.draw(scene,paint(2048,576,c=>{
     for(const text of [title,'SECTOR  01','SECTOR  02']) {
       c.save()
       const fade=c.createLinearGradient(0,0,2048,0)
@@ -414,7 +465,8 @@ export function roadway(scene:THREE.Scene, course:Course & {shortcut?:Shortcut,l
       c.translate(0,192)
     }
   }))
-  b.draw(scene)
+  signs.userData.finishStart=finishPanel
+  b.draw(scene).userData.finishStart=finishFrame
 }
 
 function lighthouse(b:Batch) {
@@ -533,7 +585,8 @@ function shadows(scene:THREE.Scene,course:Course) {
     const border=(left:number,right:number,h:number,k:number)=>{
       b.quad(at(f0,left,h),at(f0,right,k),at(f1,right,k),at(f1,left,h),dark)
     }
-    border(-9.94,-9.21,.087,.025)
+    border(-9.94,-9.32,.087,.081)
+    border(-9.32,-9.23,.081,.024)
     border(-9.03,-8.9,.018,.018)
     b.quad(at(f0,-9.25,.032,.04),at(f0,-9.25,.032,.18),
       at(f0,-9.01,.018,.3),at(f0,-9.01,.018,.16),dark)
@@ -622,7 +675,7 @@ function landscape(scene:THREE.Scene,course:Course) {
     [-188,-228,60,19],[-223,-236,61,41],[-258,-255,40,19],
     [90,-578,33,17],[202,-564,43,24],[500,-548,65,23],
     [824,-214,81,36],[768,-279,48,18],[511,86,57,35],
-    [380,299,53,27],[-116,153,62,30],[-164,105,60,24],
+    [380,299,53,27],[-116,153,62,13],[-164,105,60,12],
   ]) island(x,z,rad,h,0x54a354,0x879698)
 
   island(106,-132,93,11)
@@ -704,6 +757,30 @@ function landscape(scene:THREE.Scene,course:Course) {
   ]) boat(b,dir(x,z,r()*TAU),size,r()>.4?blue:0xff8223)
   island(449,-632,57,27,0x4f9781,0x788eaa)
   island(-502,-378,73,36,0x4aa682,0x80909f)
+  // West entrance light, across the water from the finish straight.
+  // Use the existing scenery batch and place it after the seeded props.
+  const jetty=dir(-104,91,.8)
+  island(jetty.x,jetty.z,17,5)
+  for(let i=0;i<7;i++){
+    const [x,,z]=at(jetty,(i-3)*5,0,8+r()*4)
+    island(x,z,4+r()*3,2+r()*2,i%2?0x91c732:0x5ca033)
+    if(i===1||i===5)palm(b,[x,1,z],8+r()*3,r)
+  }
+  const mast=(y:number)=>at(jetty,0,y)
+  for(let i=0;i<4;i++)
+    b.tube(mast(4+i*4),mast(8+i*4),3.5-.33*i,3.17-.33*i,i%2?0xff4931:white,12)
+  b.tube(mast(20),mast(21),3.18,3.18,white,12)
+  b.tube(mast(21),mast(23.4),2,2,0x337cc3,10)
+  b.tube(mast(23.4),mast(25.4),2.77,.1,0xf53725,12)
+  b.tube(mast(25.4),mast(26.6),.2,.15,gold,5)
+  b.tube(mast(21),mast(21.24),3.25,3.25,0xc91d28,12)
+  for(const side of [-1,1])
+    b.box(jetty,side*1.1,21,1.78,.16,2.4,.22,white)
+  for(let i=0;i<3;i++)
+    b.box(jetty,0,5.6+i*4,3.36-i*.33,.76,1.39,.17,navy)
+  b.box(jetty,-6,3,-2,8,5,5,white)
+  b.box(jetty,-6,8,-2,8.7,.82,5.4,0xe6371d)
+  for(const x of [-8,-6,-4])b.box(jetty,x,5.6,.56,1,1.44,.14,0x164872)
   flags(b,course)
   b.draw(scene)
 }
