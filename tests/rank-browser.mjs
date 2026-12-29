@@ -111,7 +111,11 @@ async function inspectGhost({p,click}){
   await p.waitForFunction(()=>window.readyToTick(),null,{polling:60})
   // A late start leaves the challenger ahead of the camera, not hidden
   // inside our car. Check both the projected name and the live split.
-  await tick(p,3750,150)
+  await p.evaluate(()=>{
+    for(let i=0;i<24&&document.querySelector('#count').textContent!=='GO!';i++)window.tick(150,150)
+  })
+  assert.equal(await p.textContent('#count'),'GO!')
+  await tick(p,750,150)
   await p.keyboard.down('ArrowUp')
   await tick(p,1300,100)
   assert.match(await p.textContent('#delta'),/落后/)

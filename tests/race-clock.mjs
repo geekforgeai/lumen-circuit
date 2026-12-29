@@ -14,15 +14,21 @@ export async function freezeAtCountdown(p){
 }
 
 export async function installClock(p){
-  // As in tests/browser.mjs, advance only animation timestamps. All inputs,
+  // Advance only animation timestamps. All inputs,
   // verification requests, server clocks and renderer calls remain real.
   await p.addInitScript(()=>{
     const raf=window.requestAnimationFrame.bind(window),pending=[]
     let clock=0
     window.requestAnimationFrame=fn=>clock?pending.push(fn):raf(t=>clock?pending.push(fn):fn(t))
-    window.freeze=()=>{clock=performance.now()}
+    window.freeze=()=>{
+      clock=performance.now()
+      // A preview callback can already be queued while the first race
+      // callback is still with the browser. Drain that native frame before
+      // allowing the test to advance time, even on a slow software GPU.
+      return new Promise(resolve=>raf(()=>resolve()))
+    }
     window.readyToTick=()=>pending.length>0
-    window.tick=(ms,step)=>{
+    window.tick=(ms,step=165)=>{
       while(ms>0){
         clock+=Math.min(ms,step)
         for(const fn of pending.splice(0))fn(clock)
@@ -31,7 +37,7 @@ export async function installClock(p){
     }
     window.resumeFrames=()=>{
       clock=0
-      for(const fn of pending.splice(0))raf(fn)
+      for(const fn of pending.splice(0))window.requestAnimationFrame(fn)
     }
   })
 }

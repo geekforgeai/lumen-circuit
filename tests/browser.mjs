@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {chromium} from 'playwright-core'
-import {freezeAtCountdown} from './race-clock.mjs'
+import {freezeAtCountdown,installClock} from './race-clock.mjs'
 await mkdir('.review',{recursive:true})
 const browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',headless:true,args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader']})
 const url=pathToFileURL(resolve('dist/逐光环线.html')).href
@@ -20,27 +20,7 @@ async function open(mobile){
   })
   p.on('console',msg=>{if(msg.type()==='error'){console.log(msg.text().slice(0,300));faults.push(msg.text())}})
   p.on('pageerror',e=>{faults.push(e.message);console.log(e)})
-  // Drive an explicit animation clock so physics can be exercised on a software GPU.
-  await p.addInitScript(()=>{
-    const original=window.requestAnimationFrame
-    window.requestAnimationFrame=fn=>{
-      if(fn.name===undefined) return original(fn)
-      if(window.testClock) return window.queue.push(fn)
-      return original(t=>window.testClock?window.queue.push(fn):fn(t))
-    }
-    window.queue=[]
-    window.freeze=()=>{window.testClock=performance.now()}
-    window.tick=(ms,maxFrame=165)=>{
-      let left=ms
-      while(left>0){
-        const delta=Math.min(maxFrame,left)
-        window.testClock+=delta
-        const pending=window.queue.splice(0)
-        for(const f of pending) f(window.testClock)
-        left-=delta
-      }
-    }
-  })
+  await installClock(p)
   await p.goto(url)
   await p.waitForFunction(()=>document.querySelector('#backdrop').naturalWidth>0)
   return p
@@ -68,12 +48,9 @@ async function reapplyThrottle(p,key){
 async function freezeRace(p){
   await p.locator('#race').waitFor({state:'visible'})
   await p.evaluate(()=>window.freeze())
-  await p.waitForFunction(()=>window.queue.length>0,null,{polling:100})
+  await p.waitForFunction(()=>window.readyToTick(),null,{polling:100})
 }
-const unfreeze=p=>p.evaluate(()=>{
-  window.testClock=0
-  for(const frame of window.queue.splice(0))requestAnimationFrame(frame)
-})
+const unfreeze=p=>p.evaluate(()=>window.resumeFrames())
 const begin=async(p,sprint=false)=>{
   if(sprint){
     await homeAction(p,'#sprint')
@@ -231,7 +208,7 @@ async function desktop(){
   const now=await p.textContent('#time')
   await step(p,500)
   assert.equal(await p.textContent('#time'),now)
-  assert.equal(await p.evaluate(()=>window.queue.length),0,'idle pause must not run a frame loop')
+  assert.equal(await p.evaluate(()=>window.readyToTick()),false,'idle pause must not run a frame loop')
   await shot(p,'pause')
   await p.keyboard.up('j')
   await p.keyboard.press('Escape')
@@ -264,7 +241,7 @@ async function desktop(){
   assert.equal(await p.textContent('#bestTime'),best)
   assert.ok(await p.isVisible('#trialTarget'))
   await step(p,300)
-  assert.equal(await p.evaluate(()=>window.queue.length),0,'no game frames after closing a replay')
+  assert.equal(await p.evaluate(()=>window.readyToTick()),false,'no game frames after closing a replay')
   const result=await readTrial()
   // Simulate a newer score written after this page was opened. Audio settings
   // on this page must not replace a different tab's record.
