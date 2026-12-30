@@ -1,5 +1,6 @@
 import {tracks,vehicles,type CourseId} from './catalog'
 import {canLaunch,capacity,cleanName,randomKey,type Lobby,type Member} from './net-protocol'
+import {kitId} from './custom'
 import {carThumbnail} from './showroom-model'
 import {scenes,courseDiagram} from './showroom'
 import {gridPosition} from './room-grid'
@@ -106,7 +107,8 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
       badge.onclick=uid?()=>social.openCard(uid):null
     }
     const v=vehicles.find(v=>v.id===p.car)??vehicles[0]
-    const key=JSON.stringify([mine,v.id,p.paint,p.kit])
+    const livery=JSON.stringify([v.id,p.paint,kitId(p.kit)])
+    const key=mine+':'+livery
     // A slot owns at most one pending snapshot. A newer livery replaces
     // it before the next frame, without showing the previous driver's car.
     if(car!==key){
@@ -115,8 +117,22 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
       const {paint,kit}=p
       previews.set(slot,()=>{
         const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(380,Math.max(250,innerWidth*.25))
-        try{thumb.replaceChildren(carThumbnail(v.id,paint,kit,Math.round(width)))}
-        catch{thumb.textContent=model.textContent}
+        try{
+          // The local car is drawn first and at a higher resolution. Borrow a
+          // matching, mounted snapshot instead of re-rendering identical cars.
+          // Never retain canvases after a slot changes or the room is hidden.
+          const source=!mine&&Array.from(slot.parentElement!.querySelectorAll<HTMLCanvasElement>('.room-thumb canvas'))
+            .find(c=>c.dataset.livery===livery)
+          let canvas:HTMLCanvasElement
+          if(source){
+            canvas=document.createElement('canvas')
+            canvas.width=Math.min(source.width,Math.round(width*Math.min(2,Math.max(1,devicePixelRatio))))
+            canvas.height=Math.round(canvas.width*source.height/source.width)
+            canvas.getContext('2d')!.drawImage(source,0,0,canvas.width,canvas.height)
+          }else canvas=carThumbnail(v.id,paint,kit,Math.round(width))
+          canvas.dataset.livery=livery
+          thumb.replaceChildren(canvas)
+        }catch{thumb.textContent=model.textContent}
       })
       car=key
     }
