@@ -7,7 +7,11 @@ import { createDirectory, type Pair, type RoomKind } from './directory'
 import { allowGobe,onlineHost,relayHost } from './endpoint'
 import { directSupport,relayJoinDeadline,type Route } from './transport'
 import { probeRelay } from './relay-probe'
-import { createRoomView, phrases } from './room-view'
+import { createRoomView } from './room-view'
+import { createRoomChat,roomChatAccess } from './room-chat'
+import {createRoomVote,type VoteAction} from './room-vote'
+import {createTable,shouldRepair,type TableAction} from './room-table'
+import {createMahjongGuest,createMahjongTable,mahjongReason,mahjongVersion,type MahjongCommand} from './room-mahjong'
 import type { social } from './social'
 
 type Hooks={
@@ -23,18 +27,18 @@ type Hooks={
   finish:(result:NetStanding[])=>void
 }
 type Phase='off'|'home'|'connecting'|'lobby'|'loading'|'race'|'results'
-type Slot={key:string,link?:Link,offlineAt:number,pingAt:number}
+type Slot={voting:boolean,canPlay:boolean,mahjong:boolean,gridRound?:number,lastRepair?:number,lastTileRepair?:number,key:string,link?:Link,offlineAt:number,pingAt:number}
 type Game=ReturnType<typeof createNetRace>
 const now=()=>performance.now()
 const idle=()=>({throttle:false,brake:false,steer:0,drift:false,nitro:false})
 const failures:Record<string,string>={
+  mahjong:'好友正在打麻将，等牌局结束后再加入',
   full:'房间已满，最多 6 人',started:'比赛已开始，请在结算后再加入',closed:'房主已解散房间',
   version:'游戏版本不一致，请刷新后重试',invalid:'好友信息无效，请检查昵称并重试'
 }
 
 export function createRooms(hooks:Hooks){
   const social=hooks.social
-  const lastChat=new Map<number,number>()
   let phase:Phase='off', host=false, self=0, code='', name='', message=''
   let lobby:Lobby={players:[],course:'harbor',laps:1}
   let stop:(()=>void)|undefined,upstream:Link|undefined,watch:number|undefined
@@ -46,7 +50,7 @@ export function createRooms(hooks:Hooks){
   let queueClock:number|undefined,failedPairs=0
   let warming:AbortController|undefined
   const directory=createDirectory(assignment)
-  let companion=false,sealed=false
+  let park=false,companion=false,sealed=false,peerChat=false
   const routes=new Set<Route>()
   let offered:PublicRoutes|undefined
   let lastDomestic=-Infinity,completedRound=-1,finalRetries=0
@@ -58,18 +62,151 @@ export function createRooms(hooks:Hooks){
   const member=(id:number)=>lobby.players.find(p=>p.id===id)
   const me=()=>member(self)
   const pending=new Set<Link>()
+  const chat=createRoomChat(
+    ()=>({...roomChatAccess(phase,host||peerChat),privateRoom:kind==='private',self,round,players:lobby.players}),
+    packet=>host?broadcast(packet):upstream?.send(packet),
+    uid=>!!social?.state.blocked.some(b=>b.uid===uid))
+  const votes=createRoomVote()
+  let pendingVote:{packet:Packet&{request:VoteAction['request']},until:number}|undefined
+  const table=createTable()
+  const tiles=createMahjongTable(syncMahjong),tileGuest=createMahjongGuest()
+  const atMahjong=()=>host?tiles.active:tileGuest.active
+  function tileMembers(){
+    return lobby.players.map(({id,name,online})=>{
+      const g=guests.get(id)
+      return {id,name,online,supported:id===0||!!g?.mahjong,inRoom:id===0||g?.gridRound===round}
+    })
+  }
+  function syncVoters(){
+    if(host&&kind==='private')votes.sync(lobby.players,id=>!!guests.get(id)?.voting,id=>phase==='lobby'&&guests.get(id)?.gridRound===round)
+  }
+  function voteFrame(){
+    if(kind!=='private')return
+    syncVoters()
+    return votes.frame(now())
+  }
+  function tileState(){
+    const reason=kind!=='private'||phase!=='lobby'?'请先进入好友房':
+      !host?self!==votes.state.manager?'等待房主开局':!votes.state.eligible?'等待好友回房或更新版本':
+      lobby.players.length>4?'麻将最多 4 人':'':table.state.board?'请先结束五子棋':mahjongReason(tileMembers())
+    return host?tiles.state(reason):tileGuest.state(reason)
+  }
+  function tilePacket(id:number){
+    return {t:'mahjong',round,frame:tiles.frame(id)}
+  }
+  function syncMahjong(){
+    // Never broadcast a seat's private view, including over the domestic relay.
+    for(const [id,g] of guests)if(g.mahjong)g.link?.send(tilePacket(id))
+    show()
+  }
+  function mahjong(cmd:MahjongCommand){
+    if(cmd.op==='rounds'||kind!=='private'||phase!=='lobby'||table.state.board||!me()?.online)return
+    if(cmd.op==='start'&&votes.state.active)return
+    if(!host){
+      if(cmd.op==='start'&&self===votes.state.manager){
+        requestVote({op:'tiles',rounds:cmd.rounds??4})
+        return
+      }
+      const move=cmd.op==='action'?tileGuest.submit(cmd.action):cmd.op==='like'?tileGuest.like(cmd.seat):undefined
+      if(move){
+        upstream?.send({t:'tileMove',round,move})
+        show()
+      }
+      return
+    }
+    if(cmd.op==='start'){
+      if(tiles.start(tileMembers(),cmd.rounds)){resetReady();revision++;publish()}
+    }else tiles.command(cmd)
+  }
+  function syncTable(resetGrid=false){
+    if(resetGrid){resetReady();revision++}
+    broadcast({t:'table',round,state:table.state})
+    if(resetGrid)publish()
+    else show()
+  }
+  function actAtTable(seat:number,id:unknown,action:unknown){
+    if(!host||kind!=='private'||phase!=='lobby'||!member(seat)?.online)return
+    const b=table.state.board
+    if(!b)return
+    if(table.expire(now())){syncTable();return}
+    if((!member(b.black)?.online||!member(b.white)?.online)&&
+       !['close','resign','decline'].includes((action as TableAction|undefined)?.op??''))return
+    if(table.act(seat,id,action))syncTable()
+  }
+  function canPlay(g:Slot){
+    return g.link&&g.canPlay&&g.gridRound===round
+  }
+  function configure(course:CourseId,laps:number){
+    if(votes.state.active||table.state.board||atMahjong()||kind==='quick'||phase!=='lobby'||(lobby.course===course&&lobby.laps===laps))return
+    if(!host){
+      if(self===votes.state.manager)requestVote({op:'config',course,laps})
+      return
+    }
+    lobby.course=course;lobby.laps=laps;revision++
+    resetReady()
+    publish()
+  }
+  function handleVote(seat:number,seq:unknown,request:unknown){
+    if(!host||kind!=='private'||phase!=='lobby'||atMahjong()||table.state.board||!member(seat)?.online)return
+    syncVoters()
+    const action=votes.managed(seat,seq,request)
+    if(action?.op==='config')return configure(action.course,action.laps)
+    if(action?.op==='tiles')return mahjong({op:'start',rounds:action.rounds})
+    if(action?.op==='start')return startRace()
+    const before=votes.state.seq
+    const selected=votes.request(seat,seq,request,now())
+    if(!selected){
+      if(before!==votes.state.seq){
+        if(votes.state.active)rematch=false
+        publish()
+      }
+      return
+    }
+    if(selected.game==='mahjong')mahjong({op:'start',rounds:selected.rounds})
+    else if(selected.game==='gomoku'){
+      // Both seats have accepted the proposal, including the transport host.
+      if(table.invite(selected.seat,now())){
+        table.act(selected.seat,table.state.board!.id,{op:'accept'})
+        syncTable(true)
+      }
+    }else{
+      for(const p of lobby.players)p.ready=true
+      startRace()
+    }
+  }
+  function requestVote(request:VoteAction['request']){
+    if(kind!=='private'||phase!=='lobby'||atMahjong()||table.state.board||!me()?.online)return
+    const seq=votes.state.seq
+    if(host)return handleVote(self,seq,request)
+    const packet={t:'vote',round,revision,seq,request}
+    upstream?.send(packet)
+    if(request.op==='propose'||request.op==='answer')pendingVote={packet,until:now()+3600}
+  }
+  function tableAction(action:TableAction){
+    if(kind!=='private'||phase!=='lobby'||atMahjong()||!me()?.online)return
+    if(action.op==='vote')return requestVote(action.request)
+    if(votes.state.active)return
+    if(action.op==='invite'){
+      const other=guests.get(action.seat)
+      if(host&&other&&canPlay(other)&&table.invite(action.seat,now()))syncTable(true)
+      return
+    }
+    const id=table.state.board?.id
+    if(host)actAtTable(0,id,action)
+    else upstream?.send({t:'stone',round,id,action})
+  }
   const view=createRoomView({
-    invite:()=>social?.openCard(),
-    say(index){
-      if(phase!=='lobby'||!me()?.online)return
-      if(host)chat(self,index)
-      else upstream?.send({t:'say',index})
+    park(enabled){
+      if(phase==='home'&&kind!=='quick'){park=enabled;show()}
     },
+    mahjong,
+    table:tableAction,
+    chat,invite:()=>social?.openCard(),
     assist(active){
       companion=active
       if(phase==='home'){message=active?'手机已连接，现在可以使用公网好友房间码':'';show()}
     },
-    host:n=>connect(n),leave:()=>leave(),
+    host:n=>connect(n),leave:exitRoom,
     join:(c,n,listed)=>connect(n,c,0,listed||directory.state.rooms.some(r=>r.code===c)?'public':'private'),
     publish:n=>connect(n,undefined,0,'public'),
     quick(n,course){
@@ -106,11 +243,11 @@ export function createRooms(hooks:Hooks){
     },
     cancel:()=>toDirectory(),refresh:directory.refresh,
     car(){
-      if(kind==='quick')return
+      if(kind==='quick'||table.state.board||atMahjong())return
       if(phase!=='lobby'||!me()?.online||(!host&&me()?.ready))return
       if(rematch){rematch=false;show()}
       hooks.garage(()=>{
-        if(phase!=='lobby')return
+        if(phase!=='lobby'||atMahjong())return
         if(host){
           const {car,paint,kit}=hooks.selected()
           Object.assign(me()!,{car,paint,kit})
@@ -118,31 +255,20 @@ export function createRooms(hooks:Hooks){
         }else upstream?.send({t:'car',p:myInfo()})
       })
     },
-    config(course,laps){
-      if(kind==='quick'||!host || phase!=='lobby' || (lobby.course===course&&lobby.laps===laps))return
-      lobby.course=course;lobby.laps=laps;revision++
-      resetReady()
-      publish()
-    },
+    config:configure,
     ready(ready){
-      if(kind!=='quick'&&!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision,round})
+      if(!table.state.board&&!atMahjong()&&kind!=='quick'&&!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision,round})
     },
     start(){
-      if(rematch){rematch=false;show()}
+      if(!host&&self===votes.state.manager)requestVote({op:'start'})
+      else if(rematch){rematch=false;show()}
       else if(kind!=='quick')startRace()
     }
   })
-  function chat(id:number,index:unknown){
-    const sender=member(id)
-    if(!sender?.online||phase!=='lobby'||typeof index!=='number'||
-      !Number.isInteger(index)||!phrases[index]||now()-(lastChat.get(id)??-Infinity)<1200)return
-    lastChat.set(id,now())
-    if(host)broadcast({t:'say',id,index})
-    if(!social?.state.blocked.some(b=>b.uid===sender.uid))view.say(id,index)
-  }
   // A first-time player may enter a room before their public ID arrives.
   // Send the optional card once it is ready, outside the driving loop.
   social?.subscribe(()=>{
+    chat.refresh()
     const own=me(),card=social.state.me
     if(phase!=='lobby'||!own||!card.uid||!own.online||
       (own.uid===card.uid&&own.avatar===card.avatar&&own.name===card.name))return
@@ -153,7 +279,7 @@ export function createRooms(hooks:Hooks){
     }else upstream?.send({t:'card',p:myInfo()})
   })
   function startRace(){
-    if(!host||phase!=='lobby'||!canLaunch(lobby))return
+    if(!host||phase!=='lobby'||votes.state.active||table.state.board||atMahjong()||!canLaunch(lobby))return
     rematch=false
     round++;loaded.clear();finalState=undefined;awaitingFinal.clear()
     broadcast({t:'load',round,lobby})
@@ -169,7 +295,7 @@ export function createRooms(hooks:Hooks){
       directory.pause()
     }else if(kind==='quick'){
       directory.set({op:'quick',course:quickCourse,code:pair?.code,ready:!!pair?.host&&phase==='lobby',avoid:avoid||undefined})
-    }else if(phase==='home')directory.set({op:'watch'})
+    }else if(phase==='home')directory.set({op:park?'live':'watch'})
     else if(phase==='lobby'&&host&&kind==='public'){
       directory.set({op:'publish',code,name,course:lobby.course,laps:lobby.laps,count:lobby.players.length,routes:offered})
     }else directory.set({op:'live'})
@@ -192,8 +318,10 @@ export function createRooms(hooks:Hooks){
   }
   function show(){
     if(phase==='off')return
+    if(phase==='lobby'||phase==='results')chat.refresh()
     social?.screen(phase==='lobby'?'room':phase==='home'&&kind!=='quick'?'lobby':
-      phase==='results'?'results':phase==='race'||phase==='loading'?'racing':'other')
+      phase==='results'?'results':phase==='race'||phase==='loading'?'racing':'other',
+      phase==='lobby'&&canInvite())
     announce()
     if(phase==='race'||phase==='results'||phase==='loading')return
     const queued=kind==='quick'&&phase!=='lobby'?(now()-queuedSince)/1000:-1
@@ -201,7 +329,13 @@ export function createRooms(hooks:Hooks){
     const label=(route?:Route)=>route==='domestic'?'华为国内中转':route==='relay'?'服务器中转':route==='direct'?'玩家直连':''
     const network=host?(active.size>1?'混合联机':active.size?label([...active][0]):
       routes.size===3?'三条线路':routes.size===2?'双通道':label([...routes][0])):label(upstream?.route)
-    view.show({...lobby,rematch,companion,sealed,network,code,self,name,message,kind,quickCourse,countdown,queued,
+    syncVoters()
+    const vote=kind==='private'&&votes.state.seq?votes.state:undefined
+    const opponents=host?[...guests].filter(([,g])=>canPlay(g)).map(([id])=>id):
+      vote?.eligible?lobby.players.filter(p=>p.id>0).map(p=>p.id):[]
+    view.show({...lobby,park,vote,manager:vote?.manager,mahjong:tileState(),table:table.state,
+      opponents:kind==='private'&&!atMahjong()?opponents:[],
+      rematch,companion,sealed,network,code,self,name,message,kind,quickCourse,countdown,queued,
       directory:directory.state,relay:!!onlineHost(),screen:phase==='lobby'?'room':phase==='home'?'home':'busy'})
   }
   function broadcast(p:Packet){
@@ -213,7 +347,7 @@ export function createRooms(hooks:Hooks){
     domestic[0]?.sendGroup?.(domestic,p)
   }
   function publish(){
-    if(host)broadcast({t:'lobby',round,idle:phase==='lobby',lobby,revision,countdown,sealed})
+    if(host)broadcast({t:'lobby',vote:voteFrame(),round,idle:phase==='lobby',lobby,revision,countdown,sealed})
     show()
   }
   function resetReady(){
@@ -222,11 +356,14 @@ export function createRooms(hooks:Hooks){
   }
   function clear(){
     rematch=false
-    lastChat.clear()
+    votes.reset();pendingVote=undefined
+    chat.reset()
+    table.reset()
+    tiles.reset();tileGuest.reset()
     stop?.();stop=undefined
     clearInterval(watch)
     upstream=undefined
-    loaded.clear();guests.clear();pending.clear();routes.clear();offered=undefined;sealed=false
+    loaded.clear();guests.clear();pending.clear();routes.clear();offered=undefined;sealed=false;peerChat=false
     awaitingFinal.clear();completedRound=-1
     game=undefined;finalState=undefined;round=go=lastBroadcast=waitingSince=lastPing=revision=0
     lobby={players:[],course:hooks.selected().course,laps:1}
@@ -243,12 +380,16 @@ export function createRooms(hooks:Hooks){
     clear();endQueue();phase='home';message='';code=''
     hooks.home();show()
   }
+  function exitRoom(){
+    if(park&&phase!=='home')toDirectory()
+    else leave()
+  }
   function leave(){
     if(host)broadcast({t:'reject',reason:'closed'})
     else upstream?.send({t:'bye'})
-    clear();endQueue();directory.close();phase='off';view.hide(true)
+    clear();endQueue();directory.close();phase='off';park=false;view.hide(true)
     hooks.home()
-    if(invite(location.hash)||location.hash==='#lobby')try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+    if(invite(location.hash)||location.hash==='#lobby'||location.hash==='#park')try{history.replaceState(null,'',location.pathname+location.search)}catch{}
   }
   function fail(reason:string){
     if(kind==='quick'&&phase==='results')return
@@ -266,6 +407,11 @@ export function createRooms(hooks:Hooks){
     clear()
     if(oldHost)code=''
     hooks.home();phase='home';message=reason;show()
+  }
+  function openPark(){
+    if(phase!=='off')return
+    park=true
+    open()
   }
   function open(){
     if(phase!=='off')return
@@ -291,12 +437,12 @@ export function createRooms(hooks:Hooks){
     phase='connecting';waitingSince=now()
     message=match?'已匹配，正在连接…':host?'正在创建房间…':'正在连接房主…'
     show()
-    const joinPacket=(matchKey?:string)=>({t:'join',v:roomVersion,key:ticket,match:matchKey,p:myInfo()})
+    const joinPacket=(matchKey?:string)=>({t:'join',voting:1,gomoku:1,mahjong:mahjongVersion,v:roomVersion,key:ticket,match:matchKey,p:myInfo()})
     stop=openLink(code,host,{
       publicRoutes(value){offered=value},
       relayJoin:()=>joinPacket(pair?.key),
       seal(){
-        if(!guests.size&&phase!=='loading'&&phase!=='race'&&phase!=='results')return false
+        if(!guests.size&&!tiles.active&&phase!=='loading'&&phase!=='race'&&phase!=='results')return false
         sealed=true;publish()
         return true
       },
@@ -361,6 +507,7 @@ export function createRooms(hooks:Hooks){
     if(typeof p.key!=='string'||!/^[a-f0-9]{32}$/.test(p.key))return reject(link,'invalid')
     if(!validGroup(link,p))return reject(link,'invalid')
     const known=[...guests.entries()].find(([,g])=>g.key===p.key)
+    if(tiles.active&&(!known||p.mahjong!==mahjongVersion))return reject(link,'mahjong')
     if(!known&&sealed)return reject(link,'closed')
     if(!known && phase!=='lobby' && phase!=='results')return reject(link,'started')
     if(!known && lobby.players.length>=capacity)return reject(link,'full')
@@ -369,8 +516,11 @@ export function createRooms(hooks:Hooks){
     if(!person)return reject(link,'invalid')
     rematch=false
     const old=known?.[1].link
-    guests.set(id,{key:p.key,link,offlineAt:0,pingAt:0})
+    guests.set(id,{voting:p.voting===1&&p.gomoku===1&&p.mahjong===mahjongVersion,
+      canPlay:p.gomoku===1,mahjong:p.mahjong===mahjongVersion,gridRound:known?known[1].gridRound:round,
+      key:p.key,link,offlineAt:0,pingAt:0})
     old?.close()
+    if(known&&p.gomoku!==1&&table.leave(id))syncTable()
     if(known){
       const returning=member(id)!
       returning.online=true
@@ -386,13 +536,15 @@ export function createRooms(hooks:Hooks){
     seat.route=companion?'direct':networkMode()==='lan'?'lan':link.route??(onlineHost()?'relay':'direct')
     seat.ping=0
     lobby.players.sort((a,b)=>a.id-b.id)
+    if(known)tiles.online(id,true)
     welcome(link,id,!!known)
     message=''
     publish()
     ping(id,now())
   }
   function welcome(link:Link,id:number,returning:boolean){
-    link.send({t:'welcome',id,lobby,revision,kind,sealed,countdown,time:now(),round,playing:phase==='race',go,
+    link.send({t:'welcome',vote:voteFrame(),roomChat:true,table:table.state.seq&&kind==='private'?table.state:undefined,id,lobby,revision,kind,sealed,countdown,time:now(),round,playing:phase==='race',go,
+      mahjong:tiles.seq&&kind==='private'&&guests.get(id)?.mahjong?tiles.frame(id):undefined,
       loading:phase==='loading'||undefined,result:returning?finalState:undefined})
     if(phase==='race'&&game)link.send({t:'state',round,data:game.snapshot(id)})
   }
@@ -404,7 +556,9 @@ export function createRooms(hooks:Hooks){
     rematch=false
     p.online=p.ready=false
     delete p.route
+    tiles.online(id,false)
     if(quit){
+      if(table.leave(id))syncTable()
       old?.close()
       if(phase==='race'){game?.retire(id);slot.key=''}
       else{guests.delete(id);lobby.players=lobby.players.filter(m=>m.id!==id)}
@@ -426,7 +580,24 @@ export function createRooms(hooks:Hooks){
       return
     }
     const m=member(id)!
-    if(p.t==='say'){chat(id,p.index);return}
+    // At the finish line the guest may stay on the results page. Only
+    // invite a player who has actually returned to this round's room.
+    if((slot.canPlay||slot.mahjong)&&slot.gridRound!==round&&kind==='private'&&
+       (phase==='lobby'||phase==='results')&&
+       (p.t==='onGrid'&&p.round===round||p.t==='pong'&&p.grid===round)){
+      slot.gridRound=round
+      publish()
+    }
+    if(p.t==='vote'&&p.round===round&&p.revision===revision&&slot.voting&&slot.gridRound===round){
+      handleVote(id,p.seq,p.request)
+      return
+    }
+    if(p.t==='stone'&&p.round===round&&slot.canPlay){actAtTable(id,p.id,p.action);return}
+    if(p.t==='tileMove'&&p.round===round&&slot.mahjong&&phase==='lobby'&&kind==='private'){
+      tiles.move(id,p.move)
+      return
+    }
+    if(p.t==='say'){chat.receive(id,p);return}
     if(p.t==='card'&&phase==='lobby'){
       const next=player(p.p,id)
       if(next?.uid&&(!m.uid||m.uid===next.uid)){
@@ -439,6 +610,17 @@ export function createRooms(hooks:Hooks){
     if(p.t==='received'&&p.round===round){awaitingFinal.delete(link);return}
     if(p.t==='pong'&&typeof p.time==='number'){
       if(slot.pingAt===p.time)m.ping=Math.round(Math.max(0,now()-slot.pingAt))
+      const time=now()
+      if(phase==='lobby'&&slot.mahjong&&tiles.seq&&p.tileSeq!==tiles.seq&&
+         shouldRepair(p.time,slot.pingAt,slot.lastTileRepair,time)){
+        slot.lastTileRepair=time
+        link.send(tilePacket(id))
+      }
+      if(phase==='lobby'&&slot.canPlay&&table.state.seq&&p.tableSeq!==table.state.seq&&
+         shouldRepair(p.time,slot.pingAt,slot.lastRepair,time)){
+        slot.lastRepair=time
+        link.send({t:'table',round,state:table.state})
+      }
       // RTT can exceed the heartbeat interval. Only the round and loading
       // window matter for readiness, even if another ping is already out.
       if(phase==='loading'&&p.round===round&&p.time>=loadAt&&p.time<=slot.pingAt&&!loaded.has(id)){
@@ -448,7 +630,7 @@ export function createRooms(hooks:Hooks){
       return
     }
     if(phase==='lobby'||phase==='results'){
-      if(kind==='quick')return
+      if(kind==='quick'||table.state.board||atMahjong())return
       if(p.t==='ready'&&typeof p.ready==='boolean' && revision===p.revision){
         if(p.round!==undefined&&p.round!==round)return
         m.ready=p.ready
@@ -476,12 +658,20 @@ export function createRooms(hooks:Hooks){
     return link?.route==='domestic'||(link?.route==='relay'&&networkMode()==='online'&&!!relayHost())
   }
   function guestPacket(p:Packet){
-    if(p.t==='say'&&typeof p.id==='number'){chat(p.id,p.index);return}
+    if(p.t==='mahjong'){
+      if(kind==='private'&&phase==='lobby'&&p.round===round&&tileGuest.receive(p.frame,self))show()
+      return
+    }
+    if(p.t==='table'){
+      if(kind==='private'&&(phase==='lobby'||phase==='results')&&p.round===round&&table.receive(p.state))show()
+      return
+    }
+    if(p.t==='say'&&typeof p.id==='number'){chat.receive(p.id,p);return}
     // A host may already have admitted the seat even if its first welcome
     // was lost. Reply on the selected GOBE link with the original ticket.
     if(p.t==='resumeRoom'&&upstream?.route==='domestic'&&(self>0||phase==='connecting')){
       if(typeof p.challenge==='string'&&/^[a-f0-9]{32}$/.test(p.challenge))
-        upstream.send({t:'join',v:roomVersion,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
+        upstream.send({t:'join',voting:1,gomoku:1,mahjong:mahjongVersion,v:roomVersion,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
       return
     }
     if(p.t==='reject'){
@@ -492,13 +682,30 @@ export function createRooms(hooks:Hooks){
       if(typeof p.round!=='number'||!Number.isSafeInteger(p.round)||p.round<round)return
       if(p.loading===true&&phase==='lobby'&&p.round===round)return
       if(typeof p.id!=='number'||!Number.isInteger(p.id)||p.id<=0||p.id>=capacity)return fail('房间信息异常')
-      self=p.id
-      const room=parseLobby(p.lobby,self)
+      const room=parseLobby(p.lobby,p.id)
       if(!room||typeof p.time!=='number'||!Number.isFinite(p.time))return fail('房间信息异常')
       if((p.kind==='quick')!==!!pair || pair&&room.course!==pair.course)return fail('房间不匹配')
+      // A newer private lobby snapshot can overtake the welcome on the same
+      // reconnect. Acknowledge this link, without rolling back the roster.
+      if(self===p.id&&kind==='private'&&p.kind==='private'&&p.round===round&&
+          (votes.stale(p.vote)||Number(p.revision)<revision)){
+        if(waitingSince){
+          waitingSince=0
+          message=''
+          show()
+        }
+        return
+      }
+      self=p.id
       if(phase==='connecting')hooks.warm()
       kind=pair?'quick':p.kind==='public'?'public':'private'
       sealed=p.sealed===true
+      peerChat=p.roomChat===true
+      if(kind==='private'){
+        table.receive(p.table)
+        votes.receive(p.vote,room.players,now())
+      }
+      if(kind==='private'&&p.round===round)tileGuest.receive(p.mahjong,self)
       lobby=room;waitingSince=0;message=''
       revision=Number(p.revision)||0
       if(upstream?.route==='domestic'&&p.loading===true){
@@ -528,6 +735,24 @@ export function createRooms(hooks:Hooks){
       // Recover a missed load or acknowledgement on the existing heartbeat.
       // A delayed heartbeat must never trigger another round by itself.
       const pong:Packet={t:'pong',time:p.time}
+      if(pendingVote&&phase==='lobby'&&kind==='private'){
+        const {packet,until}=pendingVote
+        const {active,seq}=votes.state,{request}=packet
+        const waiting=request.op==='answer'?active?.id===request.id&&(!request.yes||!active.yes.includes(self)):packet.seq===seq
+        if(waiting&&packet.round===round&&packet.revision===revision&&now()<until)
+          upstream?.send(packet)
+        else pendingVote=undefined
+      }
+      if(phase==='lobby'&&kind==='private'&&tileGuest.seq){
+        pong.tileSeq=tileGuest.seq
+        if(tileGuest.waiting){
+          const move=tileGuest.retry()
+          if(move)upstream?.send({t:'tileMove',round,move})
+          else show()
+        }
+      }
+      if(phase==='lobby'&&kind==='private'&&round)pong.grid=round
+      if((phase==='lobby'||phase==='results')&&table.state.seq)pong.tableSeq=table.state.seq
       if(typeof p.round==='number'&&Number.isSafeInteger(p.round)){
         if(phase==='lobby'&&p.round>round)Object.assign(pong,{round:p.round,stage:'missing'})
         if(phase==='loading'&&p.round===round){
@@ -545,6 +770,10 @@ export function createRooms(hooks:Hooks){
       if(!self||typeof p.round!=='number'||!Number.isSafeInteger(p.round)||p.round<round)return
       const room=parseLobby(p.lobby,self)
       if(room){
+        if(kind==='private'){
+          if(p.round===round&&(Number(p.revision)<revision||votes.stale(p.vote)))return
+          votes.receive(p.vote,room.players,now())
+        }
         sealed=p.sealed===true
         lobby=room;revision=Number(p.revision)||0
         if(typeof p.countdown==='number'&&Number.isInteger(p.countdown)&&p.countdown>=0&&p.countdown<=12)countdown=p.countdown
@@ -605,6 +834,10 @@ export function createRooms(hooks:Hooks){
     const current=round,key=ticket
     const active=()=>phase==='loading'&&round===current&&ticket===key
     phase='loading';loadAt=now();retiring=false;reported=0;view.hide();announce()
+    pendingVote=undefined
+    chat.nextRound()
+    table.reset()
+    tiles.reset();tileGuest.reset()
     hooks.progress(0,lobby.players.length,false)
     social?.screen('racing')
     try{
@@ -692,6 +925,8 @@ export function createRooms(hooks:Hooks){
       fail(self?'房主连接已断开，请重新加入':'没有连到房主，请核对房间码或更换网络')
       return
     }
+    if(host&&phase==='lobby'&&table.expire(time))syncTable()
+    if(host&&phase==='lobby'&&votes.expire(time))publish()
     if(host&&kind==='quick'&&phase==='lobby'){
       if(!canLaunch(lobby))deadline=0
       else if(!deadline)deadline=time+8000
@@ -746,6 +981,7 @@ export function createRooms(hooks:Hooks){
     if(phase!=='results')return
     if(kind==='quick'){toDirectory();return}
     hooks.home();phase='lobby';message='';show()
+    if(!host&&kind==='private')upstream?.send({t:'onGrid',round})
   }
   function retire(){
     if(phase!=='race')return
@@ -761,6 +997,9 @@ export function createRooms(hooks:Hooks){
     })
     return true
   }
+  function canInvite(){
+    return kind!=='quick'&&!atMahjong()&&!sealed&&me()?.online===true&&lobby.players.length<capacity
+  }
   async function hostInvitation(){
     if(phase==='off')open()
     if(kind==='quick')return
@@ -770,7 +1009,7 @@ export function createRooms(hooks:Hooks){
       const start=now()
       while(waitingForRoom()&&now()-start<90000)await new Promise(r=>setTimeout(r,150))
     }
-    if(phase==='lobby'&&!sealed&&me()?.online&&lobby.players.length<capacity)
+    if(phase==='lobby'&&canInvite())
       return {code,course:lobby.course,laps:lobby.laps}
   }
   function waitingForRoom(){return phase==='connecting'}
@@ -783,7 +1022,7 @@ export function createRooms(hooks:Hooks){
     if(!host)upstream?.send({t:'ready',ready:true,revision,round})
     else if(rematch&&canLaunch(lobby))startRace()
   }
-  return {open,back,leave,retire,join,hostInvitation,again,toDirectory,
+  return {open,park:openPark,back,leave:exitRoom,retire,join,hostInvitation,again,toDirectory,chat,
     get race(){return phase==='race'?game:undefined},
     get label(){return kind==='quick'?'快速匹配':kind==='public'?'公开赛':'好友赛'},
     get quick(){return kind==='quick'},

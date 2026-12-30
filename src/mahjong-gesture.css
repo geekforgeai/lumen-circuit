@@ -1,0 +1,30 @@
+.mj-hand .mj-card{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+/* Keep the original footprint tappable when the selected tile moves up. */
+.mj-hand .mj-card:enabled[aria-pressed=true]::before{
+  content:"";position:absolute;inset:100% 0 -17%
+}
+@media (hover:hover) and (pointer:fine){
+  .mj-hand .mj-card:enabled:hover[aria-pressed=false]::before{
+    content:"";position:absolute;inset:100% 0 -8%
+  }
+}
+.mj-hand .mj-card.mj-lifted[aria-pressed]{
+  translate:none;transition:none;outline:0;filter:none;
+  background:#00272452;box-shadow:inset 0 0 0 max(1px,.15cqh) #ffe298a8,inset 0 .6cqh 1.2cqh #00161b91
+}
+.mj-hand .mj-card.mj-lifted .mj-tile,.mj-hand .mj-card.mj-lifted::after{opacity:0}
+.mj-river .mj-flat.mj-match,.mj-rack .mj-flat.mj-match,.mj-hand .mj-match{
+  position:relative;z-index:1;border-radius:11%;
+  box-shadow:0 0 0 max(1px,.19cqh) #ffe18f,0 0 1.4cqh .25cqh #ffb01b91,0 .5cqh .6cqh #00161b80
+}
+.mj-drag{position:absolute;inset:0;pointer-events:none;z-index:3;color:#ffe291}
+.mj-drag>svg{position:absolute;inset:0;opacity:0}
+.mj-drag.mj-armed>svg{opacity:1}
+.mj-arc{filter:drop-shadow(0 0 .28vh #ffab29)}
+.mj-ghost{position:absolute;top:0;left:0;border-radius:11%;box-shadow:0 1.3vh 1.5vh #0017149e}
+.mj-armed .mj-ghost{
+  box-shadow:0 0 0 max(1px,.14vh) #fff3bb,0 0 2.5vh #ffd2689e,0 5vh 2.5vh -1.1vh #001310b8
+}
+@media(prefers-reduced-motion:reduce){
+  .mj-drag .mj-ghost{rotate:none!important}
+}

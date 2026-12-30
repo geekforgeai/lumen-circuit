@@ -4,6 +4,9 @@ import {kitId} from './custom'
 import {carThumbnail} from './showroom-model'
 import {scenes,courseDiagram} from './showroom'
 import {gridPosition} from './room-grid'
+import lounge from './assets/park-lounge.webp'
+import {mountPark,parkChat} from './park'
+import {trackActivities} from './park-stats'
 import bridgeGrid from './assets/bridge-grid.webp'
 import {networkMode,openDirect} from './link'
 import {mountPhone,assisted,startPair,unpair} from './companion'
@@ -14,9 +17,13 @@ import type {DirectoryState,RoomKind} from './directory'
 import {createRoomList} from './lobby-view'
 import {social} from './social'
 import qrcode from 'qrcode-generator'
+import {mountRoomChat,phrases,type RoomChat} from './room-chat'
+import {helmet} from './helmet'
+import {mahjongTable} from './mahjong-view'
+import type {MahjongState,MahjongCommand} from './room-mahjong'
+import {mountTableView} from './table-view'
+import type {TableState,TableAction} from './room-table'
 
-// The wire format contains only a validated index, never player-authored chat.
-export const phrases=['大家好！','准备好了！','稍等一下','换条赛道吧','跑得漂亮！','再来一局！'] as const
 const arrows='<svg aria-hidden="true" viewBox="0 0 36 28"><use href="#chevrons"/></svg>'
 const copyIcon='<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="11" y="10" width="15" height="18" rx="2"/><path d="M6 21V5q0-2 2-2h11"/></svg>'
 const turn='<svg aria-hidden="true" viewBox="0 0 32 32"><use href="#arrow"/></svg>'
@@ -37,8 +44,15 @@ export type RoomViewState=Lobby & {
   companion?:boolean
   sealed?:boolean
   rematch?:boolean
+  vote?:import('./room-vote').VoteState
+  manager?:number
+  park?:boolean
+  mahjong:MahjongState
+  table:TableState
+  opponents:number[]
 }
 type RoomActions={
+  park:(enabled:boolean)=>void
   assist:(active:boolean)=>void
   host:(name:string)=>void
   publish:(name:string)=>void
@@ -51,7 +65,9 @@ type RoomActions={
   config:(course:CourseId,laps:number)=>void
   ready:(ready:boolean)=>void
   start:()=>void
-  say:(index:number)=>void
+  mahjong:(cmd:MahjongCommand)=>void
+  table:(action:TableAction)=>void
+  chat:RoomChat
   invite:()=>void
 }
 
@@ -59,12 +75,17 @@ const digits=(s:string)=>(s.normalize('NFKC').split('#room=').at(-1)??'').replac
 const nickname=(s:string)=>Array.from(s).slice(0,8).join('')
 const routeName={direct:'直连',domestic:'华为',relay:hasGobe()?'备用':'中转',lan:'局域网'}
 
+function mayManage(s:RoomViewState){
+  return s.kind==='private'&&s.self===s.manager&&!!s.vote?.eligible&&!s.vote.active
+}
+
 function rosterSlot(previews:Map<HTMLElement,()=>void>){
   const slot=document.createElement('li')
   slot.className='room-slot'
   slot.innerHTML=`
     <div class="room-thumb" aria-hidden="true"></div>
     <button class="room-avatar">
+      <img class="room-face" alt="">
       <span class="room-driver"><bdi></bdi><span>我</span></span>
       <span class="room-state"><b></b><small></small></span>
       <span class="room-model"></span>
@@ -73,9 +94,25 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
   const thumb=item('.room-thumb'),name=item('bdi'),me=item('.room-driver span')
   const model=item('.room-model'),status=item('.room-state b'),signal=item('.room-state small')
   const badge=slot.querySelector<HTMLButtonElement>('.room-avatar')!
+  const face=item('.room-face') as HTMLImageElement
   let car='',card=''
   let position:ReturnType<typeof gridPosition>|undefined
+  let speaker:number|undefined,fade:number|undefined
+  function clearPop(){
+    clearTimeout(fade)
+    slot.querySelector('.crew-pop')?.remove()
+  }
+  function react(emoji:number){
+    clearPop()
+    const pop=document.createElement('span')
+    pop.className='crew-pop'
+    pop.innerHTML=helmet(emoji)
+    slot.append(pop)
+    fade=window.setTimeout(clearPop,2500)
+  }
   function clear(){
+    clearPop()
+    speaker=undefined
     if(!position)return
     position=undefined
     previews.delete(slot)
@@ -84,10 +121,15 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
     name.textContent=model.textContent=''
     badge.onclick=null
   }
-  function update(p:Member|undefined,self:number,index:number,count:number,localIndex:number){
+  function update(p:Member|undefined,self:number,index:number,count:number,localIndex:number,manager?:number){
     slot.classList.toggle('empty',!p)
     if(!p)return clear()
+    if(speaker!==p.id||!p.online)clearPop()
+    speaker=p.id
     const mine=p.id===self
+    const avatar=social.avatar(p.avatar)
+    if(face.src!==avatar)face.src=avatar
+    slot.classList.toggle('manager',p.id===manager)
     slot.classList.toggle('mine',mine)
     slot.classList.toggle('owner',p.id===0)
     slot.classList.toggle('ready',p.ready)
@@ -99,6 +141,7 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
       slot.style.top=bay[1]+'%'
       slot.style.width=bay[2]+'%'
       slot.style.zIndex=String(bay[1])
+      slot.classList.toggle('back-row',bay[1]<50)
     }
     const uid=p.uid??''
     badge.disabled=!uid||!social.state.available
@@ -116,7 +159,7 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
       thumb.replaceChildren()
       const {paint,kit}=p
       previews.set(slot,()=>{
-        const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(380,Math.max(250,innerWidth*.25))
+        const width=mine?Math.min(690,Math.max(390,innerWidth*.48)):Math.min(540,Math.max(250,innerWidth*bay[2]/100))
         try{
           // The local car is drawn first and at a higher resolution. Borrow a
           // matching, mounted snapshot instead of re-rendering identical cars.
@@ -126,7 +169,7 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
           let canvas:HTMLCanvasElement
           if(source){
             canvas=document.createElement('canvas')
-            canvas.width=Math.min(source.width,Math.round(width*Math.min(2,Math.max(1,devicePixelRatio))))
+            canvas.width=Math.min(source.width,Math.round(width*Math.min(2,Math.max(1.5,devicePixelRatio))))
             canvas.height=Math.round(canvas.width*source.height/source.width)
             canvas.getContext('2d')!.drawImage(source,0,0,canvas.width,canvas.height)
           }else canvas=carThumbnail(v.id,paint,kit,Math.round(width))
@@ -138,7 +181,7 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
     }
     if(name.textContent!==p.name)name.textContent=p.name
     me.hidden=!mine
-    const note=!p.online?'已掉线':p.id===0?'房主':p.ready?'已准备':'未准备'
+    const note=!p.online?'已掉线':p.id===0?'房主':p.id===manager?'管理':p.ready?'已准备':'未准备'
     if(status.textContent!==note)status.textContent=note
     // Each measurement is between this driver and the host. Keep it visible
     // on our own car too, but never invent a route or a zero RTT for the host.
@@ -153,7 +196,7 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
     badge.title=label
     badge.setAttribute('aria-label',label+(badge.disabled?'':' · 查看车手名片'))
   }
-  return {slot,update,clear}
+  return {slot,update,clear,react,clearPop}
 }
 export function createRoomView(actions:RoomActions){
   const mode=networkMode()
@@ -173,6 +216,8 @@ export function createRoomView(actions:RoomActions){
         <button id="roomLeave" class="show-back" aria-label="返回"><svg viewBox="0 0 32 32"><path d="M25 4H15L4 16l11 12h10L14 16Z"/><path d="M28 16H4M15 5 4 16l11 11"/></svg></button>
         <h2 id="roomTitle">游戏大厅</h2>
         <div class="room-occupancy" hidden><b></b><small class="room-lan"></small></div>
+        <button id="roomPlay" aria-label="切换玩法" hidden>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h21l-5-5m7 19H6l5 5M25 9l-5 5M6 23l5-5"/></svg>切换玩法</button>
         <div class="room-mode"><i></i><span></span></div>
         <button id="roomPair" hidden>手机辅助</button>
         <button id="roomNetwork">${lan?'局域网帮助':'网络诊断'} <span>›</span></button>
@@ -232,13 +277,11 @@ export function createRoomView(actions:RoomActions){
       </section>
       <div class="room-actions" hidden>
         <button id="roomCar" aria-label="更换赛车" title="更换赛车"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#carIcon"/></svg></button>
-        <button id="roomChat" aria-label="快捷语" title="快捷语" aria-haspopup="dialog">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25C-2 19 1 4 16 4c17 0 18 22 0 22l-8 4Z"/><path d="M10 15h.1m6 0h.1m6 0h.1" stroke-width="3.5"/></svg>
-        </button>
         <button id="roomFriends">
           <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="10" r="6"/><path d="M18 28H2c0-9 8-13 16-9m7-1v11m-5-6h10"/></svg>
           邀请好友
         </button>
+        <button id="roomUnready" hidden>取消准备</button>
         <button id="roomReady" class="show-race">${arrows}<span></span></button>
         <button id="roomStart" class="show-race">${arrows}<span>开始比赛</span></button>
         <button id="roomExitQuick">退出匹配</button>
@@ -253,10 +296,6 @@ export function createRoomView(actions:RoomActions){
       <div id="roomBubble" role="status" hidden><bdi></bdi><span></span></div>
     </div>
     <div class="show-portrait">请横屏进入游戏大厅</div>
-    <dialog class="room-prompt" id="roomPhrases" aria-label="快捷语">
-      <header><h3>快捷语</h3><button id="roomChatClose" aria-label="关闭快捷语">×</button></header>
-      <section>${phrases.map((text,i)=>`<button data-phrase="${i}">${text}</button>`).join('')}</section>
-    </dialog>
     <dialog class="room-prompt" id="pairPanel" aria-label="手机辅助">
       <h3>手机辅助联机</h3>
       <p id="pairStatus" role="status"></p>
@@ -323,7 +362,7 @@ export function createRoomView(actions:RoomActions){
     previewFrame=undefined
   }
   function canPreview(){
-    return previews.size && dialog.open && dialog.dataset.screen==='room' && !document.hidden && !portrait.matches
+    return previews.size && dialog.open && dialog.dataset.screen==='room' && !state?.mahjong.view && !document.hidden && !portrait.matches
   }
   function drawPreview(){
     previewFrame=undefined
@@ -410,38 +449,47 @@ export function createRoomView(actions:RoomActions){
   pair.onclose=()=>{if(!assisted())unpair()}
   window.addEventListener('pagehide',unpair)
   const scan=get<HTMLDialogElement>('#roomScan')
-  const chat=get<HTMLDialogElement>('#roomPhrases')
+  let unmountChat:(()=>void)|undefined
   const bubble=get('#roomBubble')
   const fallback=get<HTMLInputElement>('.room-prompt input')
   let state:RoomViewState|undefined
-  let scene:CourseId|'bridge-grid'|undefined
+  let scene:CourseId|'bridge-grid'|'park'|undefined
   let timer:number|undefined
   let bubbleTimer:number|undefined
 
-  function say(id:number,index:number){
-    if(state?.screen!=='room'||!Number.isInteger(index)||!phrases[index])return
-    const speaker=state.players.find(m=>m.id===id)
-    if(!speaker)return
-    window.clearTimeout(bubbleTimer)
-    get('#roomBubble bdi').textContent=speaker.name
-    get('#roomBubble span').textContent=phrases[index]
-    bubble.hidden=false
-    bubbleTimer=window.setTimeout(()=>{bubble.hidden=true},3000)
+  const parkHome=mountPark(dialog,name,code,enter,()=>actions.park(false),digits)
+  const summary=parkChat(dialog,actions.chat)
+  const track=trackActivities(social)
+
+  function mountChat(){
+    unmountChat=mountRoomChat(get('.show-safe'),actions.chat,line=>{
+      summary.refresh()
+      if(state?.screen!=='room')return
+      if(!line){
+        window.clearTimeout(bubbleTimer)
+        bubble.hidden=true
+        slots.forEach(slot=>slot.clearPop())
+        return
+      }
+      const {id,post,name}=line
+      if('emoji' in post){
+        const i=state.players.findIndex(p=>p.id===id)
+        slots[i]?.react(post.emoji)
+      }else if('index' in post){
+        window.clearTimeout(bubbleTimer)
+        get('#roomBubble bdi').textContent=name
+        get('#roomBubble span').textContent=phrases[post.index]
+        bubble.hidden=false
+        bubbleTimer=window.setTimeout(()=>{bubble.hidden=true},2700)
+      }
+    })
   }
   function clearChat(){
+    summary.show(false)
     window.clearTimeout(bubbleTimer)
     bubble.hidden=true
-    if(chat.open)chat.close()
-  }
-  button('ChatClose').onclick=()=>chat.close()
-  button('Chat').onclick=()=>chat.showModal()
-  chat.querySelectorAll<HTMLButtonElement>('[data-phrase]').forEach((btn,i)=>{
-    btn.onclick=()=>{chat.close();actions.say(i)}
-  })
-  chat.onclick=e=>{
-    if(e.target!==chat)return
-    const rect=chat.getBoundingClientRect()
-    if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)chat.close()
+    unmountChat?.()
+    unmountChat=undefined
   }
 
   function invite(){
@@ -463,6 +511,8 @@ export function createRoomView(actions:RoomActions){
       else if(s.kind==='quick')hint=s.countdown?'已匹配，准备发车':'等待其他车手加入'
       else if(host&&s.rematch)hint='已准备 '+s.players.filter(p=>p.ready).length+'/'+s.players.length+' · 全员准备后自动发车'
       else if(s.kind==='public' && host && s.players.length<2)hint='公开房间已创建，等待车手加入'
+      else if(s.self===s.manager&&!s.vote?.eligible)hint='等待好友回房或更新版本后恢复管理'
+      else if(mayManage(s))hint=canLaunch(s)?'全员已准备，可以代为发车':'已获委任，可选赛道和发车'
       else if(host)hint=s.players.length<2?(shareURL?'复制链接，邀请好友加入':'点击房间码复制，邀请好友加入'):
         s.players.some(p=>p.id!==0 && !p.ready)?'等待其他车手准备':'全员已准备，可以出发！'
       else hint=s.players.find(p=>p.id===s.self)?.ready?'等待房主开始比赛':'准备后由房主发车'
@@ -564,12 +614,14 @@ export function createRoomView(actions:RoomActions){
       ask('离开会解散房间，其他车手也会退出。')
     }else actions.leave()
   }
-  button('Leave').onclick=leave
+  const tableView=mountTableView(dialog,actions.table,leave,notice,rounds=>actions.mahjong({op:'start',rounds}))
+  const tiles=mahjongTable(actions.mahjong,actions.leave,false,actions.chat,()=>tableView.pick())
+  button('Leave').onclick=()=>{if(!tableView.cancel())leave()}
   button('ExitQuick').onclick=leave
   button('Cancel').onclick=leave
   button('Copy').onclick=()=>copy(false)
   button('Invite').onclick=()=>copy(true)
-  dialog.oncancel=e=>{e.preventDefault();leave()}
+  dialog.oncancel=e=>{e.preventDefault();if(!tableView.cancel())leave()}
   dialog.onkeydown=e=>e.stopPropagation()
 
   name.oninput=e=>{
@@ -625,7 +677,7 @@ export function createRoomView(actions:RoomActions){
   }
 
   function cycle(direction:number){
-    if(state?.screen!=='room'||state.self!==0||state.kind==='quick')return
+    if(state?.screen!=='room'||(state.self!==0&&!mayManage(state))||state.kind==='quick')return
     const {course,laps}=state
     const i=tracks.findIndex(t=>t.id===course)
     actions.config(tracks[(i+direction+tracks.length)%tracks.length].id,laps)
@@ -633,8 +685,9 @@ export function createRoomView(actions:RoomActions){
   button('Prev').onclick=()=>cycle(-1)
   button('Next').onclick=()=>cycle(1)
   laps.forEach((b,i)=>b.onclick=()=>{
-    if(state?.screen==='room' && state.self===0 && state.kind!=='quick' && state.laps!==i+1)actions.config(state.course,i+1)
+    if(state?.screen==='room' && (state.self===0||mayManage(state)) && state.kind!=='quick' && state.laps!==i+1)actions.config(state.course,i+1)
   })
+  button('Unready').onclick=()=>actions.ready(false)
   button('Ready').onclick=()=>{
     if(state?.screen!=='room' || state.self===0)return
     const {self,players}=state
@@ -649,20 +702,22 @@ export function createRoomView(actions:RoomActions){
     if(s.sealed&&scan.open)scan.close()
     if(s.sealed&&prompt.open&&!fallback.hidden)prompt.close()
     const host=s.self===0 && !quick
+    const manager=mayManage(s)
+    const control=host||manager
     const isReady=!host && !!s.players.find(p=>p.id===s.self)?.ready
     const current=tracks.find(t=>t.id===s.course)??tracks[0]
     get('#roomCopy strong').textContent=s.code
     button('Copy').setAttribute('aria-description','房间码 '+s.code)
     const count=s.players.length
     const localIndex=s.players.findIndex(p=>p.id===s.self)
-    slots.forEach((slot,i)=>slot.update(s.players[i],s.self,i,count,localIndex))
+    slots.forEach((slot,i)=>slot.update(s.players[i],s.self,i,count,localIndex,s.manager))
     get('.room-occupancy b').textContent=count+'/'+capacity
     button('Friends').hidden=quick||!!s.sealed
     button('Friends').disabled=count>=capacity
-    get('.room-course').classList.toggle('guest',!host)
-    button('Prev').hidden=button('Next').hidden=!host
-    get('.room-laps').hidden=!host
-    get('.room-guest-laps').hidden=host
+    get('.room-course').classList.toggle('guest',!control)
+    button('Prev').hidden=button('Next').hidden=!control
+    get('.room-laps').hidden=!control
+    get('.room-guest-laps').hidden=control
     get('.room-guest-laps').textContent=s.laps+' 圈'
     laps.forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===s.laps)))
     if(get('.room-route h3').textContent!==current.name){
@@ -673,13 +728,14 @@ export function createRoomView(actions:RoomActions){
       stars.innerHTML=Array.from({length:6},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
     }
     const start=button('Start'),auto=host&&!!s.rematch
-    start.hidden=!host
-    start.disabled=!auto&&!canLaunch(s)
+    const delegated=manager&&isReady
+    start.hidden=!host&&!delegated
+    button('Unready').hidden=!delegated
+    start.disabled=!!s.vote?.active||!auto&&!canLaunch(s)
     start.toggleAttribute('data-rematch',auto)
     const caption=get('#roomStart span'),action=auto?'取消发车':'开始比赛'
     if(caption.textContent!==action)caption.textContent=action
-    button('Ready').hidden=host||quick
-    button('Car').hidden=quick
+    button('Ready').hidden=host||quick||delegated
     button('ExitQuick').hidden=!quick
     const countdown=get('.room-countdown')
     countdown.hidden=!quick
@@ -695,8 +751,14 @@ export function createRoomView(actions:RoomActions){
     if(title.textContent!==label)title.textContent=label
     const online=!!s.players.find(p=>p.id===s.self)?.online
     button('Ready').disabled=!online
+    button('Car').hidden=quick||delegated
     button('Car').disabled=isReady||!online
-    button('Chat').disabled=!online
+    summary.show(!!s.park&&s.kind==='private'&&!s.mahjong.view&&!s.table.board)
+    if(s.mahjong.view){if(unmountChat)clearChat();return}
+    if(!unmountChat)mountChat()
+    get('#crewChat').querySelectorAll<HTMLInputElement|HTMLButtonElement>('button,input').forEach(b=>{
+      if(b.disabled===online)b.disabled=!online
+    })
   }
 
   function show(s:RoomViewState){
@@ -704,7 +766,8 @@ export function createRoomView(actions:RoomActions){
     const busy=s.screen==='busy'||matching
     // Keep the same DOM between ping updates so input selection and focus
     // (including any garage dialog above this one) survive roster changes.
-    const changed=s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
+    const park=s.screen==='home'&&!!s.park&&!busy
+    const changed=s.park!==state?.park || s.screen!==state?.screen || s.kind!==state?.kind || matching!==dialog.hasAttribute('data-queued')
     if(changed || state?.message!==s.message)clearNotice()
     if(changed){
       if(!room&&state?.screen==='room')slots.forEach(slot=>slot.clear())
@@ -713,17 +776,19 @@ export function createRoomView(actions:RoomActions){
       for(const modal of [prompt,scan,guide,pair,consent])if(modal.open)modal.close()
       dialog.dataset.screen=busy?'busy':s.screen
       dialog.toggleAttribute('data-queued',matching)
-      get('#roomTitle').textContent=matching||room&&s.kind==='quick'?'快速匹配':
-        room?s.kind==='private'?'好友房间':'公开房间':'游戏大厅'
+      dialog.toggleAttribute('data-park',park)
+      dialog.toggleAttribute('data-private',room&&s.kind==='private')
+      get('#roomTitle').textContent=park?'好友乐园':matching||room&&s.kind==='quick'?'快速匹配':
+        room?s.kind==='private'?(s.park?'好友休闲房':'好友房间'):'公开房间':'游戏大厅'
       const back=button('Leave')
       back.title=room?'退出房间':'返回'
       back.setAttribute('aria-label',back.title)
       back.hidden=busy
-      get('.room-mode').hidden=room||busy
+      get('.room-mode').hidden=room||busy||park
       get('.room-occupancy').hidden=!room
-      button('Network').hidden=room||busy
-      button('Pair').hidden=room||busy||mode!=='lan'
-      get('.room-entry').hidden=room||busy
+      button('Network').hidden=room||busy||park
+      button('Pair').hidden=room||busy||park||mode!=='lan'
+      get('.room-entry').hidden=room||busy||park
       get('.room-privacy').hidden=room||busy
       get('.room-share').hidden=!room||s.kind==='quick'||!!s.sealed
       get('.room-grid').hidden=get('.room-actions').hidden=!room
@@ -734,15 +799,18 @@ export function createRoomView(actions:RoomActions){
         name.value=nickname(s.name||'车手'+(1000+Math.floor(Math.random()*9000)))
         code.value=digits(s.code)
       }
+      parkHome(park)
       if(!state)target.value=s.quickCourse
     }
     state={...s}
-    const course=room?(s.course==='bridge'?'bridge-grid':s.course):matching && s.quickCourse!=='any'?s.quickCourse:'bridge'
+    track(room&&s.kind==='private'?s:undefined)
+    const course=park?'park':room?(s.course==='bridge'||s.park&&s.kind==='private'?'bridge-grid':s.course):matching && s.quickCourse!=='any'?s.quickCourse:'bridge'
     if(scene!==course){
       scene=course
       dialog.dataset.scene=course
-      artwork.src=course==='bridge-grid'?bridgeGrid:scenes[course]
+      artwork.src=course==='park'?lounge:course==='bridge-grid'?bridgeGrid:scenes[course]
     }
+    tableView.update(s)
     if(room)renderRoom(s)
     else if(matching){
       const elapsed=Math.floor(s.queued)
@@ -760,22 +828,29 @@ export function createRoomView(actions:RoomActions){
       const modeLabel=lan?'局域网':'联机竞速'
       const population=d.sleeping?'大厅已暂停':online?'大厅 '+d.online+' 人':d.status==='connecting'?'大厅连接中':'大厅离线'
       get('.room-mode span').textContent=s.companion?'公网好友房':modeLabel+' · '+population
-      get('.room-privacy').textContent='公开房间会展示房主昵称。'+(lan?'仅与同一 Wi-Fi 的可信好友联机，局域网使用明文连接。':
+      get('.room-privacy').textContent=(park?'':'公开房间会展示房主昵称。')+(lan?'仅与同一 Wi-Fi 的可信好友联机，局域网使用明文连接。':
         s.relay?'当前由服务器中转比赛数据。':relayHost()?'直连时双方可见网络地址。房主向中转登记房号，直连失败时由中转转发比赛数据。':'匹配或加入时可能与其他车手直连，对方可见你的网络地址。')
       if(s.companion)get('.room-privacy').textContent='公网直连时好友可见辅助手机的网络地址。只向可信好友发送游戏邀请。'
       button('Public').disabled=button('Quick').disabled=!online||!!s.companion
       button('Refresh').disabled=d.status==='connecting'&&!d.sleeping
-      renderList(d)
+      if(!park)renderList(d)
     }
     if(timer===undefined)status()
     if(!dialog.open){
       document.body.append(dialog)
       dialog.showModal()
     }
+    if(changed&&park)dialog.dispatchEvent(new Event('lumen:park-open',{bubbles:true}))
+    tiles.update(room&&s.kind==='private'?s.mahjong:undefined,
+      s.mahjong.ids.map((id,i)=>s.players.find(p=>p.id===id)?.avatar??i),s.players.find(p=>p.id===s.self)?.online===true)
     schedulePreviews()
     if(changed && busy)button('Cancel').focus({preventScroll:true})
   }
   function hide(leaving=false){
+    parkHome(false)
+    track()
+    tiles.update()
+    tableView.update()
     stopPreviews()
     clearNotice()
     clearChat()
@@ -786,5 +861,5 @@ export function createRoomView(actions:RoomActions){
     dialog.remove()
     state=undefined
   }
-  return {show,hide,say,confirmRoute}
+  return {show,hide,confirmRoute}
 }

@@ -13,7 +13,7 @@ if(relayOrigin && (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(relayOrigin)||new
   throw new Error('LUMEN_RELAY_ORIGIN must be an HTTPS origin without credentials or a path')
 }
 let inline = relayOrigin?html.replace('<head>',`<head>\n<meta name="lumen-relay" content="${relayOrigin}">`):html
-for(const name of ['style','bindings','touch-editor','showroom','workshop','room','training','social-view','social-results','rank-view','medal-view','medal-result','audio-view','race-film','marina','trial-result']){
+for(const name of ['style','bindings','touch-editor','showroom','workshop','room','gomoku-board','table-view','training','social-view','social-results','rank-view','medal-view','medal-result','audio-view','race-film','marina','practice','mahjong-art','mahjong','mahjong-chat','mahjong-gesture','trial-result','park']){
   const css=await readFile('src/'+name+'.css','utf8')
   inline=inline.replace('<link rel="stylesheet" href="./src/'+name+'.css">',()=>'<style>'+css+'</style>')
 }
@@ -34,13 +34,15 @@ const relay=await build({
   external:['bufferutil','utf-8-validate'],
   banner:{js:"import {createRequire as createBundleRequire} from 'node:module';const require=createBundleRequire(import.meta.url);"}
 })
-const help=`逐光环线 · 局域网好友竞速
+const help=`逐光环线 · 局域网好友竞速与休闲房
 
 1. 在一台已安装 Node.js 24 或更新版本的电脑上完整解压本目录。
 2. Windows 双击「手机试玩.cmd」。其他系统在此目录运行 node phone.mjs。
 3. 电脑和手机连接同一可信局域网，所有人都打开窗口显示的地址。
-4. 一人点「赛事选择」里的「联机竞速」创建房间，其他人扫描房间二维码或输入六位房间号，加入并准备。
-5. 比赛期间保持电脑和窗口开启。退出时关闭窗口或按 Ctrl+C。
+4. 一人点「赛事选择 → 联机竞速 → 创建好友房」，其他人扫描房间二维码或输入六位房间号加入。
+5. 好友到齐后，房主点「切换玩法 → 麻将 → 开始牌局」。支持 1 至 4 人，电脑补齐空位。
+   也可以切换到五子棋邀请对手，或让好友准备后直接开始竞速。
+6. 游戏期间保持电脑和窗口开启。退出时关闭窗口或按 Ctrl+C。
 
 无需公网。请勿做端口映射。若无法访问，检查是否使用访客网络、是否启用了设备隔离，
 以及电脑防火墙是否允许 Node.js 在专用网络使用 TCP 4177。

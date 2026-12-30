@@ -24,7 +24,7 @@ export function bedGain(scene:Scene,drift:boolean,boost:boolean){
   return .20*(drift&&boost?.48:drift?.58:boost?.68:1)
 }
 
-async function decode(ctx:AudioContext,url:string){
+export async function decode(ctx:BaseAudioContext,url:string){
   let bytes:ArrayBuffer
   if(url.startsWith('data:')){
     // The portable file and LAN package are self-contained even on file://.

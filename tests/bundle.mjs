@@ -21,7 +21,7 @@ assert.match(html,/官方幽灵/)
 assert.match(html,/2009 Kazuhiko Arase/)
 assert.doesNotMatch(html,/<(?:script|link|img)\s[^>]*\b(?:src|href)=["'](?!data:)/i)
 assert.doesNotMatch(html,/url\(["']?(?:https?:|\.?\.?\/)/i)
-for(const name of ['marina','sky','sunset-studio','bridge-grid']){
+for(const name of ['marina','sky','sunset-studio','bridge-grid','mahjong-felt','mahjong-zimo','mahjong-long','mahjong-dragon','mahjong-panda','park-lounge','park-tiles','park-coast','park-profile','park-panda']){
   const texture=await readFile(new URL('../src/assets/'+name+'.webp',import.meta.url))
   assert.ok(html.includes('data:image/webp;base64,'+texture.toString('base64')),'missing texture '+name)
 }
@@ -35,10 +35,10 @@ for(const {id} of tracks){
   previews+=thumb.length
 }
 assert.ok(previews<400*1024,'course list should fit in the size of a single background')
-assert.equal((html.match(/data:audio\/mpeg;base64,/g)??[]).length,2,'expected one embedded copy of each music track')
-for(const name of ['coastline','overdrive']){
+assert.equal((html.match(/data:audio\/mpeg;base64,/g)??[]).length,4,'expected two embedded music tracks and two voice sprites')
+for(const name of ['coastline','overdrive','mahjong-voice','mahjong-calls']){
   const track=await readFile(new URL('../src/assets/'+name+'.mp3',import.meta.url))
-  assert.ok(html.includes('data:audio/mpeg;base64,'+track.toString('base64')),'missing or corrupted music track: '+name)
+  assert.ok(html.includes('data:audio/mpeg;base64,'+track.toString('base64')),'missing or corrupted audio: '+name)
 }
 console.log('Verified portable game assets, license notice and exclusion of development drivers.')
 const files=unzipSync(await readFile(new URL('../dist/lumen-lan.zip',import.meta.url)))

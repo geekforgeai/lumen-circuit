@@ -4,6 +4,7 @@ import type {NetStanding} from './net-race'
 import {scenes} from './showroom'
 import {carThumbnail} from './showroom-model'
 import {social} from './social'
+import {mountRoomChat,type RoomChat} from './room-chat'
 
 type ResultsOptions={
   result:NetStanding[]
@@ -11,6 +12,7 @@ type ResultsOptions={
   course:CourseId
   laps:number
   quick:boolean
+  chat?:RoomChat
   back:()=>void
   again:()=>void
   leave:()=>void
@@ -100,7 +102,7 @@ function standing(driver:NetStanding,place:number,mine:boolean,notify:(s:string)
   return {row,refresh}
 }
 
-export function showSocialResults({result,self,course,laps,quick,back,again,leave}:ResultsOptions){
+export function showSocialResults({result,self,course,laps,quick,back,again,leave,chat}:ResultsOptions){
   const overlay=el('overlay'),panel=el('panel'),content=el('content'),choices=el('choices')
   const rank=result.findIndex(r=>r.id===self)
   const me=result[rank]
@@ -141,6 +143,7 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
       hero.append(rival)
     }
   }catch{/* A lost WebGL context should not prevent the rematch. */}
+  const clearChat=chat?.context().active?mountRoomChat(content,chat):undefined
   const rows=content.querySelector<HTMLElement>('.result-body')!
   const tip=content.querySelector<HTMLElement>('.result-tip')!
   const hint=content.querySelector<HTMLElement>('.result-hint')!
@@ -185,8 +188,8 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
       e.preventDefault()
       if(!e.repeat)back()
     }else if(e.code==='Tab'){
-      const buttons=[...panel.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(b=>b.getClientRects().length)
-      const index=buttons.indexOf(document.activeElement as HTMLButtonElement)
+      const buttons=[...panel.querySelectorAll<HTMLElement>('button:enabled,input:enabled,#crewLog')].filter(b=>b.getClientRects().length)
+      const index=buttons.indexOf(document.activeElement as HTMLElement)
       if(buttons.length){
         e.preventDefault()
         buttons[(index+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true})
@@ -202,6 +205,7 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
     window.removeEventListener('keydown',keydown)
     window.clearTimeout(timer)
     window.clearTimeout(confirmLeave)
+    clearChat?.()
     unsub()
     if(panel.classList.contains('friend-results')){
       overlay.hidden=true

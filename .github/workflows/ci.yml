@@ -30,8 +30,14 @@ jobs:
       - run: npm run verify
       - name: Exercise desktop controls in Chrome
         run: npm run test:browser -- --desktop
+      - name: Check offline Gomoku practice with WebRTC disabled
+        run: npm run test:practice
       - name: Check portable and Makers music, touch controls and playback settings
         run: npm run test:audio
+      - name: Check Friends Park profiles, invitations, chat and touch layout
+        run: npm run test:park
+      - name: Verify four-player voting, reconnection and switching between games
+        run: npm run test:park:vote
       - name: Save the portable game
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -108,6 +114,14 @@ jobs:
         run: npm run test:lobby
       - name: Test friend requests, invitations, rematches and touch interactions
         run: npm run test:social
+      - name: Test private messages, mobile chat and post-race reactions
+        run: npm run test:chat
+      - name: Test private room Gomoku and handoff to racing
+        run: npm run test:gomoku
+      - name: Check offline Sichuan Mahjong and a private table with CPU seats
+        run: npm run test:mahjong
+      - name: Test Mahjong chat, four-player settlement, dealer rotation and takeover
+        run: npm run test:mahjong:four
 
   deploy:
     needs: [verify, driving, multiplayer]

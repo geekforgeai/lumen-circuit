@@ -96,6 +96,21 @@ try{
   console.log('Six ready, three keyboards and three touch screens')
   await shot(host,'grid')
   await shot(players[1],'grid-mobile')
+  // Six concurrent senders must reach every seat, including the sender.
+  const greetings=['你们都到了吗？','来了！','我也到了','准备好了','等你发车','冲！']
+  await all(async(p,i)=>{
+    await p.fill('#crewText',greetings[i])
+    if(i%2)await p.tap('#crewSend')
+    else await p.keyboard.press('Enter')
+  })
+  await all(async(p,i)=>{
+    await p.locator('#crewLog .crew-line').nth(5).waitFor()
+    const lines=await p.locator('#crewLog .crew-line').evaluateAll(rows=>rows.map(row=>[
+      Number(row.dataset.speaker),row.querySelector('span').textContent,row.classList.contains('mine')
+    ]))
+    assert.deepEqual(lines.sort((a,b)=>a[0]-b[0]),greetings.map((msg,id)=>[id,msg,id===i]))
+  })
+  console.log('Verified all 36 deliveries with correct speaker and no duplicates')
   await host.click('#roomStart')
   await all(async(p,i)=>{
     await p.waitForSelector('#race:visible',{timeout:50000})
@@ -123,6 +138,13 @@ try{
     })
   }
   await shot(host,'finish')
+  await players[5].fill('#crewText','一起再跑一圈？')
+  await players[5].tap('#crewSend')
+  await all(async p=>{
+    await p.locator('#crewLog [data-speaker="5"]').filter({hasText:'一起再跑一圈？'}).waitFor()
+    assert.equal(await p.locator('#crewLog .crew-line').count(),1,'pre-race messages must be cleared')
+  })
+  await shot(players[1],'finish-mobile')
   if(repeat){
     // Exercise nine additional start/retire/results cycles in the same room.
     // No clock shortcuts. Measure the mobile JS heap after collection, not GPU memory.

@@ -5,7 +5,7 @@
 <meta name="lumen-lobby" content="https://lumen-circuit-lobby.zjxlink.chatgpt.site">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091637">
-<meta name="application-version" content="0.20.3">
+<meta name="application-version" content="0.25.0">
 <title>逐光环线 · 海岸巡回赛</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
@@ -14,6 +14,8 @@
 <link rel="stylesheet" href="./src/showroom.css">
 <link rel="stylesheet" href="./src/workshop.css">
 <link rel="stylesheet" href="./src/room.css">
+<link rel="stylesheet" href="./src/gomoku-board.css">
+<link rel="stylesheet" href="./src/table-view.css">
 <link rel="stylesheet" href="./src/training.css">
 <link rel="stylesheet" href="./src/social-view.css">
 <link rel="stylesheet" href="./src/social-results.css">
@@ -23,7 +25,13 @@
 <link rel="stylesheet" href="./src/audio-view.css">
 <link rel="stylesheet" href="./src/race-film.css">
 <link rel="stylesheet" href="./src/marina.css">
+<link rel="stylesheet" href="./src/practice.css">
+<link rel="stylesheet" href="./src/mahjong-art.css">
+<link rel="stylesheet" href="./src/mahjong.css">
+<link rel="stylesheet" href="./src/mahjong-chat.css">
+<link rel="stylesheet" href="./src/mahjong-gesture.css">
 <link rel="stylesheet" href="./src/trial-result.css">
+<link rel="stylesheet" href="./src/park.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
@@ -63,6 +71,7 @@
     </div>
     <div class="shortcuts">
       <button id="events" aria-label="赛事选择" aria-haspopup="dialog" aria-controls="eventsMenu"><svg><use href="#trophy"/></svg><span>赛事<i>选择</i></span></button>
+      <button id="park" aria-label="好友乐园" aria-haspopup="dialog"><svg><use href="#people"/></svg><span><i>好友</i>乐园</span></button>
       <button id="chooseCar" aria-label="我的车库" aria-haspopup="dialog"><svg><use href="#carIcon"/></svg><span><i>我的</i>车库</span></button>
     </div>
   </nav>
@@ -126,7 +135,10 @@
   </button>
 </div>
 <dialog id="eventsMenu" class="home-sheet" aria-labelledby="eventsTitle">
-  <header><h2 id="eventsTitle">赛事选择</h2><button data-dismiss aria-label="关闭"><svg viewBox="0 0 32 32"><path d="m6 6 20 20M6 26 26 6"/></svg></button></header>
+  <header><h2 id="eventsTitle">赛事选择</h2>
+    <button id="practice" class="practice-entry" aria-haspopup="dialog"><span class="five-stones" aria-hidden="true"><i></i><i></i></span>五子棋陪练</button>
+    <button id="mahjong" class="practice-entry" aria-haspopup="dialog"><i class="mj-icon" aria-hidden="true">萬</i>四川麻将</button>
+    <button data-dismiss aria-label="关闭"><svg viewBox="0 0 32 32"><path d="m6 6 20 20M6 26 26 6"/></svg></button></header>
   <div id="actions">
     <button id="friends" class="big yellow" title="游戏大厅"><svg><use href="#people"/></svg>联机竞速</button>
     <button id="rankings" class="big"><svg><use href="#trophy"/></svg><span>全服竞速榜</span></button>
@@ -179,7 +191,10 @@
   <p>前十名的比赛操作可下载为幽灵。可在对应榜单撤下成绩和幽灵。普通计时和训练不会上榜。</p>
   <form method="dialog"><button class="big" value="cancel" autofocus>取消</button><button class="big yellow" id="rankAccept" value="yes">同意并开跑</button></form>
 </dialog>
-<div id="portrait"><strong>请横屏驾驶</strong><span>旋转设备，尽享完整赛道视野</span></div>
+<div id="portrait"><strong>请横屏驾驶</strong><span>旋转设备，尽享完整赛道视野</span>
+  <button id="portraitPractice" class="practice-entry" aria-haspopup="dialog"><span class="five-stones" aria-hidden="true"><i></i><i></i></span>竖屏玩五子棋</button>
+  <button id="portraitMahjong" class="practice-entry" aria-haspopup="dialog"><i class="mj-icon" aria-hidden="true">萬</i>四川麻将</button>
+</div>
 <noscript>请启用 JavaScript 后再进入逐光环线。</noscript>
 </main>
 <script type="module" src="./src/main.ts"></script>

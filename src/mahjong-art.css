@@ -1,0 +1,31 @@
+svg.mj-sheet{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+.mj-tile{
+  display:block;position:relative;isolation:isolate;width:100%;height:100%;pointer-events:none;
+  border-radius:12% / 9%;
+  background:linear-gradient(90deg,#0e574b,#15b091 10%,#099b84 80%,#116756 100%);
+  box-shadow:0 1px 2px #00142788,inset 0 -1px #003b37a3
+}
+.mj-tile::before,.mj-tile::after{
+  content:"";position:absolute;inset:0 0 5%;border-radius:inherit
+}
+.mj-tile::before{
+  background:linear-gradient(90deg,#99754d,#eed39f 8%,#d8bd90 85%,#9e7f56)
+}
+.mj-tile::after{
+  bottom:10%;
+  background:linear-gradient(127deg,#fffef9,#fff6e4 37%,#f9eacc 90%,#dfc89d);
+  box-shadow:inset 0 1px 1px #fff,inset 1px 0 1px #fffff8,inset -1px -1px 1px #bca88199
+}
+.mj-tile.mj-back{
+  background:linear-gradient(90deg,#94836c,#f7eacb 8%,#fff4d7 80%,#c8b99e 100%);
+  box-shadow:0 1px 2px #00142780
+}
+.mj-tile.mj-back::before{background:#006657}
+.mj-tile.mj-back::after{
+  background:linear-gradient(135deg,#50ddb8,#05916e 49%,#025e52);
+  box-shadow:inset 0 1px 1px #c5fff5bf,inset -1px -1px 1px #0047398a
+}
+.mj-tile>svg{
+  position:absolute;z-index:1;top:0;left:0;display:block;width:100%;height:90%;
+  stroke:none;stroke-width:1;fill:none;transform:none
+}
