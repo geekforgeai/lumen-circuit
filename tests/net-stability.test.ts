@@ -67,6 +67,24 @@ test('an isolated lost update recovers without a one-frame hop or a rewind from 
   assert.equal(remote().state.s,120,'rejoining after a long gap must cut to the new position')
 })
 
+test('a lost 10 Hz packet spreads visible catch-up across the next interval',()=>{
+  const {tick,remote,send,mine}=link()
+  send(6,6)
+  send(12,12)
+  tick(26)
+  let prev=remote().state.s
+  send(24,24)
+  for(let i=27;i<=32;i++){
+    tick(i)
+    const shown=remote().state.s
+    assert.ok(shown>=prev&&shown-prev<=2,'bounded catch-up per frame: '+(shown-prev))
+    assert.equal(remote().distance,24,'authoritative distance is never smoothed')
+    assert.equal(mine.s,0)
+    prev=shown
+  }
+  assert.equal(prev,29.5)
+})
+
 test('a confirmed remote finish or withdrawal keeps its final pose on repeated snapshots',()=>{
   for(const dnf of [false,true]){
     const {guest,remote,tick,send,packet,track}=link()

@@ -35,6 +35,7 @@ export type RoomViewState=Lobby & {
   network?:string
   companion?:boolean
   sealed?:boolean
+  rematch?:boolean
 }
 type RoomActions={
   assist:(active:boolean)=>void
@@ -55,6 +56,7 @@ type RoomActions={
 
 const digits=(s:string)=>(s.normalize('NFKC').split('#room=').at(-1)??'').replace(/\D/g,'').slice(0,6)
 const nickname=(s:string)=>Array.from(s).slice(0,8).join('')
+const routeName={direct:'直连',domestic:'华为',relay:hasGobe()?'备用':'中转',lan:'局域网'}
 
 function rosterSlot(previews:Map<HTMLElement,()=>void>){
   const slot=document.createElement('li')
@@ -122,13 +124,16 @@ function rosterSlot(previews:Map<HTMLElement,()=>void>){
     me.hidden=!mine
     const note=!p.online?'已掉线':p.id===0?'房主':p.ready?'已准备':'未准备'
     if(status.textContent!==note)status.textContent=note
+    // Each measurement is between this driver and the host. Keep it visible
+    // on our own car too, but never invent a route or a zero RTT for the host.
     const ping=Math.round(p.ping)
-    signal.hidden=mine || !p.online || !Number.isFinite(ping) || ping<=0
-    if(!signal.hidden){
-      if(signal.textContent!==ping+' ms')signal.textContent=ping+' ms'
-      signal.classList.toggle('slow',ping>160)
-    }
-    const label=(mine?'我 · ':'')+p.name+' · '+model.textContent+' · '+note
+    const route=p.route?routeName[p.route]:''
+    const latency=Number.isFinite(ping)&&ping>0?ping+' ms':''
+    const link=p.online&&p.id!==0?[route,latency].filter(Boolean).join(' '):''
+    signal.hidden=!link
+    if(signal.textContent!==link)signal.textContent=link
+    signal.classList.toggle('slow',ping>160)
+    const label=(mine?'我 · ':'')+p.name+' · '+model.textContent+' · '+note+(link?' · '+link:'')
     badge.title=label
     badge.setAttribute('aria-label',label+(badge.disabled?'':' · 查看车手名片'))
   }
@@ -219,7 +224,7 @@ export function createRoomView(actions:RoomActions){
           邀请好友
         </button>
         <button id="roomReady" class="show-race">${arrows}<span></span></button>
-        <button id="roomStart" class="show-race">${arrows}开始比赛</button>
+        <button id="roomStart" class="show-race">${arrows}<span>开始比赛</span></button>
         <button id="roomExitQuick">退出匹配</button>
         <div class="room-countdown" aria-live="polite" hidden></div>
       </div>
@@ -440,6 +445,7 @@ export function createRoomView(actions:RoomActions){
     if(s.screen==='room'){
       if(s.players.some(p=>!p.online))hint='等待车手重新连接'
       else if(s.kind==='quick')hint=s.countdown?'已匹配，准备发车':'等待其他车手加入'
+      else if(host&&s.rematch)hint='已准备 '+s.players.filter(p=>p.ready).length+'/'+s.players.length+' · 全员准备后自动发车'
       else if(s.kind==='public' && host && s.players.length<2)hint='公开房间已创建，等待车手加入'
       else if(host)hint=s.players.length<2?(shareURL?'复制链接，邀请好友加入':'点击房间码复制，邀请好友加入'):
         s.players.some(p=>p.id!==0 && !p.ready)?'等待其他车手准备':'全员已准备，可以出发！'
@@ -650,8 +656,12 @@ export function createRoomView(actions:RoomActions){
       stars.setAttribute('aria-label','赛道难度 '+current.stars+' / 6')
       stars.innerHTML=Array.from({length:6},(_,i)=>i<current.stars?'<i></i>':'<i class="empty"></i>').join('')
     }
-    button('Start').hidden=!host
-    button('Start').disabled=!canLaunch(s)
+    const start=button('Start'),auto=host&&!!s.rematch
+    start.hidden=!host
+    start.disabled=!auto&&!canLaunch(s)
+    start.toggleAttribute('data-rematch',auto)
+    const caption=get('#roomStart span'),action=auto?'取消发车':'开始比赛'
+    if(caption.textContent!==action)caption.textContent=action
     button('Ready').hidden=host||quick
     button('Car').hidden=quick
     button('ExitQuick').hidden=!quick

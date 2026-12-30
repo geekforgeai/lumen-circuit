@@ -51,7 +51,7 @@ export function createRooms(hooks:Hooks){
   let offered:PublicRoutes|undefined
   let lastDomestic=-Infinity,completedRound=-1,finalRetries=0
   const awaitingFinal=new Set<Link>()
-  let retiring=false
+  let retiring=false,rematch=false
   let ticket='',lastPing=0,revision=0
   const loaded=new Set<number>(),guests=new Map<number,Slot>()
   let reported=0
@@ -108,6 +108,7 @@ export function createRooms(hooks:Hooks){
     car(){
       if(kind==='quick')return
       if(phase!=='lobby'||!me()?.online||(!host&&me()?.ready))return
+      if(rematch){rematch=false;show()}
       hooks.garage(()=>{
         if(phase!=='lobby')return
         if(host){
@@ -124,9 +125,12 @@ export function createRooms(hooks:Hooks){
       publish()
     },
     ready(ready){
-      if(kind!=='quick'&&!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision})
+      if(kind!=='quick'&&!host&&phase==='lobby'&&me()?.online)upstream?.send({t:'ready',ready,revision,round})
     },
-    start(){if(kind!=='quick')startRace()}
+    start(){
+      if(rematch){rematch=false;show()}
+      else if(kind!=='quick')startRace()
+    }
   })
   function chat(id:number,index:unknown){
     const sender=member(id)
@@ -150,6 +154,7 @@ export function createRooms(hooks:Hooks){
   })
   function startRace(){
     if(!host||phase!=='lobby'||!canLaunch(lobby))return
+    rematch=false
     round++;loaded.clear();finalState=undefined;awaitingFinal.clear()
     broadcast({t:'load',round,lobby})
     void load()
@@ -196,7 +201,7 @@ export function createRooms(hooks:Hooks){
     const label=(route?:Route)=>route==='domestic'?'华为国内中转':route==='relay'?'服务器中转':route==='direct'?'玩家直连':''
     const network=host?(active.size>1?'混合联机':active.size?label([...active][0]):
       routes.size===3?'三条线路':routes.size===2?'双通道':label([...routes][0])):label(upstream?.route)
-    view.show({...lobby,companion,sealed,network,code,self,name,message,kind,quickCourse,countdown,queued,
+    view.show({...lobby,rematch,companion,sealed,network,code,self,name,message,kind,quickCourse,countdown,queued,
       directory:directory.state,relay:!!onlineHost(),screen:phase==='lobby'?'room':phase==='home'?'home':'busy'})
   }
   function broadcast(p:Packet){
@@ -212,9 +217,11 @@ export function createRooms(hooks:Hooks){
     show()
   }
   function resetReady(){
+    rematch=false
     for(const p of lobby.players)p.ready=p.id===0
   }
   function clear(){
+    rematch=false
     lastChat.clear()
     stop?.();stop=undefined
     clearInterval(watch)
@@ -360,6 +367,7 @@ export function createRooms(hooks:Hooks){
     const id=known?.[0]??Array.from({length:capacity-1},(_,i)=>i+1).find(i=>!member(i))!
     const person=player(p.p,id)
     if(!person)return reject(link,'invalid')
+    rematch=false
     const old=known?.[1].link
     guests.set(id,{key:p.key,link,offlineAt:0,pingAt:0})
     old?.close()
@@ -374,6 +382,9 @@ export function createRooms(hooks:Hooks){
       }
     }
     else lobby.players.push({...person,ready:kind==='quick',online:true,ping:0})
+    const seat=member(id)!
+    seat.route=companion?'direct':networkMode()==='lan'?'lan':link.route??(onlineHost()?'relay':'direct')
+    seat.ping=0
     lobby.players.sort((a,b)=>a.id-b.id)
     welcome(link,id,!!known)
     message=''
@@ -390,7 +401,9 @@ export function createRooms(hooks:Hooks){
     if(!slot||!p)return
     const old=slot.link
     slot.link=undefined;slot.offlineAt=now()
+    rematch=false
     p.online=p.ready=false
+    delete p.route
     if(quit){
       old?.close()
       if(phase==='race'){game?.retire(id);slot.key=''}
@@ -437,10 +450,13 @@ export function createRooms(hooks:Hooks){
     if(phase==='lobby'||phase==='results'){
       if(kind==='quick')return
       if(p.t==='ready'&&typeof p.ready==='boolean' && revision===p.revision){
-        m.ready=p.ready;publish()
+        if(p.round!==undefined&&p.round!==round)return
+        m.ready=p.ready
+        if(rematch&&canLaunch(lobby))startRace()
+        else publish()
       }else if(p.t==='car'&&!m.ready){
         const next=player(p.p,id)
-        if(next){m.car=next.car;m.paint=next.paint;m.kit=next.kit;publish()}
+        if(next){rematch=false;m.car=next.car;m.paint=next.paint;m.kit=next.kit;publish()}
       }
       return
     }
@@ -461,7 +477,9 @@ export function createRooms(hooks:Hooks){
   }
   function guestPacket(p:Packet){
     if(p.t==='say'&&typeof p.id==='number'){chat(p.id,p.index);return}
-    if(p.t==='resumeRoom'&&upstream?.route==='domestic'&&self>0){
+    // A host may already have admitted the seat even if its first welcome
+    // was lost. Reply on the selected GOBE link with the original ticket.
+    if(p.t==='resumeRoom'&&upstream?.route==='domestic'&&(self>0||phase==='connecting')){
       if(typeof p.challenge==='string'&&/^[a-f0-9]{32}$/.test(p.challenge))
         upstream.send({t:'join',v:roomVersion,key:ticket,match:groupKey(upstream),p:myInfo(),resume:p.challenge})
       return
@@ -758,10 +776,12 @@ export function createRooms(hooks:Hooks){
   function waitingForRoom(){return phase==='connecting'}
   function again(){
     if(phase!=='results'||kind==='quick')return
+    // Only the host can arm a rematch, and only by explicitly choosing it.
+    // Any change to this grid or race cancels the pending launch.
+    rematch=host&&lobby.players.length>1&&lobby.players.every(p=>p.online)
     back()
-    // A guest can opt into another race. Never ready the other seats.
-    if(!host)upstream?.send({t:'ready',ready:true,revision})
-    else if(canLaunch(lobby))startRace()
+    if(!host)upstream?.send({t:'ready',ready:true,revision,round})
+    else if(rematch&&canLaunch(lobby))startRace()
   }
   return {open,back,leave,retire,join,hostInvitation,again,toDirectory,
     get race(){return phase==='race'?game:undefined},

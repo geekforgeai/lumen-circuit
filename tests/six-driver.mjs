@@ -15,6 +15,16 @@ site.port=String(server.service.address().port)
 origins.add(site.origin)
 const names=['海风','赤隼','青柠','潮汐','辉刃','夜航']
 const faults=[],players=[]
+const repeat=process.argv.includes('--repeat')
+const heap=[]
+async function memory(p){
+  const c=await p.context().newCDPSession(p)
+  try{
+    await c.send('HeapProfiler.collectGarbage')
+    const {usedSize}=await c.send('Runtime.getHeapUsage')
+    return Math.round(usedSize/1048576*10)/10
+  }finally{await c.detach()}
+}
 let browser
 async function player(i){
   const touch=i%2===1
@@ -30,6 +40,20 @@ async function player(i){
     if(!/^https?:$/.test(url.protocol)||url.origin===site.origin)return r.continue()
     faults.push('Unexpected external request')
     return r.abort()
+  })
+  if(repeat)await p.addInitScript(()=>{
+    // Count new game renderers, excluding thumbnails, garage and menu canvases.
+    const original=HTMLCanvasElement.prototype.getContext
+    const contexts=new WeakSet()
+    window.worldContexts=0
+    HTMLCanvasElement.prototype.getContext=function(...args){
+      const result=original.apply(this,args)
+      if(result&&this.id==='world'&&!contexts.has(result)){
+        contexts.add(result)
+        window.worldContexts++
+      }
+      return result
+    }
   })
   await p.goto(site.href)
   await homeAction(p,'#assist')
@@ -64,10 +88,14 @@ try{
   await all(async p=>{
     await p.locator('.room-slot.ready').nth(4).waitFor()
     assert.equal(await p.locator('.room-slot:not(.empty)').count(),6)
+    const routes=await p.locator('.room-slot:not(.empty):not(.owner) .room-state small').allTextContents()
+    assert.equal(routes.length,5)
+    for(const label of routes)assert.match(label,/中转/)
     for(const name of names)assert.ok((await p.locator('.room-grid').textContent()).includes(name))
   })
   console.log('Six ready, three keyboards and three touch screens')
   await shot(host,'grid')
+  await shot(players[1],'grid-mobile')
   await host.click('#roomStart')
   await all(async(p,i)=>{
     await p.waitForSelector('#race:visible',{timeout:50000})
@@ -95,7 +123,47 @@ try{
     })
   }
   await shot(host,'finish')
-  await all(p=>p.click('#resultBack'))
+  if(repeat){
+    // Exercise nine additional start/retire/results cycles in the same room.
+    // No clock shortcuts. Measure the mobile JS heap after collection, not GPU memory.
+    const phone=players[1]
+    heap.push(await memory(phone))
+    for(let n=2;n<=10;n++){
+      await host.click('#resultAgain')
+      await host.waitForSelector('#roomStart[data-rematch]')
+      const since=performance.now()
+      await Promise.all(players.slice(1).map(p=>p.click('#resultAgain')))
+      await all(p=>p.waitForSelector('#race:visible'))
+      console.log('Rematch',n,Math.round(performance.now()-since),'ms from ready to visible')
+      await all(async(p,i)=>{
+        if(i%2===0)await p.keyboard.down('ArrowUp')
+        await p.waitForFunction(()=>Number(document.querySelector('#km').textContent)>40)
+        if(i%2===0)await p.keyboard.up('ArrowUp')
+        assert.equal(await p.locator('#map [data-racer]').count(),7)
+        assert.equal(await p.evaluate(()=>window.worldContexts),1)
+        assert.ok(await p.isHidden('#spectate'))
+      })
+      const retire=async p=>{
+        await p.click('#pauseRace')
+        await p.locator('#choices button').filter({hasText:'退出比赛'}).click()
+      }
+      await retire(phone)
+      await phone.tap('#spectate')
+      const label=phone.locator('#tip').filter({hasText:'观战'})
+      await label.waitFor()
+      const first=await label.textContent()
+      await phone.tap('#switchRacer')
+      await phone.waitForFunction(old=>document.querySelector('#tip').textContent!==old,first)
+      if(n===2)await shot(phone,'watch')
+      await Promise.all(players.filter(p=>p!==phone).map(retire))
+      await all(p=>p.waitForSelector('#resultBack'))
+      heap.push(await memory(phone))
+    }
+    console.log('Mobile JS heap (MiB) after each result',heap)
+  }
+  await host.click('#resultAgain')
+  await host.click('#roomStart[data-rematch]')
+  await Promise.all(players.slice(1).map(p=>p.click('#resultBack')))
   await all(p=>p.waitForSelector('#roomDialog[data-screen=room]'))
   assert.ok(await host.isDisabled('#roomStart'))
   assert.deepEqual(faults,[])

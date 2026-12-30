@@ -10,7 +10,7 @@ import {tracks,type CourseId} from './catalog'
 import type {RankKind} from './rank'
 
 type Controls = { touch:boolean, driftHeld:boolean, throttleKey:string, sprayKey:string,keys:ReadonlySet<string> }
-type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string,label?:string}
+type Live={rank:number,size:number,laps:number,status:string,time:number,notice:string,label?:string,left?:number,watch?:Traffic,lap?:number}
 
 export const el = (id:string)=>document.getElementById(id)!
 export function clock(seconds:number){
@@ -51,6 +51,27 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
   }
   const tanks=[el('tank1'),el('tank2')]
   const km=el('km'),timer=el('time'),rpm=el('rpm'),race=el('race'),tip=el('tip'),pop=el('pop')
+  // A new course gets a new HUD instance on the same race surface.
+  tip.classList.remove('cutoff','urgent')
+  tip.replaceChildren()
+  const countdown=document.createElement('strong')
+  function notice(live?:Live,hint=''){
+    const left=live?.left
+    const text=live?.notice||hint
+    if(left===undefined||!Number.isFinite(left)){
+      if(countdown.parentNode){
+        tip.classList.remove('cutoff','urgent')
+        tip.replaceChildren()
+      }
+      set(tip,text)
+      return
+    }
+    const seconds=Math.ceil(left)
+    if(!countdown.parentNode||tip.firstChild?.textContent!==text)tip.replaceChildren(text,countdown)
+    tip.classList.add('cutoff')
+    tip.classList.toggle('urgent',seconds<=3)
+    set(countdown,seconds>0?seconds+' 秒':'结算中')
+  }
   const sprayButton=el('sprayButton')
   const app=el('app'),streaks=el('streaks')
   const compact=()=>app.classList.contains('compactRace')
@@ -143,7 +164,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
         position.dataset.rank=key
         position.innerHTML='<em>'+live.rank+'</em> / '+live.size
       }
-      set(el('lap'),'LAP　'+Math.min(live.laps,d.lap)+' / '+live.laps+' · '+(live.label??'好友赛'))
+      set(el('lap'),'LAP　'+Math.min(live.laps,live.lap??d.lap)+' / '+live.laps+' · '+(live.label??'好友赛'))
       set(compare,course.name+'　'+live.status)
     }else if(rankKind){
       position.dataset.rank=''
@@ -171,11 +192,18 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(!minimal){
       for(const m of markers)m.style.display='none'
       for(const o of others){
+        if(o===live?.watch)continue
         const xy=point(track.sample(o.state.s,o.state.offset))
         const mark=markers[o.id]
         mark.setAttribute('cx',String(xy[0]));mark.setAttribute('cy',String(xy[1]))
         mark.style.display=''
       }
+    }
+    if(live?.watch){
+      const q=live.watch.state
+      instruments({...q,gas:0,hit:0},live.time,q.s/track.length)
+      notice(live);set(pop,'')
+      return
     }
     const speed=instruments(d,live?live.time:me?(me.finish||me.total+d.elapsed):(d.lastLap||d.elapsed),practice?d.s/track.length:d.progress)
     const flight=d.airborne||d.landReady||d.landFlash>0
@@ -183,7 +211,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     sprayButton.classList.toggle('ready',ready || (active && !!d.reversingTo))
     pop.classList.toggle('timed',ready)
     if(ready)pop.style.setProperty('--window',String(d.landReady?d.landWindow:d.airReady?1:d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
-    if(!active){set(tip,live?.notice??'');set(pop,'');return}
+    if(!active){notice(live);set(pop,'');return}
     let hint=''
     // Lead the sport corner entry and countersteer by approximately 0.2 s.
     const deepHarbor=harbor && d.profile==='deep'
@@ -249,7 +277,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     else if(d.landReady)hint=tap+' 触发落地喷'
     else if(d.landFlash)hint='准备入弯'
     if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
-    set(tip,live?.notice||hint)
+    notice(live,hint)
     let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
     if(sport){
       if(cueCounter)driftTip='反打收漂'

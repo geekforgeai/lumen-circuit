@@ -1,4 +1,5 @@
 #touchEditor {
+  --tools-height:calc(clamp(64px,20vh,88px) + env(safe-area-inset-top));
   position:fixed;
   inset:0;
   margin:0;
@@ -41,7 +42,7 @@
   position:relative;
   z-index:2;
   gap:.85em;
-  height:calc(clamp(64px,20vh,88px) + env(safe-area-inset-top));
+  height:var(--tools-height);
   padding:env(safe-area-inset-top) max(3vw,env(safe-area-inset-right)) 0 max(3vw,env(safe-area-inset-left));
   border-bottom:1px solid #5defff9c;
   box-shadow:0 .3em 1em #00143959;
@@ -77,6 +78,10 @@
 }
 #touchSize {color:var(--c);font:900 1.15em/1 Arial,sans-serif}
 #touchWarning {color:#ffdf65;font-size:.94em}
+.touch-alpha {width:8.7em;min-width:6.3em;display:grid;align-content:center;cursor:pointer}
+.touch-alpha span {display:flex;justify-content:space-between;align-items:center}
+.touch-alpha b {color:var(--c);font:900 1.08em/1 Arial,sans-serif}
+.touch-alpha input {accent-color:var(--c);cursor:pointer;width:100%;min-width:0;height:26px;margin:0}
 .touch-actions {gap:1em}
 .touch-actions .big {
   width:auto;
@@ -88,27 +93,51 @@
 }
 .touch-actions .big:hover {translate:0}
 #touchEditor .drive-key {z-index:2;cursor:grab}
+#touchEditor .drive-key,#touch .drive-key:not(.down) {opacity:var(--key-opacity,1)}
+#touchEditor .drive-key:active,#touch #sprayButton.ready {opacity:1}
+#touchEditor .drive-key.covers-hud {outline:2px dashed #ffc350;outline-offset:6px}
 #touchEditor .drive-key:active {cursor:grabbing;filter:brightness(1.15)}
 #touchEditor .drive-key[aria-pressed=true] {
   background:#074975db;
   box-shadow:0 0 0 2px #092143,0 0 0 4px #58faff,0 0 1.4em #29efffbc;
 }
 #touchEditor button:focus-visible {outline:2px solid white;outline-offset:2px}
+.touch-zones span {
+  position:absolute;z-index:1;pointer-events:none;display:grid;place-items:center;
+  color:#c0e8fc;letter-spacing:.12em;background:#0422498a;border:1px dashed #82defaaa;
+  font-size:clamp(10px,1.55rem,18px);line-height:1;border-radius:.3em;
+}
+/* Only the lower edge of the minimap projects below the editing tools. */
+.touch-zones span:last-child {align-items:end;padding-bottom:.25em}
+@media(max-height:310px) {
+  .touch-zones span:last-child {display:none}
+}
+#touchNotice {
+  position:absolute;z-index:3;top:calc(var(--tools-height) + .35em);
+  left:50%;transform:translateX(-50%);padding:.27em 1em;
+  color:#ffe38a;background:#162238eb;border-radius:.4em;pointer-events:none;
+}
+#touchNotice:empty {display:none}
 .touch-rotate {display:none}
-@media(max-width:540px) {
-  .touch-heading {border:none;padding:0}
-  .touch-heading span {font-size:.8em}
-  #touchHeading {font-size:1.35em}
+@media(max-width:800px) {
+  .touch-heading {display:none}
+}
+@media(max-width:625px) {
   .touch-tools,.touch-actions {gap:.65em}
   .touch-tools {--button-height:40px}
   .touch-actions .big {padding:0 .56em}
   .touch-resize output {width:5.4em;gap:.3em}
 }
-@media(max-width:460px) {
-  .touch-heading {display:none}
+@media(max-width:485px) {
+  .touch-tools,.touch-actions {gap:.38em}
+  .touch-actions .big {padding:0 .35em}
+  .touch-alpha {max-width:6.5em}
+  .touch-resize output {flex-direction:column;width:3em}
+  .touch-resize button {width:34px}
+  #touchWarning {white-space:normal}
 }
 @media(orientation:portrait) {
-  #touchEditor .touch-tools,#touchEditor .drive-key {display:none}
+  #touchEditor .touch-tools,#touchEditor .drive-key,#touchNotice,.touch-zones {display:none}
   .touch-rotate {
     position:absolute;
     z-index:2;

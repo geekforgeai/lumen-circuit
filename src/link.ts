@@ -15,6 +15,7 @@ export type Link={
 }
 export type Events={
   seal?:()=>boolean
+  directMiss?:()=>void
   relayJoin?:()=>Packet|undefined
   publicRoutes?:(routes:PublicRoutes)=>void
   route?:(type:Route,available:boolean)=>void
@@ -206,6 +207,7 @@ export function openDirect(code:string,host:boolean,events:Events,lan:boolean,on
           dialing=false
           if(!ends.size)reconnectAt=performance.now()+1500
           events.status('未找到房主，正在重试。请核对房间码和联机方式')
+          if(!ends.size)events.directMiss?.()
         }else if(error.type==='browser-incompatible'){
           events.fail('直连不可用，请从网络诊断检查中转或使用局域网转发')
         }else if(peer?.destroyed||!registered){

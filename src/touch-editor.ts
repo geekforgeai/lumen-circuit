@@ -1,5 +1,5 @@
 import {
-  moveButton, resolveLayout, touchKeys, touchViewport,
+  hudZones, moveButton, overlapsHud, resolveLayout, touchKeys, touchViewport,
   type Hand, type TouchKey, type TouchLayout
 } from './touch-layout.ts'
 
@@ -31,12 +31,17 @@ export function editTouchLayout(hand:Hand,initial:TouchLayout,close:(updated?:To
         </output>
         <button id="touchLarger" aria-label="放大按键">+</button>
       </div>
+      <label class="touch-alpha">
+        <span>透明度 <b id="touchPercent"></b></span>
+        <input id="touchTransparency" type="range" min="0" max="65" step="5" aria-label="按键透明度">
+      </label>
       <div class="touch-actions">
         <button class="big" id="touchDefault">恢复默认</button>
         <button class="big" id="touchCancel">取消</button>
         <button class="big yellow" id="touchSave">保存设置</button>
       </div>
     </header>
+    <div id="touchNotice" role="status"></div>
     <div class="touch-rotate">请横屏调整按键布局</div>`
   const get=(id:string)=>dialog.querySelector<HTMLButtonElement>('#'+id)!
   const smaller=get('touchSmaller'),larger=get('touchLarger')
@@ -44,21 +49,61 @@ export function editTouchLayout(hand:Hand,initial:TouchLayout,close:(updated?:To
   const hint=dialog.querySelector<HTMLElement>('#touchHint')!
   const selection=dialog.querySelector<HTMLElement>('#touchSelection')!
   const warning=dialog.querySelector<HTMLElement>('#touchWarning')!
+  const notice=dialog.querySelector<HTMLElement>('#touchNotice')!
+  const alpha=dialog.querySelector<HTMLInputElement>('#touchTransparency')!
+  const percentLabel=dialog.querySelector<HTMLElement>('#touchPercent')!
   dialog.querySelector('img')!.src=(document.getElementById('backdrop') as HTMLImageElement).src
 
-  let draft=initial, viewport=touchViewport()
+  let draft=initial, viewport=touchViewport(dialog)
   let geometry=resolveLayout(draft,viewport,hand)
   let selected:TouchKey='ShiftLeft',drag:Drag|undefined
   const buttons=new Map<TouchKey,HTMLButtonElement>()
-  function draw(){
+  const zones=document.createElement('div')
+  zones.setAttribute('aria-hidden','true')
+  zones.className='touch-zones'
+  dialog.append(zones)
+  function instruments(){
+    const unit=parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const rects=hudZones(viewport,unit)
+    zones.replaceChildren(...rects.map(({name,x,y,width,height})=>{
+      const el=document.createElement('span')
+      el.textContent=name
+      Object.assign(el.style,{left:x+'px',top:y+'px',width:width+'px',height:height+'px'})
+      return el
+    }))
+    return rects
+  }
+  let areas=instruments()
+  function previewAlpha(){
+    const value=draft.transparency??0
+    alpha.valueAsNumber=value
+    percentLabel.textContent=value+'%'
+    alpha.setAttribute('aria-valuetext',value+'%')
+    dialog.style.setProperty('--key-opacity',String(1-value/100))
+  }
+  alpha.oninput=()=>{
+    if(!drag){
+      draft={...draft}
+      if(alpha.valueAsNumber)draft.transparency=alpha.valueAsNumber
+      else delete draft.transparency
+    }
+    previewAlpha()
+  }
+  function draw(blocked?:TouchKey){
     geometry=resolveLayout(draft,viewport,hand)
+    let note=''
     for(const [key,button] of buttons){
       const {x,y,size}=geometry[key]
       button.style.setProperty('--diameter',size+'px')
       button.style.left=x-size/2+'px'
       button.style.top=y-size/2+'px'
       button.setAttribute('aria-pressed',String(key===selected))
+      const overlap=areas.find(area=>overlapsHud(geometry[key],area))
+      button.classList.toggle('covers-hud',!!overlap)
+      if(overlap&&(!note||key===selected))note=names[key]+'会挡住'+overlap.name
     }
+    if(blocked)note='已避开'+names[blocked]+'键'
+    if(notice.textContent!==note)notice.textContent=note
     const percent=Math.round(geometry[selected].scale*100)
     warning.hidden=true
     size.hidden=selection.hidden=false
@@ -90,14 +135,21 @@ export function editTouchLayout(hand:Hand,initial:TouchLayout,close:(updated?:To
     draw()
   }
   function reflow(){
+    const next=touchViewport(dialog)
+    if(next.width===viewport.width&&next.height===viewport.height&&next.left===viewport.left&&
+      next.right===viewport.right&&next.top===viewport.top&&next.bottom===viewport.bottom)return
     cancelDrag()
-    viewport=touchViewport()
+    viewport=next
+    areas=instruments()
     draw()
   }
+  const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(reflow):undefined
   function finish(save=false){
     if(!dialog.open)return
     cancelDrag()
     window.removeEventListener('resize',reflow)
+    window.visualViewport?.removeEventListener('resize',reflow)
+    observer?.disconnect()
     window.removeEventListener('blur',cancelDrag)
     document.removeEventListener('visibilitychange',cancelDrag)
     dialog.close()
@@ -131,14 +183,16 @@ export function editTouchLayout(hand:Hand,initial:TouchLayout,close:(updated?:To
     button.onpointermove=e=>{
       if(!drag || drag.pointer!==e.pointerId)return
       const dx=e.clientX-drag.startX,dy=e.clientY-drag.startY
-      draft=Math.hypot(dx,dy)<3 ? drag.before :
-        moveButton(drag.before,viewport,hand,key,drag.x+dx,drag.y+dy)
-      draw()
+      const x=drag.x+dx,y=drag.y+dy
+      draft=Math.hypot(dx,dy)<3 ? drag.before : moveButton(drag.before,viewport,hand,key,x,y)
+      draw(touchKeys.find(k=>k!==key&&Math.hypot(geometry[k].x-x,geometry[k].y-y)<
+        (geometry[k].size+geometry[key].size)/2))
     }
     button.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId)return
-      if(innerWidth!==viewport.width || innerHeight!==viewport.height)reflow()
-      else drag=undefined
+      reflow()
+      drag=undefined
+      draw()
     }
     button.onpointercancel=button.onlostpointercapture=e=>{
       if(drag?.pointer===e.pointerId)cancelDrag()
@@ -160,13 +214,17 @@ export function editTouchLayout(hand:Hand,initial:TouchLayout,close:(updated?:To
   }
   smaller.onclick=()=>resize(-1)
   larger.onclick=()=>resize(1)
-  get('touchDefault').onclick=()=>{cancelDrag();draft={};draw()}
+  get('touchDefault').onclick=()=>{cancelDrag();draft={};previewAlpha();draw()}
   get('touchCancel').onclick=()=>finish()
   get('touchSave').onclick=()=>finish(true)
   dialog.oncancel=e=>{e.preventDefault();finish()}
   document.body.append(dialog)
+  previewAlpha()
   draw()
   dialog.showModal()
+  reflow()
+  observer?.observe(dialog)
+  window.visualViewport?.addEventListener('resize',reflow)
   window.addEventListener('resize',reflow)
   window.addEventListener('blur',cancelDrag)
   document.addEventListener('visibilitychange',cancelDrag)

@@ -22,6 +22,17 @@ test('a room member has one assigned slot, a valid car, paint and profile',()=>{
   }
 })
 
+test('route badges come only from a validated host roster and ignore unknown or stale hints',()=>{
+  for(const route of ['direct','domestic','relay','lan','bogus',undefined,{}]){
+    const raw={...room,players:[{...host,route},{...guest,route}]}
+    const [h,g]=parseLobby(raw,2)!.players
+    assert.equal(h.route,undefined)
+    assert.equal(g.route,typeof route==='string'&&route!=='bogus'?route:undefined)
+    assert.ok(!('route' in player({...guest,route},2)!))
+    assert.equal(parseLobby({...raw,players:[host,{...guest,route,online:false}]},2)!.players[1].route,undefined)
+  }
+})
+
 test('start requires a complete online roster and a fresh ready state from every guest',()=>{
   const normal=parseLobby(room,2)!
   assert.ok(canLaunch(normal))

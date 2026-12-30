@@ -85,7 +85,8 @@ const keys=new Set<string>()
 const tappedKeys=new Set<string>()
 // Very short correction taps can begin and end between two simulation steps.
 const taps=new Set<Action>()
-const pads=createTouchInput(el('race'),()=>mode==='count'||mode==='drive',queuePress)
+let watching:number|undefined
+const pads=createTouchInput(el('race'),()=>watching===undefined&&(mode==='count'||mode==='drive'),queuePress)
 const setTouch=(val:boolean)=>{touch=val;el('app').classList.toggle('touch',val)}
 setTouch(touch)
 const optionKey='lumen.harbor.options.v2'
@@ -463,12 +464,13 @@ const rooms=createRooms({
       const timer=setTimeout(()=>{cancelAnimationFrame(id);resolve()},100)
     })
     if(!active())return
+    const previous=world
     const result=await prepareWorld(course,true)
     for(const p of rooms.roster){
       const color=p.paint??vehicles.find(v=>v.id===p.car)!.color
       teamColors[p.id+1]='#'+color.toString(16).padStart(6,'0')
     }
-    hud=createHud(result.track,result.drive,tracks.find(t=>t.id===course))
+    if(result!==previous||!hud)hud=createHud(result.track,result.drive,tracks.find(t=>t.id===course))
     return result
   },
   begin(){
@@ -650,6 +652,7 @@ window.setInterval(()=>{if(mode==='garage'&&!document.hidden)updateWeekly()},600
 
 function garage(){showGarage('garage')}
 function showGarage(screen:'garage'|'other'){
+  resetSpectator()
   film.skip()
   endShot()
   rankSession++
@@ -681,6 +684,30 @@ function beginCountdown(seconds:number){
   countText.textContent=String(seconds)
   syncRace(false)
 }
+const spectate=el('spectate'),switchRacer=el('switchRacer')
+let available:number[]=[]
+function follow(target?:number){
+  if(target===watching)return
+  watching=target
+  clear()
+  audio.silence()
+  el('race').classList.toggle('spectating',target!==undefined)
+  if(target===undefined)pads.resize()
+}
+function resetSpectator(){
+  if(watching!==undefined){
+    follow()
+    world?.traffic([])
+  }
+  available=[]
+  spectate.hidden=switchRacer.hidden=true
+}
+spectate.onclick=()=>{
+  if(rooms.race&&mode==='drive')follow(watching===undefined?available[0]:undefined)
+}
+switchRacer.onclick=()=>{
+  if(watching!==undefined&&available.length)follow(available[(available.indexOf(watching)+1)%available.length])
+}
 function syncRace(active:boolean){
   const d=world!.drive, pack=race?.standings()
   const contenders:Traffic[]=[]
@@ -692,9 +719,23 @@ function syncRace(active:boolean){
         contenders.push({id:p.id+1,name:p.name,car:p.car,paint:p.paint,kit:p.kit,state:p.state,place:i+1})
       }
     })
-    const wait=Number.isFinite(live.left)?'　'+(live.left>0?Math.ceil(live.left)+' 秒':'结算中'):''
-    const notice=me.dnf?'已退赛 · 等待结算'+wait:me.finish?'已冲线 · 可继续驾驶'+wait:wait?'首车已冲线'+wait:''
-    world!.traffic(contenders)
+    // Follow a stable seat through overtakes. A finished or disconnected
+    // driver gives the camera to the next active racer.
+    if(me.finish||me.dnf){
+      available=contenders.map(o=>o.id)
+      if(watching!==undefined&&!available.includes(watching))follow(available[0])
+      spectate.hidden=!available.length
+      switchRacer.hidden=watching===undefined||available.length<2
+      const caption=watching===undefined?'观战':me.dnf?'退出观战':'继续驾驶'
+      if(spectate.textContent!==caption)spectate.textContent=caption
+    }
+    const watch=watching===undefined?undefined:contenders.find(p=>p.id===watching)
+    const notice=watch?'观战 · '+watch.name:me.dnf?'已退赛 · 等待结算':me.finish?'已冲线 · 可继续驾驶':Number.isFinite(live.left)?'首车已冲线':''
+    world!.traffic(contenders,watching)
+    if(watch&&overlay.hidden&&!document.hidden){
+      const q=watch.state
+      audio.update(q.speed,q.drift,q.boost,0,world!.course==='bridge'&&world!.rain,false,q.speed>5,!!q.airHeight,0)
+    }
     const finishLine=world!.track.length*rooms.laps
     // A guest can predict crossing before the host confirms the last gate.
     // Preserve the approach, but seal the shot only from an accepted result.
@@ -702,8 +743,10 @@ function syncRace(active:boolean){
       take?.capture((me.finish?me.distance:d.raceDistance)-finishLine,me.finish?me.state:d,contenders,
         ()=>order.filter(p=>p!==me&&p.finish).map(p=>({...p,id:p.id+1})))
     }
-    hud!.display(active&&!me.dnf,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
-      {rank:order.indexOf(me)+1,size:order.length,laps:rooms.laps,label:rooms.label,status:rooms.status,time:me.finish||Math.max(0,rooms.elapsed/1000),notice})
+    hud!.display(active&&!me.dnf&&!watch,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,undefined,undefined,null,
+      {rank:watch?.place??order.indexOf(me)+1,size:order.length,laps:rooms.laps,label:rooms.label,
+        lap:watch?.place?order[watch.place-1].lap:undefined,status:rooms.status,
+        time:me.finish||Math.max(0,rooms.elapsed/1000),notice,left:live.left,watch})
     return
   }
   let delta:number|null=null
@@ -964,6 +1007,7 @@ function drawPaused(){
   el('panel').className='pausing'
 }
 function friendsResult(result:NetStanding[]){
+  resetSpectator()
   mode='finish';clear();audio.silence();audio.cue('finish')
   mixer.close()
   countText.textContent=''
@@ -1109,6 +1153,7 @@ window.addEventListener('keydown',e=>{
   }
   if(mode==='garage'&&e.code==='KeyT'&&!e.repeat){e.preventDefault();trial();return}
   if(mode!=='drive'&&mode!=='count')return
+  if(watching!==undefined&&action!=='pause')return
   // A host that only reports the modifier on steering events may omit
   // Shift keyup too. A repeat with no modifier ends that inferred hold.
   if(!e.shiftKey && !code.startsWith('Shift'))keys.delete('Shift')
@@ -1205,7 +1250,7 @@ window.addEventListener('online',()=>music.retry())
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
 function readInput():DriveInput{
-  if(rooms.race&&(!overlay.hidden||document.hidden||portrait.matches))return resting
+  if(watching!==undefined||rooms.race&&(!overlay.hidden||document.hidden||portrait.matches))return resting
   const brake=isDown('brake')||taps.has('brake')
   const left=isDown('left'),right=isDown('right')
   const tapped=taps.has('left')||taps.has('right')
@@ -1283,7 +1328,7 @@ function frame(now:number){
       }
       if(!studio?.drill && d.lap>(race?3:1))break
     }
-    if(overlay.hidden&&!document.hidden&&mode==='drive'){
+    if(watching===undefined&&overlay.hidden&&!document.hidden&&mode==='drive'){
       if(d.hit>hit || d.contact>contact)audio.cue('hit',impactStrength(speed,d.speed))
       if(d.glow>glow)audio.cue('glow')
       if(d.cutFlash>cutFlash)audio.cue('cut')

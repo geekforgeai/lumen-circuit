@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hitTest, moveButton, parseLayout, resolveLayout, touchKeys, touchViewport,
+import { hitTest, hudZones, moveButton, overlapsHud, parseLayout, resolveLayout, touchKeys, touchViewport,
   type TouchGeometry, type TouchLayout, type TouchViewport } from '../src/touch-layout.ts'
 
 const compact={width:568,height:320}
@@ -8,6 +8,40 @@ const regular={width:844,height:390}
 const wide={width:915,height:412}
 const notched={...regular,left:47,right:40,top:5,bottom:21}
 const hands=['left','right'] as const
+
+test('touch transparency survives edits, hand changes and old or malformed settings',()=>{
+  const old=moveButton({},regular,'left','spray',541,180)
+  assert.deepEqual(parseLayout(old),old)
+  for(const value of [NaN,85,100,-1,'30',{},33,0]){
+    assert.deepEqual(parseLayout({...old,transparency:value}),old)
+  }
+  for(const hand of hands){
+    const edited=moveButton({...old,transparency:65},regular,hand,'KeyS',341,216,1.3)
+    assert.equal(edited.transparency,65)
+    assert.deepEqual(parseLayout(JSON.parse(JSON.stringify(edited))),edited)
+    assert.deepEqual(resolveLayout(edited,regular,hand),resolveLayout({...edited,transparency:0},regular,hand))
+  }
+})
+
+test('HUD warnings flag a custom brake over the speedometer without changing its saved position',()=>{
+  const layout={KeyS:{x:.742,y:.87,scale:1},ShiftLeft:{x:.881,y:.676,scale:1}}
+  const original=structuredClone(layout)
+  const zones=hudZones(regular,regular.height*.0182)
+  const geometry=resolveLayout(layout,regular,'left')
+  assert.deepEqual(zones.filter(z=>overlapsHud(geometry.KeyS,z)).map(z=>z.name),['时速表'])
+  assert.equal(geometry.KeyS.x,5+.742*(regular.width-10))
+  assert.deepEqual(layout,original)
+  for(const v of [compact,regular,wide,notched]){
+    const areas=hudZones(v,Math.min(v.width*.01,v.height*.0182))
+    for(const hand of hands){
+      const pads=resolveLayout({},v,hand)
+      for(const key of touchKeys)assert.equal(areas.some(z=>overlapsHud(pads[key],z)),false,key+' '+v.width)
+    }
+  }
+  const [,power,map]=zones
+  assert.ok(overlapsHud({...geometry.KeyS,x:power.x+2,y:power.y+1},power))
+  assert.ok(overlapsHud({...geometry.KeyE,x:map.x+1,y:map.y+1},map))
+})
 
 test('rotation uses the race surface even while the window reports a stale portrait width',t=>{
   const phone={...regular,left:47,right:47,top:0,bottom:21}
@@ -36,6 +70,9 @@ test('rotation uses the race surface even while the window reports a stale portr
   }
   const original=structuredClone(saved)
   assert.deepEqual(touchViewport(),phone)
+  // The layout editor has its own box while a paused race is still visible.
+  const editor={clientWidth:778,clientHeight:341} as HTMLElement
+  assert.deepEqual(touchViewport(editor),{...phone,width:778,height:341})
   for(const hand of hands){
     const pads=resolveLayout(saved,touchViewport(),hand)
     assert.deepEqual(pads,resolveLayout(original,phone,hand))

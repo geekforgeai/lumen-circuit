@@ -164,7 +164,7 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
   choices.innerHTML=`
     <button id="resultBack" class="big">${quick?'返回大厅':'返回房间'}</button>
     ${quick?'':`<button id="resultLeave" class="big">返回大厅</button>
-    <button id="resultAgain" class="big yellow">${arrows}再来一局</button>`}`
+    <button id="resultAgain" class="big yellow">${arrows}<span>再来一局<small>${self===0?'全员准备后发车':'回房并准备'}</small></span></button>`}`
   el('resultBack').onclick=back
   if(!quick){
     el('resultAgain').onclick=again
@@ -179,7 +179,9 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
   }
   function keydown(e:KeyboardEvent){
     if(e.defaultPrevented||document.querySelector('dialog[open]')||e.altKey||e.metaKey||e.ctrlKey)return
-    if(e.code==='Escape'){
+    if(e.repeat&&e.key==='Enter'&&document.activeElement?.id==='resultAgain'){
+      e.preventDefault()
+    }else if(e.code==='Escape'){
       e.preventDefault()
       if(!e.repeat)back()
     }else if(e.code==='Tab'){
@@ -193,7 +195,7 @@ export function showSocialResults({result,self,course,laps,quick,back,again,leav
   }
   window.addEventListener('keydown',keydown)
   overlay.hidden=false
-  el('resultBack').focus({preventScroll:true})
+  el(quick?'resultBack':'resultAgain').focus({preventScroll:true})
   return ()=>{
     if(inactive)return
     inactive=true

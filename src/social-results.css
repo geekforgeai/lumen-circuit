@@ -157,6 +157,10 @@
   letter-spacing:.02em;gap:.38em;white-space:nowrap
 }
 #panel.friend-results #choices .yellow{font-size:max(14px,2.3rem);flex:1.48}
+#resultAgain small{
+  display:block;font-size:max(10px,.54em);line-height:1.15;margin-top:.25em;
+  color:#36415a;font-weight:750;-webkit-text-stroke:0
+}
 #panel.friend-results #choices #resultBack:only-child{
   background:var(--y);color:var(--n);border-color:#fff692;max-width:60%;font-size:max(15px,2.45rem)
 }

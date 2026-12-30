@@ -2,7 +2,8 @@ import { readKit } from './custom.ts'
 import { tracks, vehicles, type CourseId } from './catalog.ts'
 import type { NetPlayer } from './net-race.ts'
 
-export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number}
+type SeatRoute='direct'|'domestic'|'relay'|'lan'
+export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number,route?:SeatRoute}
 export type Lobby={course:CourseId,laps:number,players:Member[]}
 export const version=6
 // The directory is unchanged. Drivers must agree on the ten-second cutoff
@@ -53,7 +54,12 @@ export function parseLobby(value:unknown,self:number):Lobby|undefined{
     if(players.some(p=>p.id===m.id))return
     const p=player(m,m.id)
     if(!p || typeof m.ready!=='boolean'||typeof m.online!=='boolean'||typeof m.ping!=='number'||!Number.isFinite(m.ping))return
-    players.push({...p,ready:m.ready,online:m.online,ping:Math.max(0,Math.min(9999,Math.round(m.ping)))})
+    const seat:Member={...p,ready:m.ready,online:m.online,ping:Math.max(0,Math.min(9999,Math.round(m.ping)))}
+    // The host reports its own transport to each guest. Never take a route
+    // from a player's join/card payload or use this label to choose a link.
+    const route=m.route
+    if(m.id&&m.online&&(route==='direct'||route==='domestic'||route==='relay'||route==='lan'))seat.route=route
+    players.push(seat)
   }
   if(!players.some(p=>p.id===self)||!players.some(p=>p.id===0))return
   return {course:value.course as CourseId,laps:Number(value.laps),players:players.sort((a,b)=>a.id-b.id)}

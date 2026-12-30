@@ -110,6 +110,7 @@ test('cancelling during parallel guest login aborts lookup and handles a late SD
 })
 
 test('a missing guest lookup waits for SDK login before its first retry',async t=>{
+  t.mock.method(performance,'now',()=>0)
   const init=Promise.withResolvers()
   const f=await fixture(t,false,{first:'pending',initialError:'missing',sdk:{init:()=>init.promise}})
   t.mock.timers.tick(800)
@@ -128,6 +129,32 @@ test('a missing guest lookup waits for SDK login before its first retry',async t
   f.stop()
   await f.wait()
 })
+
+for(const elapsed of [240,900]){
+  test('a first room miss credits '+elapsed+' ms of overlapping SDK login',async t=>{
+    let now=0
+    t.mock.method(performance,'now',()=>now)
+    const init=Promise.withResolvers()
+    const f=await fixture(t,false,{first:'pending',initialError:'missing',sdk:{init:()=>init.promise}})
+    now=elapsed
+    t.mock.timers.tick(now)
+    assert.deepEqual(f.ops,['auth','lookup'])
+    f.registryError(undefined)
+    init.resolve()
+    await f.wait()
+    if(elapsed<400){
+      t.mock.timers.tick(399-elapsed)
+      await f.wait()
+      assert.equal(f.ops.length,2)
+      t.mock.timers.tick(1)
+      await f.wait()
+    }
+    assert.deepEqual(f.ops,['auth','lookup','lookup'])
+    assert.equal(f.sdkArgs[1],'id')
+    f.stop()
+    await f.wait()
+  })
+}
 
 for(const registered of [true,false]){
   test('a slow login rechecks a stale first miss only once, host registered='+registered,async t=>{
@@ -154,6 +181,7 @@ for(const registered of [true,false]){
 }
 
 test('a host registering after 2 s is found by a sparse guest retry',async t=>{
+  t.mock.method(performance,'now',()=>0)
   const f=await fixture(t,false,{first:'pending',initialError:'missing'})
   for(const ms of [400,800,800]){t.mock.timers.tick(ms);await f.wait()}
   assert.deepEqual(f.ops,['auth','lookup','lookup','lookup'])
@@ -176,6 +204,7 @@ test('a host registering after 2 s is found by a sparse guest retry',async t=>{
 })
 
 test('a missing mapping consumes at most six lookups over seven seconds',async t=>{
+  t.mock.method(performance,'now',()=>0)
   const f=await fixture(t,false,{first:'pending',initialError:'missing'})
   for(const ms of [400,800,1200,2000,2599]){t.mock.timers.tick(ms);await f.wait()}
   assert.equal(f.ops.filter(op=>op==='lookup').length,5)
@@ -383,6 +412,111 @@ test('a departed guest is removed from queued group messages during reconnection
   assert.equal(f.sent.length,1)
   assert.deepEqual(f.sent[0].recvPlayerIdList,['one'])
   assert.deepEqual(f.errors,[])
+  f.stop()
+  await f.wait()
+})
+
+test('a six-seat host keeps room and result packets through a 10 s outage without a stale ping burst',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
+  const f=await fixture(t)
+  for(let i=0;i<5;i++)f.listeners.onJoin({playerId:'guest'+i})
+  f.listeners.onDisconnect({playerId:'host'})
+  const [first]=f.links
+  for(let i=0;i<7;i++){
+    for(const link of f.links)link.send({t:'ping',time:now})
+    first.sendGroup(f.links,{t:'lobby',revision:i})
+    now+=i===6?400:1600
+    t.mock.timers.tick(i===6?400:1600)
+  }
+  first.sendGroup(f.links,{t:'state',round:1})
+  assert.equal(f.sent.length,0)
+  f.listeners.onConnect()
+  first.send({t:'ping',time:now})
+  const decode=createRoomDecoder()
+  const received=f.sent.map(m=>decode(m.msg))
+  assert.deepEqual(received.slice(0,7).map(p=>p.revision),[0,1,2,3,4,5,6])
+  assert.deepEqual(received.slice(7),[{t:'state',round:1},{t:'ping',time:10000}])
+  assert.deepEqual(f.errors,[])
+  f.stop()
+  await f.wait()
+})
+
+test('a missing rejoin notification still prompts the suspended seat and expires without proof',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
+  const f=await fixture(t)
+  f.listeners.onJoin({playerId:'one'})
+  const [one]=f.links
+  one.send({t:'welcome'})
+  f.listeners.onDisconnect({playerId:'one'})
+  const decode=createRoomDecoder()
+  let nonce
+  for(let i=1;i<=7;i++){
+    now=i*1000
+    t.mock.timers.tick(1000)
+    one.send({t:'state'})
+    if(i>6)break
+    assert.equal(f.sent.length,i+1)
+    const prompt=decode(f.sent.at(-1).msg)
+    nonce??=prompt.challenge
+    assert.deepEqual(prompt,{t:'resumeRoom',challenge:nonce})
+  }
+  assert.equal(f.sent.length,7)
+  assert.deepEqual(f.closed,[one])
+  assert.deepEqual(f.errors,[])
+  f.stop()
+  await f.wait()
+})
+
+for(const outcome of ['welcome','reject','disconnect','silence']){
+  test('a lost guest admission retries the selected owner only, then stops on '+outcome,async t=>{
+    let now=0
+    t.mock.method(performance,'now',()=>now)
+    const f=await fixture(t,false)
+    const decode=createRoomDecoder()
+    const {challenge}=decode(f.sent[0].msg)
+    const receive=(packet,n)=>{
+      const [msg]=encodeRoomMessage(packet,n)
+      f.listeners.onRecvFromClient({roomId:'id',sendPlayerId:'host',msg})
+    }
+    receive({t:'roomReady',challenge},1)
+    const join={t:'join',key:'original-ticket'}
+    f.links[0].send(join)
+    now=1000
+    t.mock.timers.tick(1000)
+    assert.equal(f.sent.length,3)
+    if(outcome==='disconnect')f.listeners.onDisconnect({playerId:'guest'})
+    else if(outcome!=='silence')receive({t:outcome},2)
+    for(let i=0;i<5;i++){
+      now+=1000
+      t.mock.timers.tick(1000)
+    }
+    assert.equal(f.sent.length,outcome==='silence'?4:3)
+    for(const m of f.sent.slice(1)){
+      assert.deepEqual(m.recvPlayerIdList,['host'])
+      assert.deepEqual(decode(m.msg),join)
+    }
+    assert.deepEqual(f.ops,['auth','lookup'])
+    assert.deepEqual(f.errors,[])
+    f.stop()
+    await f.wait()
+  })
+}
+
+test('only a valid packet from the room owner clears a guest’s waiting status',async t=>{
+  const f=await fixture(t,false)
+  const {challenge}=createRoomDecoder()(f.sent[0].msg)
+  const send=(sendPlayerId,packet,n)=>{
+    const [msg]=encodeRoomMessage(packet,n)
+    f.listeners.onRecvFromClient({roomId:'id',sendPlayerId,msg})
+  }
+  send('host',{t:'roomReady',challenge},1)
+  f.listeners.onDisconnect({playerId:'host'})
+  send('other',{t:'ping'},2)
+  assert.match(f.status.at(-1),/等待房主/)
+  send('host',{t:'ping'},2)
+  assert.equal(f.status.at(-1),'')
   f.stop()
   await f.wait()
 })

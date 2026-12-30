@@ -48,6 +48,12 @@ export function openPreferred(host:boolean,events:Events,direct:Start|undefined,
     const live=()=>!disposed&&p.error===undefined&&(!selected||selected===p)
     const otherReady=()=>paths.some(other=>other!==p&&other.ready)
     const callbacks:Events={
+      directMiss(){
+        // The signalling server has no host yet. Start the opted-in domestic
+        // path now, while direct keeps retrying. A late miss must not skip
+        // the domestic window or disturb a connection already in use.
+        if(!host&&domestic&&route==='direct'&&live()&&!selected&&p===latest)advance()
+      },
       relayJoin(){
         // A still-pending direct or domestic connection can win even after
         // the relay starts. Only the sole remaining route may send early.

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {openDual} from '../src/transport.ts'
+import {openDual,openPreferred,type Route} from '../src/transport.ts'
 import type {Events,Link} from '../src/link.ts'
 
 function setup(host:boolean,occupied=false){
@@ -94,4 +94,46 @@ test('a guest can send its join ticket on only one channel',async t=>{
   stop()
   assert.deepEqual(log,['start direct','start relay','stop direct','connected relay',
     'discarded','data relay','stop relay'])
+})
+
+for(const winner of ['direct','domestic'] as const){
+  test('a signalling miss starts domestic immediately, keeps direct alive and admits only '+winner,async t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const channels={} as Record<Route,Events>,started:Route[]=[],connected:Link[]=[]
+    const start=(route:Route)=>(e:Events)=>{
+      started.push(route)
+      channels[route]=e
+      return ()=>{}
+    }
+    const stop=openPreferred(false,{
+      opened(){},connected(l){connected.push(l)},closed(){},packet(){},status(){},fail(){assert.fail()}
+    },start('direct'),start('domestic'),start('relay'))
+    await Promise.resolve()
+    t.mock.timers.tick(120)
+    channels.direct.directMiss?.()
+    assert.deepEqual(started,['direct','domestic'])
+    channels.direct.directMiss?.()
+    t.mock.timers.tick(7499)
+    assert.deepEqual(started,['direct','domestic'])
+    const other=winner==='direct'?'domestic':'direct'
+    channels[winner].connected({send(){},close(){}})
+    channels[other].connected({send(){},close(){}})
+    channels.direct.directMiss?.()
+    t.mock.timers.tick(20000)
+    assert.deepEqual(connected.map(l=>l.route),[winner])
+    assert.equal(started.length,2)
+    stop()
+  })
+}
+
+test('a direct miss cannot start a non-opted-in fallback early',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {channels,log,stop}=setup(false)
+  await Promise.resolve()
+  channels.direct.directMiss?.()
+  t.mock.timers.tick(3499)
+  assert.deepEqual(log,['start direct'])
+  t.mock.timers.tick(1)
+  assert.deepEqual(log,['start direct','start relay'])
+  stop()
 })
