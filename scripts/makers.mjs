@@ -35,9 +35,9 @@ html=html.replace(/"data:(image\/png|image\/webp|audio\/mpeg);base64,([A-Za-z0-9
   media[path]=bytes
   return JSON.stringify('./'+path)
 })
-const music=Object.keys(media).filter(path=>path.endsWith('.mp3'))
-const textures=Object.keys(media).length-music.length
-assert.ok(music.length===2&&!html.includes('data:audio/mpeg;base64,'),'Expected two distinct external music tracks')
+const audio=Object.keys(media).filter(path=>path.endsWith('.mp3'))
+const textures=Object.keys(media).length-audio.length
+assert.ok(audio.length===4&&!html.includes('data:audio/mpeg;base64,'),'Expected two music tracks and two mahjong voice sprites')
 assert.ok(textures>=14&&Buffer.byteLength(html)<2*1024*1024,'Hosted index should load independently of track art and music')
 
 const origin=process.env.LUMEN_MAKERS_ORIGIN||'https://race.zjxlink.cn'
@@ -93,7 +93,7 @@ if(process.env.LUMEN_GOBE_ZIP){
 }
 const bytes=zipSync(files,{level:6})
 await writeFile('dist/lumen-makers.zip',bytes)
-console.log('Makers · '+files['index.html'].length+' B index · '+textures+' textures · '+music.length+' music tracks · '+
+console.log('Makers · '+files['index.html'].length+' B index · '+textures+' textures · '+audio.length+' audio files · '+
   Object.keys(files).filter(k=>!media[k]).join(', ')+' · '+(bytes.length/1048576).toFixed(2)+' MB')
 
 async function verifySDK(declarations){

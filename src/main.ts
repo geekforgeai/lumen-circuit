@@ -3,6 +3,8 @@ import {homeMenus,marina} from './marina'
 import {decorateTrial} from './trial-result'
 import { selection, tracks, vehicles, type CourseId } from './catalog'
 import { createRooms } from './rooms'
+import {openMahjong} from './mahjong-view'
+import {openPractice} from './practice-view'
 import {social} from './social'
 import {mountSocialView} from './social-view'
 import {showSocialResults} from './social-results'
@@ -26,6 +28,7 @@ import { el, clock, createHud } from './hud'
 import { RaceSound } from './sound'
 import {readMix,Soundtrack} from './music'
 import {createAudioView} from './audio-view'
+import {bindMahjongAudio} from './mahjong-audio'
 import coastline from './assets/coastline.mp3'
 import overdrive from './assets/overdrive.mp3'
 import { actionFor, autoSpray, editBindings, editing, keyboardCode, keyLabel, releaseKey, steeringAxis, throttleLabels, type Action } from './bindings'
@@ -77,6 +80,7 @@ let returnTo:'drive'|'pause'|'finish'='drive'
 const resting={throttle:false,brake:false,steer:0,drift:false,nitro:false,spray:false}
 let record:RecordData=scores.time, storageOK=true
 const audio=new RaceSound()
+bindMahjongAudio(()=>audio.effectsBus)
 const music=new Soundtrack({lobby:coastline,race:overdrive})
 const canvas=el('world') as HTMLCanvasElement
 const overlay=el('overlay'),controls=el('utilities'),countText=el('count')
@@ -1013,10 +1017,11 @@ function friendsResult(result:NetStanding[]){
   countText.textContent=''
   const course=world!.course as CourseId
   social.remember(result,rooms.id,course)
+  social.played('race',result[0]?.id===rooms.id&&!result[0].dnf&&result[0].finish>0)
   social.screen('results')
   hide()
   clearResults=showSocialResults({result,self:rooms.id,course,laps:rooms.laps,
-    quick:rooms.quick,back:rooms.back,again:rooms.again,leave:rooms.toDirectory})
+    quick:rooms.quick,chat:rooms.chat,back:rooms.back,again:rooms.again,leave:rooms.toDirectory})
   // A final packet can arrive between animation frames. Freeze the confirmed
   // winner order before showing the local camera, never delay network replies.
   const me=result.find(p=>p.id===rooms.id)
@@ -1187,7 +1192,7 @@ window.addEventListener('keyup',e=>{
 })
 window.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'&&!touch)setTouch(true)
-  if((e.target as Element).closest('button:not([data-key],[data-audio])'))audio.cue('click')
+  if((e.target as Element).closest('button:not([data-key],[data-audio],#mahjongDialog button)'))audio.cue('click')
 })
 el('close').onclick=()=>backAction()
 el('guide').onclick=guide
@@ -1197,12 +1202,27 @@ el('solo').onclick=trial
 el('prevCar').onclick=()=>cycleCar(-1)
 el('nextCar').onclick=()=>cycleCar(1)
 el('training').onclick=trainingMenu
+el('mahjong').onclick=el('portraitMahjong').onclick=mahjong
+function mahjong(){
+  if(mode!=='garage'||!overlay.hidden||editing()||document.querySelector('dialog[open]'))return
+  preview.stop()
+  clear()
+  openMahjong(social.state.me.avatar)
+}
+el('practice').onclick=el('portraitPractice').onclick=practice
+function practice(){
+  if(mode!=='garage'||!overlay.hidden||editing()||document.querySelector('dialog[open]'))return
+  preview.stop()
+  clear()
+  openPractice(social.state.me.avatar,()=>audio.cue('click'))
+}
 el('watch').onclick=review
 el('tryAgain').onclick=retryDrill
 el('chooseCar').onclick=el('carBadge').onclick=chooseCar
 el('chooseTrack').onclick=el('trackBadge').onclick=chooseTrack
 el('sprint').onclick=selectRace
 el('friends').onclick=rooms.open
+el('park').onclick=rooms.park
 el('bindings').onclick=settings
 el('visuals').onclick=visuals
 el('skipShot').onclick=endShot
@@ -1351,7 +1371,10 @@ function frame(now:number){
 }
 function openInvitation(){
   if(mode!=='garage'||!overlay.hidden||document.querySelector('dialog[open]'))return
-  if(invite(location.hash)||location.hash==='#lobby')rooms.open()
+  if(location.hash==='#mahjong')mahjong()
+  else if(location.hash==='#practice')practice()
+  else if(location.hash==='#park')rooms.park()
+  else if(invite(location.hash)||location.hash==='#lobby')rooms.open()
 }
 openInvitation()
 window.addEventListener('hashchange',openInvitation)

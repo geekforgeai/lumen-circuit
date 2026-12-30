@@ -6,7 +6,7 @@ import {carThumbnail} from './showroom-model'
 import {social} from './social'
 
 const labels={manual:'手动榜',assist:'辅助榜',weekly:'本周榜单'}
-const presence={online:'在线',room:'房间中',racing:'比赛中',offline:'离线'}
+const presence={online:'空闲',room:'房间中',racing:'竞速中',mahjong:'打牌中',gomoku:'对弈中',offline:'离线'}
 const escape=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const message=(e:unknown)=>e instanceof Error&&e.message?e.message:'暂时无法连接，请稍后重试'
 const icon=(id:string)=>`<svg aria-hidden="true" viewBox="0 0 32 32"><use href="#${id}"/></svg>`

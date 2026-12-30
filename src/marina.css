@@ -42,8 +42,10 @@
 #socialFriends{font-size:0}
 #socialFriends span,#socialFriends i{display:none}
 #socialFriends.sv-pending:after{font-size:max(13px,1.28rem);right:.12em;top:.24em}
-#garage.sv-shift :is(.home-nav,.identity,.logo),#garage.sv-shift~#utilities{visibility:hidden}
-#garage.sv-shift #turntable{transform:translateX(-22vw)}
+#garage.sv-shift :is(.home-nav,.identity),#garage.sv-shift~#utilities{visibility:hidden}
+#garage.has-friends:not(.sv-shift) #turntable{transform:translateX(-4.2vw) scale(.93)}
+#garage.sv-shift #turntable{transform:translateX(-32.6vw) scale(.81)}
+#garage.sv-shift .logo{scale:.85;transform-origin:top left}
 #garage.sv-shift::before{opacity:.25}
 @media(hover:hover){
   .shortcuts button:hover,#trackBadge:hover,.identity button:hover,#utilities .ico:hover{color:#fff273}
@@ -61,6 +63,8 @@
   #garage .logo{scale:.78;transform-origin:top left}
   #backdrop{object-position:65% 41%}
   #turntable{width:min(85vw,153vh);top:49.7%}
+  #garage.has-friends:not(.sv-shift) #turntable{transform:none}
+  #garage.sv-shift #turntable{transform:translate(-23.4vw,5%) scale(.85)}
   #utilities{right:max(2.6vw,var(--safe-right));top:max(1vh,var(--safe-top));gap:max(.5rem,3px)}
   .home-nav{display:contents}
   .launch,.shortcuts{position:absolute;z-index:1;bottom:var(--bottom)}

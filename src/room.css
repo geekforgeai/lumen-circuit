@@ -245,8 +245,8 @@
 #roomCopy strong{font:1000 max(16px,1.84rem)/1 Arial,sans-serif;letter-spacing:.065em}
 
 .room-roster{
-  position:absolute;inset:0;width:min(100%,192vh);height:100%;
-  margin:auto;list-style:none;padding:0;isolation:isolate
+  position:absolute;inset:1% 0 auto;width:min(100%,176vh);height:91%;
+  margin:0 auto;list-style:none;padding:0;isolation:isolate
 }
 .room-slot{
   position:absolute;isolation:isolate;transform:translate(-50%,-86%);
@@ -310,7 +310,8 @@
   font-size:max(15px,1.95rem);gap:1.35rem;white-space:nowrap;
   text-shadow:0 .1em .25em #021238
 }
-.room-course{left:3%;max-width:45%}
+.room-course{left:37%;width:22%;justify-content:center;gap:.5rem;font-size:max(13px,1.74rem)}
+.room-course:not(.guest){height:auto;flex-direction:column;gap:.2rem}
 .room-route,.room-laps{display:flex;align-items:center;justify-content:center;gap:1rem}
 .room-flag{display:none}
 .guest .room-flag{display:block;width:7.15rem;filter:drop-shadow(0 .16rem .22rem #02132c)}
@@ -340,20 +341,20 @@
   font-weight:900;border-radius:.2em;white-space:nowrap;background:#061d45cd
 }
 .room-laps button[aria-pressed=true]{background:#5df0ff;color:#032151}
-.room-actions{right:3.5%;justify-content:flex-end;gap:1.2rem}
+.room-actions{right:2.9%;justify-content:flex-end;gap:.7rem}
 #roomDialog .room-actions button:not(.show-race){
   display:flex;align-items:center;justify-content:center;gap:.55em;
   border-radius:.32em;white-space:nowrap;font-size:1em;font-weight:920;
   text-shadow:inherit;min-width:max(38px,4.5rem);height:max(38px,4.6rem)
 }
-#roomCar svg,#roomChat svg,#roomFriends svg{
+#roomCar svg,#roomFriends svg{
   width:max(22px,2.7rem);height:85%;filter:drop-shadow(0 .1em .1em #020e23);stroke-width:2.2
 }
-#roomFriends,#roomExitQuick{margin:0 max(10px,1.25rem) 0 .8rem;padding:0 .33em;transform:skew(-12deg)}
+#roomFriends,#roomExitQuick{margin:0 max(8px,.85rem) 0 .2rem;padding:0 .18em;transform:skew(-12deg)}
 #roomFriends svg{transform:skew(12deg)}
 #roomDialog .room-actions .show-race{
   position:static;flex:none;width:auto;height:100%;min-height:38px;min-width:max(90px,15rem);padding:0 .82em;
-  font-size:max(18px,2.95rem);border:1px solid #fff84a;border-radius:.28rem;
+  font-size:max(18px,2.76rem);border:1px solid #fff84a;border-radius:.28rem;
   transform:skew(-20deg);background:linear-gradient(127deg,#fff41d,#ffda00);color:#08183a
 }
 #roomStart svg,#roomReady svg{display:none}
@@ -374,10 +375,6 @@
   box-shadow:0 .6rem 1.2rem #010d294a;font-size:max(13px,1.8rem);transform:skew(-8deg);pointer-events:none
 }
 #roomBubble bdi{color:var(--c);font-size:.85em}
-#roomPhrases h3{font-size:1.35em;color:#61f2ff;transform:skew(-12deg);margin:0}
-#roomPhrases section{display:grid;grid-template-columns:1fr 1fr;gap:.75em;margin-top:1em}
-#roomPhrases button{padding:.84em .3em;font-size:1em}
-#roomPhrases #roomChatClose{font:700 1.5em/1 Arial;padding:.16em .4em;transform:none}
 .room-prompt{
   position:absolute;inset:0;margin:auto;max-width:86%;width:max(300px,38rem);
   color:white;background:linear-gradient(135deg,#0e3766,#051433);border:var(--rim);
@@ -409,7 +406,7 @@
 @media(max-width:750px){
   .room-occupancy{gap:1rem;margin-left:1rem}
   .room-lan{padding-left:1rem}
-  .room-course{left:2.4%;gap:.6rem}
+  .room-course{gap:.6rem}
   .room-route{gap:.25rem}
   .room-actions{gap:.5rem}
   #roomFriends,#roomExitQuick{margin:0 9px 0 .5rem;padding:0 .25em}
@@ -447,7 +444,7 @@
   #roomDialog .room-actions .show-race{min-width:76px;padding:0 .64em;font-size:16px}
   #roomFriends svg{display:none}
   .room-route h3{font-size:14px}
-  .room-course{left:1.3%;gap:.3rem}
+  .room-course{gap:.3rem}
   .room-route button{width:30px}
   .room-laps button{min-width:32px;font-size:11px}
   .room-driver bdi{max-width:5.5em}
@@ -519,4 +516,124 @@
   #roomDialog #roomPair{font-size:10px;padding:0 .65em}
   #pairPanel{font-size:12px}
   #pairPanel div:last-child{margin-top:.55em}
+}
+
+/* A single dock occupies the same corner before and after a race. */
+#crewChat{
+  --tap:max(36px,3.35rem);--glass:linear-gradient(116deg,#0d3264f2,#031534ec);
+  position:absolute;left:2.2%;bottom:2.7%;width:33.5%;z-index:3;
+  color:white;font-size:max(12px,1.5rem);line-height:1.38;font-weight:700;
+  padding:.42em .48em;isolation:isolate
+}
+#crewChat::before{
+  content:'';position:absolute;inset:0;z-index:-1;transform:skew(-6deg);
+  background:var(--glass);border-radius:.8em .35em;
+  border:max(1px,.09rem) solid #50ccefaa;border-top-color:#65f8ff;
+  box-shadow:inset .18rem .05rem .2rem #219de83d,0 .32rem 1.1rem #01163755
+}
+#crewLog{
+  max-height:4.38em;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+  padding:0 .26em;margin:0 .3em .3em .48em;scrollbar-width:thin;scrollbar-color:#64dafa80 transparent
+}
+#crewLog:empty,#crewChat:has(#crewHelmets:not([hidden])) #crewLog{display:none}
+.crew-line{display:flex;align-items:baseline;gap:.72em;line-height:1.46;overflow-wrap:anywhere}
+.crew-line>bdi{flex:none;color:#91dcff;max-width:32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:italic}
+.crew-line[data-speaker="0"]>bdi{color:#ffb0cf}
+.crew-line[data-speaker="2"]>bdi{color:#ffe677}
+.crew-line.mine>bdi{color:#58fff2}
+.crew-line>span{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+#crewLog .helmet{width:1.52em;vertical-align:middle}
+.crew-tools{display:flex;align-items:center;gap:.24em;height:var(--tap)}
+#crewChat button{
+  color:white;display:flex;align-items:center;justify-content:center;flex:none;
+  height:100%;min-width:var(--tap);border-radius:.44em;background:transparent;gap:.45em
+}
+#crewChat #crewText{
+  display:block;flex:1 1 0;width:0;min-width:0;height:100%;color:white;
+  border:1px solid #bde6ffd6;border-radius:.48em;padding:0 .57em;
+  font:650 max(16px,1.38rem)/1.2 "Microsoft YaHei UI","PingFang SC",sans-serif;
+  background:#031634b8;outline:none;user-select:text;-webkit-user-select:text;touch-action:manipulation;
+}
+#crewChat #crewText::placeholder{color:#c3ddf8;font-size:max(12px,1.33rem);font-weight:600}
+#crewChat #crewText:focus{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+#crewChat .crew-tools svg{width:calc(var(--tap)*.69);height:auto;stroke-width:2.1}
+#crewChat #crewSend{color:var(--c)}
+#crewChat #crewSend svg{width:calc(var(--tap)*.85)}
+#crewChat #roomChat:first-child{flex:1}
+#crewChat button:enabled:hover,#crewChat button[aria-expanded=true]{color:#6cffff;background:#43dfff24}
+#roomPhrases,#crewHelmets,#crewHint{
+  position:absolute;bottom:calc(100% + .42em);left:0;display:grid;
+  background:var(--glass);box-shadow:0 .3em .9em #00102977;border:1px solid #6beaff;border-radius:.68em
+}
+#crewHint{padding:.45em .72em;z-index:1;color:#ffe768;pointer-events:none}
+#roomPhrases{
+  width:100%;grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:.38em;gap:.3em
+}
+#crewChat #roomPhrases button{
+  min-height:var(--tap);font-size:.99em;background:#147bb956;
+  border:1px solid #52def888;font-weight:800
+}
+#crewHelmets{
+  width:100%;grid-template-columns:repeat(6,1fr);padding:.32em .62em;gap:.36em;
+  border-radius:5em
+}
+#crewChat #crewHelmets button{min-width:0;aspect-ratio:1;border-radius:50%;border:.12em solid transparent}
+#crewChat #crewHelmets button:is(:hover,:focus-visible,:active){border-color:var(--c);box-shadow:0 0 .6em #16faff80}
+#crewHelmets .helmet{filter:drop-shadow(0 2px 2px #0007)}
+.crew-pop{
+  position:absolute;bottom:calc(100% + max(24px,3.1rem));left:50%;pointer-events:none;
+  width:min(53%,8.3rem);transform:translateX(-50%);transform-origin:50% 100%;
+  filter:drop-shadow(0 0 1px #fff) drop-shadow(0 .26rem .22rem #01143478)
+}
+.room-roster:has(.room-slot:nth-child(5):not(.empty)) .crew-pop{width:min(45%,6.8rem)}
+/* With two rows of cars, use the small gap directly over each nameplate. */
+.room-roster .room-slot.back-row .crew-pop{width:min(36%,5.8rem)}
+@media(prefers-reduced-motion:no-preference){
+  .crew-pop{animation:crew-pop 2.46s ease-out both}
+  @keyframes crew-pop{
+    0%{opacity:0;scale:.52}
+    9%{opacity:1;scale:1.12}
+    16%,85%{opacity:1;scale:1}
+    100%{opacity:0;translate:0 -8%}
+  }
+}
+@media(max-width:960px),(max-height:500px){
+  #roomDialog .room-actions{right:2.8%;gap:.55rem}
+  #roomDialog .room-actions #roomFriends{font-size:0;margin:0 1rem 0 0;transform:none}
+  #roomDialog .room-actions #roomFriends svg{display:block;transform:none}
+  .room-course{left:38%;width:25%}
+  .room-route{gap:.18rem}
+  .room-route .course-stars{display:none}
+  .room-route h3{font-size:max(12px,1.65rem)}
+  .room-laps button{min-width:max(35px,4.25rem)}
+  #crewLog{max-height:2.92em}
+  .crew-pop{width:min(49%,6.5rem);bottom:calc(100% + 21px)}
+  #crewHelmets{gap:.1em;padding:.24em .38em}
+}
+@media(max-width:700px),(max-height:370px){
+  #crewChat{--tap:32px;font-size:11px;width:35%}
+  #crewLog{max-height:1.46em}
+  .room-roster .room-slot.back-row .crew-pop{bottom:87%;left:80%;width:5.7rem}
+  .crew-pop{width:min(49%,5.9rem)}
+  #crewHelmets{grid-template-columns:repeat(3,1fr);border-radius:1em;justify-items:center}
+  #crewChat #crewHelmets button{width:min(100%,39px)}
+  .room-guest-laps::before{margin-right:.18em}
+  .room-course.guest .room-flag{display:none}
+  .room-course:not(.guest){bottom:2%}
+  .room-route button,.room-laps button{height:29px}
+  #roomDialog .room-actions .show-race{font-size:15px}
+}
+@media(max-width:600px){
+  #roomDialog .room-actions{right:2%;gap:0}
+  #roomDialog .room-actions #roomFriends{margin-right:4px}
+  #roomDialog .room-actions .show-race{font-size:14px;padding:0 .45em}
+  #roomDialog .room-route button{width:25px}
+  #roomDialog .room-laps button{min-width:29px}
+  #crewChat{--tap:30px;padding:.33em;left:1.5%}
+  .crew-tools{gap:.08em}
+}
+@media(max-width:510px){
+  #roomDialog .room-actions button:not(.show-race){min-width:29px}
+  .room-course{left:37%}
 }

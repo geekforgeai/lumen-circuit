@@ -1,0 +1,248 @@
+/* One optional control on the private grid. No extra home-screen tab. */
+#roomDialog[data-screen=room] .show-head #roomPlay{
+  width:auto;white-space:nowrap;gap:.32em;margin-left:.5rem;padding:0 .8em;
+  height:max(31px,3rem);font-size:max(12px,1.35rem);font-weight:850;
+  transform:skew(-12deg);color:#a8fdff;background:#051b3dd6;border:1px solid #6af5ffae
+}
+#roomDialog[data-screen=room] .show-head #roomPlay svg{width:1.36em;transform:skew(12deg)}
+#roomDialog[data-table] .room-actions,#roomDialog[data-table] .room-course,
+#roomDialog[data-table] #roomBubble,#roomDialog[data-table] .room-share,
+#roomDialog[data-table] #roomPlay,#roomDialog[data-table] .room-lan,
+#roomDialog[data-table] .sv-inbox{display:none}
+#roomDialog[data-table] .show-art{opacity:0}
+#roomDialog[data-screen=room][data-table]::before{background:linear-gradient(#0215337a,transparent 34%,#05163938 70%,#03143da3),var(--table-scene) center/cover}
+#roomDialog[data-table=pick] .room-roster{right:auto;width:56%;top:4%;height:88%}
+#roomDialog[data-table=pick] .room-roster .room-slot{max-width:100%}
+#roomDialog[data-table=pick] #roomMessage{display:none}
+#roomDialog[data-table] .show-head{right:auto}
+.five-panel{color:white;line-height:1.2}
+.five-panel h3{position:relative;display:inline-block;font-weight:1000;font-style:italic;margin:0;
+  font-size:max(21px,3.2rem);text-shadow:.06em .08em #081433;-webkit-text-stroke:.025em;line-height:1.2}
+.five-panel h3::after{content:'';position:absolute;left:-7%;top:104%;width:110%;height:.32em;background:#ffde06;
+  clip-path:polygon(0 66%,68% 0,59% 37%,100% 22%,34% 100%,46% 56%)}
+.five-panel p{margin:0}
+.five-panel button{font-weight:900;line-height:1.25}
+.five-panel button:disabled{cursor:default;opacity:.55}
+.five-panel button:focus-visible,.five-select select:focus-visible{outline:2px solid white;outline-offset:2px}
+.five-main,.five-secondary{
+  padding:.2em .88em;border-radius:.32rem;transform:skew(-13deg);
+  min-height:max(36px,4.6rem);font-size:max(14px,1.85rem);white-space:nowrap
+}
+.five-main{background:var(--launch);color:#061b41;box-shadow:inset 0 0 0 1px #fff587,0 .25rem #f59d183d}
+.five-secondary{background:linear-gradient(140deg,#18487caa,#0b2953d9);border:1px solid #65ddff;color:white}
+#playPick{
+  position:absolute;inset:0 0 0 auto;width:48%;z-index:5;padding:3% 3.65% 3% 8%;
+  display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:1.5vh;
+  isolation:isolate;filter:drop-shadow(-.7rem 0 1.6rem #00102b45)
+}
+#playPick::before,#playPick::after{
+  content:'';position:absolute;inset:0 calc(-1 * var(--safe-right)) 0 0;z-index:-1;
+  clip-path:polygon(24% 0,100% 0,100% 100%,0 100%);background:#4bfbff
+}
+#playPick::after{left:max(2px,.2rem);
+  background:linear-gradient(136deg,#102b58fa,#04173dfb 48%,#102e67f7 89%,#091c4dfc)}
+#roomDialog[data-table=pick] .room-state{display:none}
+#roomDialog[data-table=pick] .room-slot{scale:1.08;transform-origin:0 0}
+#roomDialog[data-table=pick] .room-occupancy::after{content:attr(data-code);position:absolute;right:0;top:180%;font-size:.76em;color:#e7faff}
+#playPick header,#playInvitation>div{display:flex;align-items:center}
+#playPick header{justify-content:space-between;margin-left:15%}
+#playDismiss{width:max(34px,3.4rem);height:max(34px,3.4rem);font:500 max(31px,3.8rem)/.9 Arial}
+.five-options{display:flex;align-items:stretch;justify-content:center;gap:9%;margin:1.6% 0 0 8%;height:16%;flex:none}
+.five-options button{
+  width:39%;font-size:max(14px,1.65rem);display:flex;align-items:center;justify-content:center;gap:.55em;
+  transform:skew(-12deg);border-radius:.6em;border:1px solid transparent
+}
+.five-options button[aria-pressed=true]{border-color:#25edff;box-shadow:inset 0 0 1.5rem #19c9ff57;background:#0b598d88}
+.five-options button[aria-pressed=true]::after{content:'';width:52%;height:.2em;background:#61ffff;position:absolute;bottom:-.08em;box-shadow:0 0 .54em #28ffff}
+.five-flag,.five-stones{display:inline-block;vertical-align:middle;position:relative;width:3.5em;aspect-ratio:1.45;transform:skew(12deg);filter:drop-shadow(.1em .12em .12em #010e22ab)}
+.five-stones i,.five-seat i{
+  border-radius:50%;background:radial-gradient(ellipse at 30% 18%,#fff 0 4%,#88affc 7%,#394d7a 14%,#0a1934 36%,#030814 68%,#21386a 90%);
+  box-shadow:inset 0 0 1px 1px #90c8ff99,0 .1em .1em #0205118c
+}
+.five-stones i{position:absolute;left:0;bottom:0;width:65%;height:78%;z-index:1;transform:rotate(-20deg)}
+.five-stones i+i,.five-seat[data-side=white] i{
+  background:radial-gradient(ellipse at 30% 18%,white 0 12%,#ebfaff 27%,#cbd6ee 64%,#7b8da9 91%)
+}
+.five-stones i+i{left:36%;bottom:22%;z-index:0}
+.five-cover{
+  position:relative;flex:1;min-height:0;max-height:37%;overflow:hidden;transform:skew(-10deg);border-radius:1.4rem;
+  border:1px solid #c4efffbb;box-shadow:0 .5rem 1.5rem #010b25b0;margin:0 2% 0 5%
+}
+.five-art{width:112%;height:100%;margin-left:-6%;transform:skew(10deg);display:block}
+.five-title{text-align:center}
+.five-title strong{font:1000 italic max(21px,3.5rem)/1.2 "Microsoft YaHei UI",sans-serif}
+.five-title p{font-size:max(12px,1.48rem);color:#d9edff;margin-top:.33em;letter-spacing:.04em}
+.five-select{display:flex;gap:.75em;align-items:center;justify-content:center;color:#a9cdee;font-size:max(12px,1.32rem)}
+.five-select select{
+  font:inherit;max-width:80%;padding:.2em 1.4em .2em .76em;color:white;
+  border:1px solid #84caf98c;min-height:max(31px,3.1rem);border-radius:.3em;background:#092659
+}
+#playOffer{align-self:center;width:79%;min-height:max(38px,5.35rem);font-size:max(18px,2.45rem)}
+#playInvitation{
+  position:absolute;z-index:6;left:50%;top:47%;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at 10% -36%,#0a75a8,transparent 62%),linear-gradient(120deg,#0b3260,#041533 85%);
+  padding:2.8rem 4.2rem;border:var(--line);border-radius:1rem;box-shadow:0 0 0 200vw #0116389e,0 .4rem 2rem #011638;
+  text-align:center;min-width:min(83%,max(298px,36rem));max-width:87%;font-size:max(14px,1.8rem)
+}
+#playInvitation>div,#playInvitation footer{display:flex;gap:1em;justify-content:center}
+#playInvitation>div{margin-bottom:1.5em}
+#playInvitation footer:not(:has(button:not([hidden]))){display:none}
+#playInvitation footer{margin-top:1.45em}
+#playInvitation button{flex:1}
+#playInvitation .five-stones{transform:none;font-size:1.36em}
+#roomDialog[data-table=offer] .show-head,#roomDialog[data-table=offer] #roomMessage{visibility:hidden}
+#roomDialog[data-table=board] .room-roster,#roomDialog[data-table=board] .show-head,
+#roomDialog[data-table=board] #roomMessage{display:none}
+#roomDialog[data-screen=room][data-table=board]::before{background:linear-gradient(95deg,#011739e6,transparent 42%,#01112bdf 95%),linear-gradient(#0113376e,#06275d77),var(--table-scene) center/cover}
+#playStage{position:absolute;inset:0;container-type:size;display:grid;align-items:center;
+  z-index:2}
+.five-field{position:absolute;left:50%;top:49.65%;width:min(51cqw,94cqh);aspect-ratio:1;transform:translate(-50%,-50%)}
+.five-left,.five-right{position:absolute;width:21.3%;top:6%;bottom:6%;display:flex;flex-direction:column}
+.five-left{left:1.8%}
+.five-right{right:1.8%;text-align:center;justify-content:center;align-items:center;gap:7%}
+.five-left header{margin-left:6%;display:flex;flex-direction:column;gap:1.5rem}
+#playAudience{font-size:max(11px,1.34rem);color:#b5e5ff}
+.five-left h3{align-self:flex-start}
+.five-players{display:grid;gap:2.05rem;margin-top:14%}
+.five-seat{display:flex;align-items:center;position:relative;gap:.8em;background:linear-gradient(110deg,#0b2855e8,#0a2056aa);
+  font-size:max(13px,1.51rem);padding:.56em .5em;border-radius:.3em .95em;border:1px solid #649fcb77;min-width:0}
+.five-seat.active{border-color:#45f5ff;background:linear-gradient(115deg,#0078acdf,#063c67de);box-shadow:inset 0 0 1.9rem #35dcff34,0 .1em 1em #01335b}
+.five-seat.active::after{content:'';position:absolute;right:-.58em;top:42%;width:.6em;height:1em;background:var(--c);clip-path:polygon(0 0,100% 50%,0 100%)}
+.five-seat img{width:27%;aspect-ratio:1;border-radius:50%;object-fit:cover;border:1px solid #f6ffffaa}
+.five-seat div{flex:1;min-width:0;text-align:left}
+.five-seat bdi,.five-seat small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.five-seat small{font-size:max(10px,.77em);margin-top:.45em;color:#96e8ff}
+.five-seat i{width:1.52em;aspect-ratio:1}
+.five-turn small{font-size:max(11px,1.36rem);color:#91edff}
+.five-turn strong{display:block;color:#ffe331;font-size:max(19px,3.1rem);font-weight:1000;line-height:1.36;transform:skew(-12deg);margin:.18em 0;text-shadow:.04em .08em #071937}
+.five-turn p{font-size:max(11px,1.28rem);color:#e2f5ff}
+.five-buttons{width:86%;display:grid;gap:max(8px,1.36rem)}
+.five-buttons button{width:100%}
+#roomDialog[data-table=board] #crewChat{left:2%;width:21%;font-size:max(12px,1.21rem);--tap:max(32px,2.73rem)}
+#roomDialog[data-table=board] #crewLog{max-height:4.4em}
+#roomDialog[data-table=board] #crewText{min-width:0}
+#roomDialog[data-table=board] #roomPhrases{grid-template-columns:1fr}
+#roomDialog[data-table=board] #crewHelmets{grid-template-columns:repeat(3,1fr)}
+#roomDialog[data-table=board] #crewHelmets button{max-height:9.5vh}
+@media(max-width:960px),(max-height:500px){
+  .five-options button{flex-direction:column;gap:.26em;line-height:1}
+  .five-options button .five-flag,.five-options button .five-stones{width:2.65em}
+  .five-title strong{font-size:max(18px,2.9rem)}
+  .five-players{margin-top:8%}
+  .five-seat{gap:.5em;padding:.4em}
+  .five-seat i{width:1.12em}
+  .five-seat img{width:24%}
+  #roomDialog[data-table=board] #crewChat{--tap:29px;font-size:11px}
+  #roomDialog[data-table=board] #crewLog{max-height:2.92em}
+  #roomDialog[data-table=board] #crewText{padding:0 .25em}
+}
+@media(max-width:760px),(max-height:355px){
+  #roomDialog[data-screen=room] .show-head #roomPlay{margin-left:0;padding:0 .45em}
+  #roomDialog[data-screen=room] .show-head #roomPlay svg{display:none}
+  #roomDialog[data-screen=room]:has(#roomPlay:not([hidden])) .room-lan{display:none}
+  .five-seat{padding:.42em;gap:.35em}
+  .five-seat img{display:none}
+  .five-seat i{order:-1;flex:none}
+  .five-buttons button{font-size:12px;padding:0 .45em;min-height:32px}
+  .five-players{gap:1.3rem}
+  .five-title strong{display:none}
+  .five-title p{margin-top:0}
+  #playPick{padding-block:2.3%}
+  #roomDialog[data-table=board] #crewChat{width:21%;padding:.34em}
+  #roomDialog[data-table=board] .crew-line{gap:.3em}
+  #roomDialog[data-table=board] #crewChat .crew-tools button{height:29px}
+  #roomDialog[data-table=board] #crewChat .crew-tools{flex-wrap:wrap;justify-content:space-between;height:auto;gap:1px}
+  #roomDialog[data-table=board] #crewText{flex-basis:100%;height:28px}
+}
+@media(max-height:335px){
+  #playPick{gap:1vh}
+  .five-options button{font-size:12px;flex-direction:row;width:45%}
+  .five-options button .five-flag,.five-options button .five-stones{width:2em}
+  #playAudience{display:none}
+  #roomDialog[data-table=board] #crewLog{margin-inline:0;padding-inline:.1em}
+  .five-left,.five-right{top:4%;bottom:4%}
+}
+@media(max-width:540px){
+  #roomDialog[data-screen=room] .show-head #roomPlay{font-size:11px;min-height:30px}
+  #roomDialog[data-screen=room] .show-head #roomCopy{font-size:0}
+  .five-main,.five-secondary{font-size:13px}
+  .five-turn strong{font-size:17px}
+  .five-turn p{font-size:10px}
+  #roomDialog[data-table=board] #crewText::placeholder{font-size:11px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #playPick:not([hidden]){animation:five-drawer .2s ease-out}
+  #playInvitation:not([hidden]){animation:five-arrive .18s ease-out}
+  @keyframes five-drawer{from{translate:20% 0;opacity:0}}
+  @keyframes five-arrive{from{translate:0 5%;opacity:0}}
+}
+
+/* Private room voting shares the game drawer and leaves chat within reach. */
+#playStandard{display:contents}
+#playManage{margin-left:auto;padding:.5em .85em;
+  border:1px solid #63e4ffe0;border-radius:.42em;color:#a4f8ff;font-size:max(11px,1.24rem)}
+#playFooter,#voteCard footer{display:flex;justify-content:center;gap:5%;padding-inline:2%}
+#playFooter button,#voteCard footer button{width:46%;font-size:max(14px,1.98rem);margin:0;padding:.4em .15em;min-height:max(36px,5.25rem)}
+#playFooter button:only-child,#playFooter button.five-main:first-child,#playFooter:has(#playPropose[hidden]) button{width:79%}
+#playTrack,#playDelegation{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2.8vh;line-height:1.8;text-align:center}
+#playTrack{background:linear-gradient(#05152f70,#021534af),var(--table-scene) center/cover;
+  border-radius:1em;text-shadow:0 3px 5px #001c48;font-size:max(13px,1.5rem);margin:3% 2% 0 5%}
+#playTrack strong{font-size:1.55em;font-style:italic}
+#playDelegation p{font-size:max(13px,1.54rem);color:#b4d9fe}
+#playDelegation .five-select{width:100%;font-size:max(14px,1.72rem)}
+#playDelegation select{min-height:38px}
+#playDelegation button{width:78%}
+#playStandard #mjCover{background:var(--park-tiles) center 55%/cover}
+#playStandard #mjCover:before,#playStandard #mjCover:after{display:none}
+#voteCard{min-height:0;flex:1;display:flex;flex-direction:column;justify-content:space-around;align-items:center;gap:1.2vh;padding-top:2vh}
+.vote-origin{font-weight:750;font-size:max(13px,1.84rem);letter-spacing:.04em;margin-left:10%!important}
+.vote-origin bdi{color:#76f7ff;font-size:1.13em}
+.vote-scene{border-radius:1.1em;border:1px solid #64ebffad;box-shadow:0 .25em 1.4em #0005;
+  background:linear-gradient(100deg,#041739be,transparent),var(--table-scene) center/cover;
+  position:relative;display:flex;align-items:center;width:98%;margin-left:7%;height:36%;flex-shrink:1;min-height:0;
+  transform:skew(-9deg);overflow:hidden;font-size:max(12px,1.65rem)}
+.vote-scene[data-game=mahjong]{background:var(--park-tiles) center/cover}
+.vote-scene[data-game=gomoku]{background:linear-gradient(90deg,#342238ed,transparent),
+  repeating-linear-gradient(#4a1e174a 0 1px,transparent 1px 2.3em),
+  repeating-linear-gradient(90deg,#4a1e174a 0 1px,transparent 1px 2.3em),linear-gradient(135deg,#c3774d,#f6cc8b)}
+.vote-scene:not([data-game=gomoku]) .five-stones{display:none}
+.vote-scene .five-stones{width:36%;position:absolute;right:7%;transform:skew(8deg) rotate(-6deg)}
+.vote-scene>div{display:grid;gap:.48em;transform:skew(9deg);padding-left:7%;color:#ffdc63;font-weight:850;
+  font-style:italic;text-shadow:0 .1em .25em #020f18}
+.vote-scene strong{font-size:1.93em;color:white;letter-spacing:.02em;font-weight:1000;-webkit-text-stroke:.018em}
+#voteSeats{width:100%;display:flex;justify-content:center;gap:3.4%}
+#voteSeats span{position:relative;width:min(15%,9vh);aspect-ratio:1;border-radius:50%;background:#243e65;
+  box-shadow:0 0 0 max(1px,.15rem) #add5f3;}
+#voteSeats img{border-radius:50%;width:100%;display:block;aspect-ratio:1}
+#voteSeats span.agreed{box-shadow:0 0 0 max(2px,.22rem) #46ffe5,0 0 1.2em #42ebff5c}
+#voteSeats .agreed::after{content:'✓';background:#49ffd3;color:#043156;
+  position:absolute;bottom:-4%;right:-5%;aspect-ratio:1;width:43%;box-shadow:0 0 0 1.5px #083664;
+  font-size:max(10px,1.61rem);font-weight:1000;border-radius:50%;display:grid;place-items:center}
+.vote-tally{width:100%;display:flex;align-items:baseline;justify-content:center;gap:.4em;
+  font-size:max(14px,1.78rem);font-weight:850;font-style:italic}
+.vote-tally b{font-size:1.8em;color:#4df9ff;font-weight:1000}
+.vote-tally span{display:inline-flex;align-items:center;gap:.34em;margin-left:9%;color:#cbe2ff}
+.vote-tally i{width:1.3em;aspect-ratio:1;border-radius:50%;background:conic-gradient(#66ffff var(--remaining),#305d86 0);
+  mask:radial-gradient(circle,transparent 48%,#000 51%)}
+.vote-tally em{font-size:1.4em;color:white;font-weight:900;min-width:1.2em;text-align:right}
+#voteRule{font-size:max(12px,1.4rem);color:#b1d8fe}
+#voteCard footer{width:100%;margin-top:1vh}
+#voteCard footer button{font-size:max(16px,2.35rem);min-height:max(38px,5.9rem)}
+@media(max-height:480px),(max-width:700px){
+  #playFooter button{font-size:13px}
+  #voteCard{padding-top:.6vh;gap:1.4vh}
+  #voteRule{font-size:11px}
+  #playManage{font-size:11px;padding:.5em}
+  #playPick header{margin-left:12%}
+}
+@media(max-height:335px),(max-width:540px){
+  #playPick h3{font-size:17px}
+  #playManage{padding:.4em .25em}
+  #playFooter button,#voteCard footer button{min-height:32px;font-size:12px}
+  #voteCard footer{margin:0}
+  .vote-tally{font-size:12px}
+  .vote-scene{font-size:10px}
+  .vote-origin{font-size:11px}
+  #playDelegation p{font-size:11px}
+  #playDelegation .five-select{font-size:12px}
+}

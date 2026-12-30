@@ -6,6 +6,7 @@ const harmonics=[1,2.012,3.006]
 export class RaceSound {
   private context?: AudioContext
   private main!: GainNode
+  get effectsBus(){return this.context?this.main:undefined}
   private motor!: GainNode
   private exhaust!:GainNode
   private wind!: GainNode

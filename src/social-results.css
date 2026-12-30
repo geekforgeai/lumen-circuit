@@ -191,3 +191,21 @@
   #panel.friend-results #choices{width:calc(58% - var(--safe-right))}
   #panel.friend-results #choices button{font-size:10px}
 }
+
+/* Keep the standings readable while the message dock is active. */
+#panel.friend-results #crewChat{
+  left:calc(3% + var(--safe-left));bottom:calc(3% + var(--safe-bottom));width:calc(42% - var(--safe-left))
+}
+.friend-results:has(#crewChat) .result-showcase{height:43%;top:26%}
+.friend-results:has(#crewChat) .result-award{
+  left:calc(28.5% + var(--safe-left));top:calc(8% + var(--safe-top));bottom:auto;
+  width:10%;font-size:2.6rem;white-space:nowrap
+}
+.friend-results:has(#crewChat) .result-award svg{display:none}
+@media(max-width:850px),(max-height:520px){
+  #panel.friend-results #crewChat{width:calc(40% - var(--safe-left))}
+}
+@media(max-width:655px),(max-height:350px){
+  #panel.friend-results #crewChat{width:calc(36% - var(--safe-left))}
+  .friend-results:has(#crewChat) .result-award{font-size:2.25rem}
+}
