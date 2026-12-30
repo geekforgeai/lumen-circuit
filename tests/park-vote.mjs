@@ -36,7 +36,7 @@ async function driver(name,car,touch=false,park=false){
     errors.push('unexpected external request')
     return r.abort()
   })
-  const click=selector=>touch?p.tap(selector):p.click(selector)
+  const click=(selector,options)=>touch?p.tap(selector,options):p.click(selector,options)
   const d={p,touch,click,park,name}
   players.push(d)
   await p.goto(site.href+(park?'#park':''))
@@ -241,18 +241,24 @@ const start=async()=>{
   await host.click('#playReturn')
   await hidden('#playStage')
   console.log('Gomoku unanimous consent and spectators passed')
+  // The last tap can finish only after all four WebGL views start rendering
+  // on software GPU runners. Bound input and the four race views together.
+  const raceWait={timeout:50000}
+  const launchRace=(drivers,selector)=>Promise.all([
+    ...drivers.map(d=>d.click(selector,raceWait)),
+    all(({p})=>p.waitForSelector('#race:visible',raceWait))
+  ])
   if(process.env.PARK_MANAGER_RACE==='1'){
     await screen(host,'#playManage')
     await host.p.selectOption('#playManager','1')
     await host.click('#playAssign')
     await guest.p.waitForSelector('#roomNext:visible')
     await Promise.all([guest,observer,fourth].map(d=>d.click('#roomReady')))
-    await guest.click('#roomStart:enabled')
+    await launchRace([guest],'#roomStart:enabled')
   }else{
     await propose(observer,'#playRace')
-    await Promise.all([vote(host),vote(guest),vote(fourth)])
+    await launchRace([host,guest,fourth],'#voteYes:enabled')
   }
-  await all(({p})=>p.waitForSelector('#race:visible',{timeout:50000}))
   await shot(guest,'race')
   console.log('All four drivers reached the race')
   await guest.click('#pauseRace')
