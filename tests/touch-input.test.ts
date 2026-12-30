@@ -5,7 +5,7 @@ import {resolveLayout,type TouchKey} from '../src/touch-layout.ts'
 
 // A minimal race surface exercises the actual registered event handlers,
 // including browser timing combinations that are hard to force with CDP.
-function controls(){
+function controls(capture:(id:number)=>void=()=>{}){
   const viewport={width:844,height:390}
   const positions=resolveLayout({},viewport,'left')
   const pressed:string[]=[],lit=new Set<string>()
@@ -14,7 +14,7 @@ function controls(){
     onpointerrawupdate:null,
     addEventListener:(name:string,fn:(e:unknown)=>void)=>events.set(name,fn),
     closest:()=>null,
-    setPointerCapture:()=>{},
+    setPointerCapture:capture,
     querySelector:(selector:string)=>{
       const key=selector.split('"')[1]
       return {style:{setProperty:()=>{}},classList:{add:()=>lit.add(key),remove:()=>lit.delete(key)}}
@@ -25,17 +25,63 @@ function controls(){
     events.get(type)!({type,pointerId:id,pointerType:'touch',target:surface,button:0,
       clientX:x,clientY:y,timeStamp,preventDefault:()=>{}})
   }
+  function endTouches(type:string,remaining:number,timeStamp:number){
+    events.get(type)!({timeStamp,touches:{length:remaining}})
+  }
   Object.assign(globalThis,{
     document:{documentElement:{}},getComputedStyle:()=>({getPropertyValue:()=>''}),
     window:{innerWidth:viewport.width,innerHeight:viewport.height}
   })
   try{
     const input=createTouchInput(surface as unknown as HTMLElement,()=>true,key=>pressed.push(key))
-    return {input,emit,pressed,lit}
+    return {input,emit,endTouches,pressed,lit}
   }finally{
     for(const key of ['window','document','getComputedStyle'])Reflect.deleteProperty(globalThis,key)
   }
 }
+
+test('a retired spray tap fires once without interrupting drift or sticking down',()=>{
+  const {input,emit,pressed}=controls(id=>{
+    if(id===2)throw new DOMException('Pointer is no longer active','NotFoundError')
+  })
+  emit('pointerdown',1,'ShiftLeft',10)
+  emit('pointerdown',2,'spray',11)
+  assert.deepEqual(pressed,['drift','spray'])
+  assert.ok(input.held('drift')&&!input.held('spray'))
+  emit('pointerup',1,'ShiftLeft',12)
+  assert.equal(input.active(),false)
+})
+
+test('steering, drift and repeated spray taps stay independent across a swallowed up and id reuse',t=>{
+  const {input,emit,endTouches,pressed,lit}=controls()
+  const frames:FrameRequestCallback[]=[]
+  const before=Object.getOwnPropertyDescriptor(globalThis,'requestAnimationFrame')
+  Object.defineProperty(globalThis,'requestAnimationFrame',{configurable:true,value:(f:FrameRequestCallback)=>frames.push(f)})
+  t.after(()=>{
+    if(before)Object.defineProperty(globalThis,'requestAnimationFrame',before)
+    else Reflect.deleteProperty(globalThis,'requestAnimationFrame')
+  })
+  emit('pointerdown',1,'ArrowLeft',10)
+  emit('pointerdown',2,'ShiftLeft',11)
+  emit('pointerdown',3,'spray',12)
+  emit('pointermove',1,'ArrowRight',13)
+  emit('pointerup',3,'spray',14)
+  endTouches('touchend',2,14)
+  assert.equal(frames.length,0)
+  assert.ok(input.held('right')&&input.held('drift')&&!input.held('spray'))
+  emit('pointerdown',3,'spray',15)
+  emit('pointerup',3,'spray',16)
+  endTouches('touchcancel',0,17)
+  emit('pointerdown',1,'ArrowLeft',18)
+  emit('pointerdown',1,'KeyE',8)
+  assert.equal(frames.length,1)
+  frames[0](20)
+  assert.deepEqual(pressed,['left','drift','spray','right','spray','left'])
+  assert.deepEqual([...lit],['ArrowLeft'])
+  assert.ok(input.held('left')&&!input.held('drift')&&!input.held('right'))
+  emit('pointerup',1,'ArrowLeft',21)
+  assert.equal(input.active(),false)
+})
 
 test('raw steering gets immediate feedback and stale batched moves cannot undo the reversal',()=>{
   const {input,emit,pressed,lit}=controls()

@@ -141,7 +141,11 @@ function sample(r:Driver,status:Status,track:Track,frame:number){
     const gap=dt-coast,travel=(status.distance-prev.distance)/dt
     const paced=dt<=COAST && gap>=1 && Math.abs(ds+gap*travel)<Math.abs(travel)*.25 &&
       Math.abs(offset+gap*(b.offset-a.offset)/dt)<.08 && Math.abs(heading+gap*yaw(b.heading-a.heading)/dt)<.025
-    r.correction={frame,ds,offset,heading,coast:paced?coast:0,span:paced?dt:SETTLE}
+    // A missing 10 Hz checkpoint leaves a larger error than ordinary jitter.
+    // Spread the catch-up over one normal packet interval. Do not extend
+    // prediction, extrapolate through forks, or delay a reset/finish.
+    const settle=dt>COAST&&Math.abs(ds)>3?COAST:SETTLE
+    r.correction={frame,ds,offset,heading,coast:paced?coast:0,span:paced?dt:settle}
   }
 }
 function present(r:Driver,frame:number,track:Track):Pose{

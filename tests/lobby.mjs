@@ -27,6 +27,15 @@ async function player(name,touch=false){
   page.on('pageerror',e=>faults.push(e.message))
   page.on('request',req=>{if(req.url().startsWith('http')&&new URL(req.url()).origin!==site.origin)faults.push('unexpected external request')})
   page.on('websocket',ws=>{if(ws.url()!=='ws://'+site.host+'/lumen/relay')faults.push('unexpected WebSocket')})
+  await page.addInitScript(()=>{
+    window.roomCopies=0
+    const draw=CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage=function(source,...rest){
+      const result=draw.call(this,source,...rest)
+      if(source instanceof HTMLCanvasElement&&source.matches('.room-thumb canvas[data-livery]'))window.roomCopies++
+      return result
+    }
+  })
   await page.goto(site.href)
   await homeAction(page,'#friends')
   await page.waitForSelector('#roomQuick:enabled')
@@ -64,9 +73,19 @@ try{
   assert.equal(await g.inputValue('#roomName'),'小鸥')
   await listing.tap()
   await Promise.all([h,g].map(p=>grid(p,2)))
-  const others=await Promise.all(['云','雨','星','雪'].map(n=>player(n)))
+  // Isolate startup/garage rendering from the simultaneous join on CI's
+  // shared software GPU. All four players still click Join together.
+  const others=[]
+  for(const name of ['云','雨','星','雪'])others.push(await player(name))
   await Promise.all(others.map(p=>p.click('[data-join="'+code+'"]')))
   await Promise.all([h,g,...others].map(p=>grid(p,6)))
+  await Promise.all([h,g,...others].map(async p=>{
+    const cars=p.locator('.room-slot:not(.empty) .room-thumb canvas')
+    await cars.nth(5).waitFor()
+    const liveries=await cars.evaluateAll(cs=>cs.map(c=>c.dataset.livery))
+    assert.ok(liveries.length===6&&liveries.every(Boolean)&&new Set(liveries).size===1)
+    assert.ok(await p.evaluate(()=>window.roomCopies>=5),'five identical cars should reuse a mounted preview')
+  }))
   await Promise.all(others.map(p=>p.close()))
   await h.click('#roomLeave')
   await h.click('#roomDisband')

@@ -36,7 +36,7 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
   const tag=new T.Vector3()
   const xs=new Float32Array(labels.length),ys=new Float32Array(labels.length)
   let shown=0
-  function render(others:Traffic[],player:Pose,dt:number,photo=false){
+  function render(others:Traffic[],player:Pose,dt:number,photo=false,focus?:number){
     for(const model of fleet.values())model.root.visible=false
     let visible=0,count=0
     for(const {id,name,state:q,place,car:remote,paint:colour,kit,official} of others) {
@@ -44,8 +44,8 @@ export function createTraffic(scene:T.Scene,track:Track,camera:T.Camera,model:nu
       if(dist < (photo?-45:-6) || dist > (photo?10:250)) continue
       // Hide overlapping cars in non-contact events, including friend races.
       const reach=Math.hypot(dist,q.offset-player.offset)
-      if((!photo&&dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && dist< -1) ||
-         ((!id||remote!==undefined)&&reach<1.8))continue
+      if(id!==focus&&((!photo&&dist< -1.8 && Math.abs(q.offset-player.offset)<2.45) || (!id && dist< -1) ||
+         ((!id||remote!==undefined)&&reach<1.8)))continue
       if(!fleet.has(id)){
         const vehicle=createRaceCar(remote??gridCar(model,id).id,remote?colour:id?undefined:paintColor,true,official?'official':!id)
         if(id && kit)fitKit(vehicle.root,kit,true)

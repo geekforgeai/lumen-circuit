@@ -275,7 +275,7 @@
 #roomDialog .room-avatar{
   position:absolute;left:50%;bottom:98%;transform:translateX(-50%) skew(-12deg);
   color:white;white-space:nowrap;display:flex;align-items:center;justify-content:center;
-  min-width:4.4em;gap:.35em;padding:.28em .7em;font-size:max(12px,1.58rem);font-weight:930;
+  min-width:4.4em;max-width:89%;gap:.35em;padding:.28em .7em;font-size:max(12px,1.58rem);font-weight:930;
   background:linear-gradient(120deg,#102d60ed,#061539f5);border-radius:.22em;
   border:1px solid #bdd9ff52;box-shadow:0 .1em .28em #0017438c;
   text-shadow:0 .08em .11em #020a24;pointer-events:auto
@@ -288,7 +288,7 @@
 #roomDialog .room-avatar::before{content:'';position:absolute;inset:-.65em 0}
 #roomDialog .room-avatar:enabled:hover{border-color:#61fffe}
 #roomDialog .room-slot.mine .room-avatar{border-color:#88f3ffc4}
-.room-avatar .room-driver{display:flex;align-items:center;gap:.33em;line-height:1.06}
+.room-avatar .room-driver{display:flex;align-items:center;gap:.33em;line-height:1.06;min-width:0}
 .room-slot.mine .room-driver bdi,.room-avatar .room-model,
 .room-slot:not(.away) .room-state b {
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
@@ -301,7 +301,7 @@
   content:'✓';color:#59ffd7;font-size:.88em
 }
 .room-state{display:contents}
-.room-state b,.room-state small{font-size:.72em;line-height:1.2;color:#b0ddf7;letter-spacing:.015em;font-weight:750}
+.room-state b,.room-state small{flex:none;font-size:max(10px,.74em);line-height:1.2;color:#b0ddf7;font-weight:750;font-variant-numeric:tabular-nums}
 .room-state .slow,.room-state b{color:#ffb278}
 .room-driver bdi{overflow:hidden;text-overflow:ellipsis;max-width:8.1em}
 
@@ -357,7 +357,7 @@
   transform:skew(-20deg);background:linear-gradient(127deg,#fff41d,#ffda00);color:#08183a
 }
 #roomStart svg,#roomReady svg{display:none}
-#roomDialog #roomReady[aria-pressed=true]{
+#roomDialog #roomReady[aria-pressed=true],#roomDialog #roomStart[data-rematch]{
   background:#071e48f0;border:var(--rim);color:white
 }
 #roomDialog .room-countdown{width:auto}
@@ -453,7 +453,14 @@
   .room-driver bdi{max-width:5.5em}
   #roomDialog[data-screen=room] #roomMessage{font-size:10px;top:15.5%}
 }
+@media(max-width:580px),(max-height:300px){
+  #roomDialog .room-avatar{gap:.2em;padding:.22em .28em}
+  .room-state small{font-size:9px}
+}
 @media(max-width:500px){
+  #roomDialog[data-screen=room] #roomMessage{top:13.3%}
+  #roomDialog .room-avatar{font-size:10px}
+  .room-slot:not(.owner).ready:not(.away) .room-driver::after{position:absolute;right:-.25em;top:-.4em}
   #roomDialog #roomCopy svg{display:none}
   .room-lan{position:absolute;left:0;top:100%}
   .room-course:not(.guest){flex-direction:column;bottom:3%;height:auto}

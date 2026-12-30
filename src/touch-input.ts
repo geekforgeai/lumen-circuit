@@ -7,15 +7,17 @@ const actions={
 type TouchAction=typeof actions[TouchKey]
 
 export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(action:TouchAction)=>void){
+  const surface=race.querySelector<HTMLElement>('#touch')!
   const buttons=new Map(touchKeys.map(key=>[key,race.querySelector<HTMLButtonElement>('#touch [data-key="'+key+'"]')!]))
   // Each finger owns its initial action. A near miss can slide onto steering,
   // but never consumes a spray or nitro on the way across the screen.
-  type Finger={key?:TouchKey,start:number,stamp:number}
+  type Finger={key?:TouchKey,start:number,stamp:number,touch:boolean}
   const fingers=new Map<number,Finger>()
   const heldCount=new Map<string,number>()
   function layout(){
     const {layout,hand}=touchSettings()
-    const geometry=resolveLayout(layout,touchViewport(),hand)
+    const geometry=resolveLayout(layout,touchViewport(race),hand)
+    surface.style.setProperty('--key-opacity',String(1-(layout.transparency??0)/100))
     for(const [key,element] of buttons){
       const {x,y,size}=geometry[key]
       element.style.setProperty('--diameter',size+'px')
@@ -59,14 +61,26 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
     if(!enabled() || e.button!==0 || (e.target as Element).closest('#centerControls'))return
     if(e.pointerType!=='touch' && !(e.target as Element).closest('#touch'))return
     e.preventDefault()
-    race.setPointerCapture(e.pointerId)
     // Some WebViews recycle a contact after suppressing the final up.
     // Relinquish only that contact's share of a possibly shared button.
     const prior=fingers.get(e.pointerId)
+    if(prior&&e.timeStamp>0&&e.timeStamp<prior.stamp)return
+    // A WebView may already have retired a short tap by dispatch time.
+    // Queue that tap without leaving a hold that can never get an up.
+    let retired=false
+    try{race.setPointerCapture(e.pointerId)}
+    catch(error){
+      if(!(error instanceof DOMException&&error.name==='NotFoundError'))throw error
+      retired=true
+    }
     if(prior)assign(prior)
-    const finger={start:e.timeStamp,stamp:e.timeStamp}
+    const finger={start:e.timeStamp,stamp:e.timeStamp,touch:e.pointerType==='touch'}
     fingers.set(e.pointerId,finger)
     assign(finger,hitTest(geometry,e.clientX,e.clientY))
+    if(retired){
+      assign(finger)
+      fingers.delete(e.pointerId)
+    }
   })
   function move(e:PointerEvent){
     const finger=fingers.get(e.pointerId)
@@ -92,7 +106,22 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
   race.addEventListener('pointerup',release)
   race.addEventListener('pointercancel',release)
   race.addEventListener('lostpointercapture',e=>{if(e.target===race)release(e)})
-  race.querySelector<HTMLElement>('#touch')!.oncontextmenu=e=>e.preventDefault()
+  // A system gesture can swallow one pointerup during a multi-touch slide.
+  // Wait for the last physical finger, then let any final pointerup through.
+  // Never release a new contact that reuses the same id before the next frame.
+  function finishTouches(e:TouchEvent){
+    if(e.touches.length||!fingers.size)return
+    const pending=[...fingers].filter(([,finger])=>finger.touch&&finger.start<=e.timeStamp)
+    if(pending.length)requestAnimationFrame(()=>{
+      for(const [id,finger] of pending)if(fingers.get(id)===finger){
+        assign(finger)
+        fingers.delete(id)
+      }
+    })
+  }
+  race.addEventListener('touchend',finishTouches,{passive:true})
+  race.addEventListener('touchcancel',finishTouches,{passive:true})
+  surface.oncontextmenu=e=>e.preventDefault()
   return {
     held:(action:string)=>heldCount.has(action), active:()=>fingers.size>0,
     clear(){

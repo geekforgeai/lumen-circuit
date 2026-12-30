@@ -150,6 +150,7 @@ async function race(h,phone,g){
     await p.waitForSelector(room)
     for(const name of ['蓝鲸','海星'])await p.locator(member).filter({hasText:name}).waitFor()
     assert.equal(await p.locator(member).count(),2)
+    assert.match(await p.locator(member+':not(.owner) .room-state small').innerText(),/直连/)
   }
   assert.ok(await h.isDisabled('#roomStart'))
   await g.click('#roomReady')

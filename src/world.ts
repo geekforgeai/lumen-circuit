@@ -215,7 +215,14 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   const renderTraffic=createTraffic(scene,track,camera,model,paint)
   let others:Traffic[]=[]
-  const traffic=(value:Traffic[])=>{others=value}
+  let focus:Traffic|undefined
+  function traffic(value:Traffic[],watch?:number){
+    others=value
+    const target=watch===undefined?undefined:value.find(p=>p.id===watch)
+    if(target?.id!==focus?.id)resetView()
+    focus=target
+    car.root.visible=!focus
+  }
   let visualTime=0,scale=1,apexLift:number|undefined
   const chase=new ChaseMotion()
   function resize() {
@@ -236,7 +243,10 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       dt=delta
     }
     visualTime+=dt
-    const state=frame??d
+    // Follow the actual opponent mesh. Remote snapshots omit private jet
+    // timers and slip direction, so use the tangent-based chase camera.
+    const state=focus?{...focus.state,airHeight:focus.state.airHeight??0,airPitch:focus.state.airPitch??0,
+      travelYaw:0,free:false,hit:0,burstFlash:0,burstKind:'' as const}:frame??d
     const {s,offset,speed,heading,steer,drift,boost}=state
     const p=track.sample(s,offset)
     const yaw=Math.atan2(-p.tx,-p.tz)
@@ -251,7 +261,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const slip=angleGap(state.travelYaw,heading)
     car.update(dt,speed,steer,boost,drift,slip)
     car.root.updateMatrix()
-    fx.update(dt,state)
+    if(!focus)fx.update(dt,frame??d)
     track.update(visualTime)
     chase.update(dt,state,yaw,slip,reduce.matches)
     const {load,fov,back,kick,roll}=chase
@@ -295,13 +305,14 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
     weather?.update(dt,speed,scale)
-    renderTraffic(frame?[]:others,state,dt)
+    renderTraffic(frame?[]:others,state,dt,false,focus?.id)
     selectScenery(camera)
     drawScene()
   }
   // A short tracking pan from the open side of the finish straight. Sample
   // the real road grade and stay inside the barriers even near the rail.
   function photo(dt:number,frame:FinishFrame,record=false){
+    car.root.visible=true
     const {player:q,others:pack}=frame
     const p=track.sample(q.s,q.offset),y=(p.y??0)+(q.airHeight??0)
     const x=p.x-p.tz*q.offset,z=p.z+p.tx*q.offset

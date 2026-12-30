@@ -4,7 +4,7 @@ export type Hand = 'left' | 'right'
 type Point = { x:number, y:number }
 type Placement = Point & { scale:number }
 type Button = Placement & { size:number }
-export type TouchLayout = Partial<Record<TouchKey, Placement>>
+export type TouchLayout = Partial<Record<TouchKey, Placement>> & {transparency?:number}
 export type TouchGeometry = Record<TouchKey, Button>
 export type TouchViewport = {
   width:number, height:number, left?:number, right?:number, top?:number, bottom?:number
@@ -13,14 +13,14 @@ export type TouchViewport = {
 const clamp = (n:number, min:number, max:number) => Math.max(min, Math.min(max, n))
 const minScale = 0.8, maxScale = 1.4
 
-export function touchViewport():TouchViewport {
+export function touchViewport(surface?:HTMLElement):TouchViewport {
   const root = document.documentElement
   const css = getComputedStyle(root)
   const inset = (edge:string) => parseFloat(css.getPropertyValue('--safe-'+edge)) || 0
   // During rotation innerWidth can still be the portrait width after the HUD
   // has gone landscape. Measure both axes from the buttons' containing block.
   // The race is hidden while editing, when the editor fills the root instead.
-  const race = document.getElementById?.('race')
+  const race = surface??document.getElementById?.('race')
   const {clientWidth,clientHeight} = race?.clientWidth && race.clientHeight ? race : root
   const measured = clientWidth>0 && clientHeight>0
   return {
@@ -34,6 +34,9 @@ export function touchViewport():TouchViewport {
 export function parseLayout(raw:unknown):TouchLayout {
   const layout:TouchLayout = {}
   if (!raw || typeof raw!=='object' || Array.isArray(raw)) return layout
+  const alpha=(raw as TouchLayout).transparency
+  if (Object.hasOwn(raw,'transparency') && typeof alpha==='number' && alpha>0 && alpha<=65 && alpha%5===0)
+    layout.transparency=alpha
   for (const key of touchKeys) {
     if (!Object.hasOwn(raw,key)) continue
     const entry = (raw as TouchLayout)[key]
@@ -43,6 +46,29 @@ export function parseLayout(raw:unknown):TouchLayout {
         scale>=minScale && scale<=maxScale) layout[key]={x,y,scale}
   }
   return layout
+}
+
+// The HUD preview is for guidance only. Never move a player's saved keys
+// to make room for the instruments, even on a smaller screen.
+export type HudZone={name:string,x:number,y:number,width:number,height:number}
+
+export function hudZones({width:w,height:h,right=0,top=0,bottom=0}:TouchViewport,rem:number):HudZone[]{
+  const base=h-Math.max(h*.03,bottom)
+  // Match the touch HUD's anchors and transforms in style.css. These
+  // envelopes include the corners of the skewed speed and nitro readouts.
+  return [
+    {name:'时速表',x:w*.75-12.42*rem,y:base-5.1*rem,width:13.5*rem,height:5.1*rem},
+    {name:'氮气条',x:w*.43-14*rem,y:base-2.6*rem,width:28*rem,height:2.3*rem},
+    {name:'小地图',x:w-Math.max(w*.026,right)-14*rem,y:Math.max(h*.032,top)+4.44*rem,
+      width:14*rem,height:8.4*rem},
+  ]
+}
+
+export function overlapsHud(button:Button,zone:HudZone){
+  const {x,y,width,height}=zone
+  const dx=button.x-clamp(button.x,x,x+width)
+  const dy=button.y-clamp(button.y,y,y+height)
+  return dx*dx+dy*dy<(button.size/2)**2
 }
 
 // Coordinates are relative to the usable play area in the left-hand layout.

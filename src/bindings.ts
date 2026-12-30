@@ -200,7 +200,7 @@ export function editBindings(done:()=>void, mobile:boolean):void {
         <button data-hand="left" type="button">左手</button>
         <button data-hand="right" type="button">右手</button>
       </div>
-      <button type="button" id="bindingLayout">自定义按键布局 <span>拖动位置 · 调整大小　›</span></button>
+      <button type="button" id="bindingLayout">自定义按键布局 <span>位置 · 大小 · 透明度　›</span></button>
     </div>
     <div class="bind-grid"></div>
     <div class="bind-info" role="status" aria-live="polite"></div>

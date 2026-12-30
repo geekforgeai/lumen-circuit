@@ -98,7 +98,7 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   const controller=new AbortController(),key=randomKey(),links=new Map<string,Link>()
   const decoders=new Map<string,ReturnType<typeof createRoomDecoder>>()
   const admitted=new Set<string>()
-  const paused=new Map<string,{nonce:string,until:number,next:number}>()
+  const paused=new Map<string,{nonce:string,until:number,next:number,prompted:boolean}>()
   let library:SDK|undefined
   const pending=new Set<Promise<unknown>>()
   function track<T>(task:Promise<T>){
@@ -111,7 +111,8 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   let stopped=false,joined=false,recovering=false,serial=0,lastActivity=performance.now()
   let recovery=0,retry:ReturnType<typeof setTimeout>|undefined
   let renew:ReturnType<typeof setTimeout>|undefined
-  let leaseProblem=false,challenge=''
+  let leaseProblem=false,ownerAway=false,challenge=''
+  let pendingJoin:{packet:Packet,next:number,remaining:number}|undefined
   const queue:Batch[]=[],sent:number[]=[]
   let flushTimer:ReturnType<typeof setTimeout>|undefined
   // A first SDK login and room creation can take nearly 11 s. This hard
@@ -121,6 +122,14 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
     if(stopped)return
     if(!host&&challenge&&!recovering)send([owner],{t:'probeRoom',challenge})
     const now=performance.now()
+    // The owner can be reachable even if one fragment of the welcome was
+    // lost. Retry only to the same selected owner, never via another route.
+    if(pendingJoin&&!recovering&&now>=pendingJoin.next){
+      const {packet}=pendingJoin
+      if(--pendingJoin.remaining)pendingJoin.next=now+1500
+      else pendingJoin=undefined
+      send([owner],packet)
+    }
     for(const [id,pause] of paused){
       if(now>=pause.until)disconnect(id)
       else if(!recovering&&now>=pause.next)requestResume(id)
@@ -136,6 +145,7 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   function stop(){
     if(stopped)return
     stopped=true;controller.abort()
+    pendingJoin=undefined
     clearTimeout(renew);clearTimeout(timeout);clearInterval(health);clearTimeout(flushTimer)
     clearTimeout(retry)
     links.clear();decoders.clear();paused.clear();admitted.clear();queue.length=0
@@ -153,6 +163,7 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   function disconnect(id:string){
     const link=links.get(id)
     if(!link)return
+    if(!host)pendingJoin=undefined
     links.delete(id);decoders.delete(id);admitted.delete(id);paused.delete(id)
     for(const b of queue)b.targets=b.targets.filter(target=>target!==id)
     events.closed(link)
@@ -163,11 +174,15 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   function suspend(id:string){
     if(!admitted.has(id))return disconnect(id)
     for(const b of queue)b.targets=b.targets.filter(target=>target!==id)
-    paused.set(id,{nonce:randomKey(),until:performance.now()+6500,next:Infinity})
+    // Some SDK disconnects have no matching join/connect notification on
+    // the host. After a brief grace period the heartbeat can still probe.
+    const now=performance.now()
+    paused.set(id,{nonce:randomKey(),until:now+6500,next:now+800,prompted:false})
   }
   function requestResume(id:string){
     const pause=paused.get(id)
-    if(!pause||(pause.next!==Infinity&&performance.now()<pause.next))return
+    if(!pause||(pause.prompted&&performance.now()<pause.next))return
+    pause.prompted=true
     pause.next=performance.now()+800
     send([id],{t:'resumeRoom',challenge:pause.nonce})
   }
@@ -200,6 +215,9 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
   }
   function send(targets:string[],packet:Packet,transient=false){
     if(stopped||!room||!targets.length)return
+    // Five stale heartbeats per interval can fill the queue during a host
+    // outage. The next live heartbeat also gives a meaningful RTT sample.
+    if(recovering&&packet.t==='ping')return
     const parts=encodeRoomMessage(packet,++serial)
     if(!parts.length)return fail()
     if(transient){
@@ -222,6 +240,8 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
       route:'domestic',sendGroup:host?sendGroup:undefined,
       send(p){
         if(links.get(id)!==link)return
+        if(!host&&p.t==='join'&&p.resume===undefined)
+          pendingJoin={packet:p,next:performance.now()+1000,remaining:2}
         if(host&&p.t==='welcome'){admitted.add(id);paused.delete(id)}
         if(!paused.has(id))send([id],p,p.t==='input')
       },
@@ -330,7 +350,12 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
         const now=performance.now(),remaining=until-now
         // A slow SDK login can outlast the whole lookup window. Recheck a
         // stale first miss once, never burst-retry a freshly missing code.
-        if(remaining>0)await waitForListing(Math.min(delay,remaining),signal)
+        if(remaining>0){
+          // Login and the initial lookup run together. Credit time already
+          // spent logging in after a miss, without compressing later retries.
+          const elapsed=read===listing?Math.floor(now-read.readAt):0
+          if(elapsed<delay)await waitForListing(Math.min(delay-elapsed,remaining),signal)
+        }
         else if(read!==listing||now-read.readAt<delay)break
         if(stopped)return
         read=await lookup()
@@ -359,7 +384,10 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
         const cycle=++recovery,until=lastActivity+11000
         queueMicrotask(()=>void reconnect(r,cycle,until))
       }else if(host)suspend(who.playerId)
-      else if(who.playerId===owner)events.status('正在等待房主恢复国内连接…')
+      else if(who.playerId===owner){
+        ownerAway=true
+        events.status('正在等待房主恢复国内连接…')
+      }
     })
     r.onDismiss(()=>fail())
     // This event has no player ID. A local join or recovery can fail here,
@@ -398,6 +426,10 @@ export function openGobe(code:string,host:boolean,events:Events,proof?:DomesticR
       }
       if(!link)return
       lastActivity=performance.now()
+      if(!host){
+        if(packet.t==='welcome'||packet.t==='reject')pendingJoin=undefined
+        if(ownerAway){ownerAway=false;events.status('')}
+      }
       events.packet(link,packet)
     })
     // Some SDKs announce local readiness via onConnect before onJoin,

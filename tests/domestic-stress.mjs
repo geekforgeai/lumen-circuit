@@ -20,6 +20,7 @@ const stats = {
 }
 const missedFinish = new Set()
 const missedStart = new Set()
+const missedWelcome = new Set()
 let failure, closing = false
 
 // A client may handle transport errors by falling back. Preserve test failures.
@@ -105,6 +106,15 @@ function connect(session, driver) {
         for (const id of receivers) {
           const member = members.get(id)
           assert.ok(member, 'Unknown recipient')
+          // Lose the last fragment once, after admission. The returning
+          // join must recover the original seat without a second SDK login.
+          if (member.driver.seat === 5 && packet?.t === 'welcome' && !missedWelcome.has(roomId)) {
+            missedWelcome.add(roomId)
+            // Some hosts also see a disconnect before the guest learns its
+            // seat number. The old join alone cannot answer a fresh nonce.
+            if (driver.group.index % 2) emit(members.get(ownerId), 'onDisconnect', { playerId: id })
+            continue
+          }
           // Lose a different part of the start handshake for three drivers.
           // Never drop a retry. The original round must finish on all six.
           if ((packet?.t === 'load' && member.driver.seat === 1) ||
@@ -250,7 +260,7 @@ async function resumeGuest(group, seat, event) {
   assert.match(app.status, /^国内 /)
 }
 
-async function resumeFromHost(group, seat) {
+async function resumeFromHost(group, seat, notify = true) {
   const guest = group.drivers[seat]
   const { playerId, welcomes, reconnects, app } = guest
   const { id, race } = app
@@ -260,7 +270,7 @@ async function resumeFromHost(group, seat) {
   signal('onDisconnect')
   await delay(150)
   assert.equal(guest.welcomes, welcomes)
-  signal('onJoin')
+  if (notify) signal('onJoin')
   await until('host-only rejoin confirmation', () => guest.welcomes === welcomes + 1, 4000)
   assert.equal(guest.reconnects, reconnects)
   stats.hostOnlyReconnects++
@@ -278,10 +288,13 @@ async function race() {
   assert.equal(registry.size, groups.length)
   for (const p of guests) p.act('join', p.group.host.view.code, p.name)
   await until('guest admission', () => guests.every(p => p.view.screen === 'room'))
+  assert.equal(missedWelcome.size, groups.length)
   for (const p of guests) p.act('ready', true)
   await until('ready', () => groups.every(({ host }) => host.app.roster.length === 6 && canLaunch(host.view)))
   await Promise.all(groups.map(g => resumeGuest(g, 1, g.index % 2 ? 'onJoin' : 'onConnect')))
   await Promise.all(groups.map(g => resumeFromHost(g, 3)))
+  // In each room the SDK omits the peer's return callback on the host.
+  await Promise.all(groups.map(g => resumeFromHost(g, 5, false)))
   for (const { host, drivers } of groups) {
     assert.deepEqual(host.app.roster.map(p => p.name).sort(), drivers.map(p => p.name).sort())
     host.act('start')
@@ -338,12 +351,12 @@ try {
     guestOnlyReconnects: count('reconnects'),
     pingRttMs: distribution(rtt), racingPingRttMs: distribution(racingRtt),
     isolatedRooms: true, matchingResults: true, recoveredMissingStarts: missedStart.size,
-    recoveredMissingFinishes: missedFinish.size,
+    recoveredMissingFinishes: missedFinish.size, recoveredMissingWelcomes: missedWelcome.size,
     finishSecondsByRank: groups.map(g => g.host.result.map(row => round(row.finish))),
   }, null, 2))
   assert.equal(missedFinish.size,groups.length)
   assert.equal(count('reconnects'), groups.length * 2)
-  assert.equal(stats.hostOnlyReconnects, groups.length * 2)
+  assert.equal(stats.hostOnlyReconnects, groups.length * 3)
   assert.equal(stats.overLimit, 0, 'SDK per-player send rate exceeded')
 } finally {
   closing = true
