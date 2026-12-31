@@ -234,3 +234,19 @@ test('both tech profiles can record and replay 96 m/s while legacy limits stay a
     assert.equal(sampleGhost(stored, 0)?.speed, speed)
   }
 })
+
+test('deep ghosts preserve continuous headings across pi in a scoped save',async t=>{
+  localSlots(t)
+  for(const side of [-1,1]){
+    const {run}=recordLap(false,'deep')
+    const scope='neon.'+side
+    run.frames[7+2]=side*(Math.PI-.03)
+    run.frames[14+2]=side*(Math.PI+.03)
+    assert.ok(await saveGhost(run,scope))
+    const saved=await loadGhost(track,'deep',scope)
+    assert.ok(saved)
+    assert.ok(Math.abs(sampleGhost(saved,1.5/60)!.heading-side*Math.PI)<1e-5)
+    run.frames[14+2]=side*7
+    assert.equal(await saveGhost(run,scope),false)
+  }
+})

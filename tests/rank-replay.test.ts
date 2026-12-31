@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tracks, vehicles, type CourseId } from '../src/catalog.ts'
 import { createDrive, type DriveInput, type Handling } from '../src/drive.ts'
-import { createRecorder } from '../src/ghost.ts'
+import { createRecorder, sampleGhost } from '../src/ghost.ts'
 import { createRankRecorder, isRankTape, replayGhost, verifyLap } from '../src/rank-replay.ts'
 import { getCourse } from '../src/track-layout.ts'
 import { createLapDriver } from './lapDriver.ts'
@@ -31,6 +31,7 @@ function lap(course:CourseId, car:number, profile:Handling) {
   const tape = inputs.finish()
   const ghost = poses.finish(drive.lastLap)
   assert.ok(isRankTape(tape))
+  assert.ok(tape.startsWith('R2'))
   assert.ok(ghost)
   return {tape, ghost, ticks}
 }
@@ -52,6 +53,29 @@ test('ranked replays match exact gate times across all courses, cars and handlin
   }
 })
 
+test('v0.25 Snow Owl on Neon keeps its original R1 lap and countersteer', () => {
+  // Captured before the new drift model. Keep this input independent of
+  // changes to the lap driver and future regeneration of the medal boards.
+  const tape =
+    'R1_gE_gELgEBgGlgWBgVBgEBgUABGCAGAAmAAGBgEABECAFCAECAGBgEAAUugVBgWBgEBgUABEDgEBAGABGCgGxgWBgVBgEB' +
+    'gUABGAgGEAFABFCgFyAVBgWBgEAAUAA0AgUABECAECgGABGCgGQgWBgVBgEBgUABGFAGABGCgGNAWBgVBgEBgUABGDAGBgEA' +
+    'BEHAFYgEBgFhgVBgWBgEBgUABFCAFAAlCAFABFHAFGAVCAUJgVBgWBgEBgUABFFAFABFEgFCAEEgGEAEAAUSAWBgVBgEBgUA' +
+    'BEFAGABGCgGzAWBgVBgEBgUABGFAGABGJAGCAEHAFngECAFEgECAGMAEAgG_gWOgWBgVBgEBgUABFDAFBgGABGEgGCAECAFC' +
+    'AECAGCAECAFCAECAGEgECAFJgECAGHAECAF_gVbgVBgWBgEBgUABEBAEDgGABGCgGHAWCAUngWCAURgWBgVBgEBgUABECgEC' +
+    'AGABEGgECAGBgFqgVCAUTgVCAUJAVBgWBgEBgUABFDgFBAEABECgEBAGKgWCAUigWCAUCAWBgVBgEBgUABEDAEBgGABGEgEC' +
+    'AGCAECAFEgGEgFEgGCAECAFCAECAGYgWEgUmgWBgVBgEBgUABGFAGABGFgGCAECgFsAVEgUaAVBgWBgEBgUABFFAFABFAgFM' +
+    'AECgGVgWCAUigWAAUBgVBgEBgUABFFAFABFCgFcgVCAUZAVBgWBgEBgUABEFAEABFBgFHAEDAGIgWCAUOgWCAUlAWAgUBgVB' +
+    'gEBgUABFEgFAAGABGGAGCAECAFCAEEgGEgFCAECAG5AEAgG_gWBgVBgEBgUABEFAEABECAGHAECAFEgGEgFEgGCgE'
+  const time = 65.00540014959878
+  assert.equal(verifyLap('neon', 62, 'deep', tape), time)
+  const ghost = replayGhost('neon', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  // The old tail straightened over nine ticks at this particular exit.
+  assert.ok(Math.abs(sampleGhost(ghost, 3485 / 60)!.heading - 1.127984) < 1e-6)
+  assert.ok(Math.abs(sampleGhost(ghost, 3494 / 60)!.heading - .008043) < 1e-6)
+})
+
 test('a ranked lap must end on its first crossing, using an actual track, car and handling', () => {
   const {tape} = lap('harbor', 7, 'deep')
   assert.equal(verifyLap('missing' as CourseId, 7, 'deep', tape), null)
@@ -59,9 +83,11 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
   assert.equal(verifyLap('harbor', 7, 'ai' as Handling, tape), null)
   for (const invalid of [
     tape.slice(0, -3), tape + 'AAA', tape + tape.slice(2),
-    'R1AAD' + tape.slice(2), // left + right
-    'R1AAM' + tape.slice(2), // brake + throttle
-    'R1AAAAAA' + tape.slice(2), // non-canonical split repeat
+    ...['R1', 'R2'].flatMap(prefix => [
+      prefix + 'AAD' + tape.slice(2), // left + right
+      prefix + 'AAM' + tape.slice(2), // brake + throttle
+      prefix + 'AAAAAA' + tape.slice(2), // non-canonical split repeat
+    ])
   ]) {
     assert.ok(isRankTape(invalid))
     assert.equal(verifyLap('harbor', 7, 'deep', invalid), null)
@@ -70,12 +96,14 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
 })
 
 test('ranked tape envelope rejects invalid versions, sizes, types and characters before decoding', () => {
-  for (const value of [null, 0, {}, ['R1AAA'], '', 'R1', 'R1AA', 'R2AAA', 'R1AA\n', 'R1一AA',
-    'R1=AA', 'R1AA/', 'R1' + 'AAA'.repeat(4000)]) {
-    assert.equal(isRankTape(value), false)
-    assert.equal(verifyLap('bridge', 7, 'sport', value as string), null)
+  for (const prefix of ['R1', 'R2']) {
+    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'R3AAA', prefix, prefix + 'AA',
+      prefix + 'AA\n', prefix + '一AA', prefix + '=AA', prefix + 'AA/', prefix + 'AAA'.repeat(4000)]) {
+      assert.equal(isRankTape(value), false)
+      assert.equal(verifyLap('bridge', 7, 'sport', value as string), null)
+    }
+    assert.equal(isRankTape(prefix + 'a_-'.repeat(3999)), true)
   }
-  assert.equal(isRankTape('R1' + 'a_-'.repeat(3999)), true)
 })
 
 test('recorders fail closed on overflow or unsupported input and never silently truncate', () => {

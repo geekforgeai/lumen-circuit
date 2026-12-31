@@ -101,3 +101,14 @@ test('jet shells have a white core and transparent cool tip, with a lower triang
   }
   assert.ok(sizes[1]<sizes[0]/3)
 })
+
+test('the chase stays on the exit line at either sign of 180 degree slip',()=>{
+  for(const side of [-1,1]){
+    const view=new ChaseMotion()
+    const tangent=1.9, travelYaw=.1
+    view.update(0,{...slide,travelYaw,heading:travelYaw+side*Math.PI},tangent,side*Math.PI,false)
+    const bias=(tangent-travelYaw-view.yaw)*side
+    assert.ok(bias>.2 && bias<.31)
+    assert.ok(view.pan*side>.12)
+  }
+})

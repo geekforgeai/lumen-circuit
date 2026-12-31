@@ -6,9 +6,9 @@ type SeatRoute='direct'|'domestic'|'relay'|'lan'
 export type Member=NetPlayer & {ready:boolean,online:boolean,ping:number,route?:SeatRoute}
 export type Lobby={course:CourseId,laps:number,players:Member[]}
 export const version=6
-// The directory is unchanged. Drivers must agree on the ten-second cutoff
-// before entering the same race, including a reconnect via another route.
-export const roomVersion=7
+// Keep the directory compatible, but require the same drift physics on the
+// host and each predicting client, including after a reconnect.
+export const roomVersion=8
 // Optional public listing hint. Missing or unknown means try every local
 // option. A listing can never select a server or grant permission to use one.
 export type PublicRoutes='direct+relay'|'domestic+relay'|'relay'

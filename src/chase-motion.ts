@@ -63,7 +63,9 @@ export class ChaseMotion {
     // shorter time constant so it can still see a tight corner coming.
     if(snap)this.travel=direct
     else this.travel+=angleGap(this.travel,direct)*ease(time,q.free?13+3*this.load:24)
-    const bias=q.free?(.17+.066*this.load)*slip:q.heading*.23
+    // Keep the exit visible even when the nose points back at the camera.
+    const look=Math.max(-1.25,Math.min(1.25,slip))
+    const bias=q.free?(.17+.066*this.load)*look:q.heading*.23
     // A quick opposite lock should settle the camera before it swings
     // across to the new exit. Avoid snapping into the new pan in one frame.
     const reversing=this.nose*bias<0
