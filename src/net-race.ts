@@ -60,11 +60,13 @@ function checkpoints(d:Drive){
     ['number','boolean'].includes(typeof Reflect.get(d,k))).sort()
   const flags=keys.map(k=>typeof Reflect.get(d,k)==='boolean')
   const bursts=['','single','double','combo'] as const
+  // Subtracting two accumulated headings can leave a full-lock slide just past ±π.
+  const angleLimit=Math.PI+1e-9
   function save(car:Drive){
     const values=keys.map(k=>Number(Reflect.get(car,k)))
     const coast=Reflect.get(car,'coast')
     return {values,burst:bursts.indexOf(car.burstKind),splits:car.splits.slice(),
-      coast:coast?[coast.elapsed,coast.duration,coast.drift,coast.load] as number[]:[]}
+      coast:coast?[coast.elapsed,coast.duration,coast.drift,coast.load,coast.angle] as number[]:[]}
   }
   function valid(data:unknown):data is ReturnType<typeof save>{
     if(!object(data))return false
@@ -73,14 +75,17 @@ function checkpoints(d:Drive){
       keys.every((_,i)=>flags[i]?integer(values[i],0,1):finite(values[i],-1e6,1e6)) &&
       integer(burst,0,bursts.length-1) && Array.isArray(splits) && splits.length<=2 &&
       splits.every(v=>finite(v,0,LIMIT/HZ)) && Array.isArray(coast) &&
-      (!coast.length || coast.length===4 && coast.every(v=>finite(v,-1000,1000)) && coast[1]>0)
+      (!coast.length || coast.length===5 &&
+        finite(coast[0],-1000,1000) && finite(coast[1],0,1000) && coast[1]>0 &&
+        finite(coast[2],-1000,1000) && finite(coast[3],-1000,1000) &&
+        finite(coast[4],-angleLimit,angleLimit))
   }
   function restore(car:Drive,data:ReturnType<typeof save>){
     keys.forEach((k,i)=>Reflect.set(car,k,flags[i]?!!data.values[i]:data.values[i]))
     car.burstKind=bursts[data.burst]
     car.splits=data.splits.slice()
-    const [elapsed,duration,drift,load]=data.coast
-    Reflect.set(car,'coast',duration?{elapsed,duration,drift,load}:undefined)
+    const [elapsed,duration,drift,load,angle]=data.coast
+    Reflect.set(car,'coast',duration?{elapsed,duration,drift,load,angle}:undefined)
   }
   return {save,valid,restore}
 }

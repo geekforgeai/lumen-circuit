@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createDrive,type Track} from '../src/drive.ts'
+import {createDrive,createLegacyDrive,type Track} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
 import {createLapDriver} from './lapDriver.ts'
 
@@ -21,13 +21,13 @@ test('deep steering preserves a tap, builds real curvature, coasts and gives pri
       const before=deep.slipAngle
       for(const d of cars)d.step(steer)
       assert.ok(Math.abs(degrees(deep.slipAngle-before))<4)
-      if(i<=35){
-        assert.equal(deep.travelYaw,classic.travelYaw)
-        assert.equal(deep.slipAngle,classic.slipAngle)
+      if(i<=8){ // the opening flick is preserved, then the paths diverge
+        assert.ok(Math.abs(deep.travelYaw-classic.travelYaw)<1e-10)
+        assert.ok(Math.abs(deep.slipAngle-classic.slipAngle)<1e-10)
       }
     }
     const peak=degrees(deep.slipAngle)*side
-    assert.ok(peak>76 && peak<86 && peak-degrees(classic.slipAngle)*side>30)
+    assert.ok(peak>130 && peak<150 && peak-degrees(classic.slipAngle)*side>80)
     const radii=cars.map(d=>{
       const before=d.travelYaw
       d.step(steer)
@@ -38,8 +38,10 @@ test('deep steering preserves a tap, builds real curvature, coasts and gives pri
     assert.ok(deep.coastingDrift && side*degrees(deep.slipAngle)>peak*.85)
     for(let i=0;i<10;i++)deep.step({...gas,steer:-side})
     const afterPull=degrees(deep.slipAngle)*side
-    assert.ok(afterPull>25 && afterPull<46)
+    assert.ok(afterPull>90 && afterPull<106)
     for(let i=0;i<12;i++)deep.step({...gas,steer:-side})
+    assert.ok(degrees(deep.slipAngle)*side>42 && degrees(deep.slipAngle)*side<56)
+    for(let i=0;i<17;i++)deep.step({...gas,steer:-side})
     assert.ok(Math.abs(degrees(deep.slipAngle))<4)
     assert.equal(deep.shots,2)
   }
@@ -56,13 +58,14 @@ test('Snow Owl can trim a deep drift, catch the angle again and carry body inert
     }
     const peak=steer(side,64)
     const trimmed=steer(0,4)
-    assert.ok(trimmed<peak-7 && trimmed>peak-15)
+    assert.ok(trimmed<peak-5 && trimmed>peak-10)
     assert.ok(steer(side,15)>peak-3)
     const correction=steer(-side,8)
-    assert.ok(correction>44 && correction<58)
+    assert.ok(correction>120 && correction<peak-5)
     assert.equal(d.switchCount,0)
     assert.ok(steer(-side,4)>20) // the wheel switches before the chassis
     assert.equal(d.switchCount,1)
+    assert.ok(steer(-side,24)>0)
     assert.ok(steer(-side,10)<0)
     assert.equal(d.switchCount,1)
   }
@@ -112,11 +115,11 @@ for(const id of ['frost','neon'] as const){
 test('the harbor turn prompt leaves time to initiate and pull back in deep mode',()=>{
   const t=getCourse('harbor')
   const d=createDrive(t,'deep')
-  const entry=t.segments.find(seg=>seg.k)!.s
+  const entry=t.segments.find(seg=>seg.k)!.s+8
   let counter=0
   for(let i=0;i<700 && d.s<390;i++){
     if(d.s<entry)d.step(gas)
-    else if(d.s<268)d.step({...gas,drift:true,steer:1})
+    else if(d.s<269)d.step({...gas,drift:true,steer:1})
     else if(counter++<6)d.step({...gas,drift:true,steer:-1})
     else d.step(gas)
     assert.equal(d.hit,0)
@@ -126,10 +129,19 @@ test('the harbor turn prompt leaves time to initiate and pull back in deep mode'
 
 // Analytic U-turn with two straight tangents. No bend information, turn assist
 // or target line is available to the car. Measure world heading after the exit.
-for(const side of [-1,1])for(const kph of [0,180,280]){
-  const technique=kph?'second press at '+kph+' km/h':'one held drift'
+for(const side of [-1,1])for(const scenario of [
+  {legacy:true,kph:0,r:68,lead:8.5,pull:2,trim:0,clearance:3},
+  {legacy:true,kph:180,r:61,lead:12,pull:4,trim:0,clearance:3},
+  {legacy:true,kph:280,r:61,lead:14,pull:6,trim:0,clearance:5},
+  {legacy:false,kph:180,r:68,lead:3,pull:2,trim:8,clearance:3},
+  {legacy:false,kph:180,r:61,lead:14,pull:-2,trim:0,clearance:6},
+  {legacy:false,kph:280,r:61,lead:10,pull:1,trim:0,clearance:7.5}
+]){
+  const {legacy,kph,r,lead,pull,trim,clearance}=scenario
+  const technique=legacy ? (kph?'R2 second press at '+kph+' km/h':'R2 one held drift')
+    : 'one held Shift at '+kph+' km/h on R'+r
   test(technique+' through a 180 degree '+(side===1?'right':'left')+' hairpin, then a cut and two sprays',()=>{
-    const r=kph?61:68,entry=55,end=entry+Math.PI*r
+    const entry=55,end=entry+Math.PI*r
     const track:Track={length:1000,halfWidth:10,sample(s){
       const u=s-entry
       if(u<0)return {x:u,z:0,tx:1,tz:0}
@@ -137,16 +149,15 @@ for(const side of [-1,1])for(const kph of [0,180,280]){
       const a=u/r
       return {x:Math.sin(a)*r,z:(1-Math.cos(a))*r*side,tx:Math.cos(a),tz:side*Math.sin(a)}
     }}
-    const d=createDrive(track,'deep',kph?62:7)
+    const d=legacy ? createLegacyDrive(track,'deep',kph?62:7,'R2') : createDrive(track,'deep',62)
     const fast=kph===280
     d.speed=kph?kph/3.6:50
     if(fast)d.nitro=2.25
-    const lead=fast?14:kph?12:8.5, pull=fast?6:kph?4:2
     let exit=0,peak=0,hold=0
     for(let i=0;i<600 && d.s<end+25;i++){
       if(d.s<entry-lead)d.step(gas)
       else if(d.s<end-pull && !exit){
-        d.step({...gas,steer:side,drift:!kph || hold<63 || hold>=66})
+        d.step({...gas,steer:hold>=190 && hold<190+trim ? 0 : side,drift:!legacy || !kph || hold<63 || hold>=66})
         hold++
       }else{
         exit++
@@ -154,22 +165,22 @@ for(const side of [-1,1])for(const kph of [0,180,280]){
       }
       peak=Math.max(peak,side*degrees(d.slipAngle))
       assert.equal(d.hit,0)
-      assert.ok(Math.abs(d.offset)<(fast?5:3)) // well clear of both walls
+      assert.ok(Math.abs(d.offset)<clearance) // well clear of both walls
     }
     assert.ok(kph ? Math.abs(peak-180)<.001 : peak>78 && peak<86)
     assert.ok(d.s>end+25)
     const p=track.sample(d.s)
     assert.ok(Math.abs(Math.abs(degrees(Math.atan2(p.tz,p.tx)+d.travelYaw))-180)<2)
-    assert.equal(d.bankCount,kph?2:1)
+    assert.equal(d.bankCount,legacy && kph?2:1)
     assert.equal(d.miniCount,2)
     assert.equal(d.switchCount,0)
   })
 }
 
-test('only an intentional same-side regrip after 70 degrees opens the second range',()=>{
+test('R2: only an intentional same-side regrip after 70 degrees opens the second range',()=>{
   for(const side of [-1,1])for(const profile of ['deep','sport'] as const){
     for(const frames of [40,64]){
-      const d=createDrive(line,profile,62)
+      const d=createLegacyDrive(line,profile,62,'R2')
       d.speed=50
       const hold={...gas,drift:true,steer:side}
       for(let i=0;i<frames;i++)d.step(hold)
@@ -218,7 +229,7 @@ test('returning to the original direction catches the loaded tail after a correc
       return degrees(d.slipAngle)*side
     }
     const start=turn(side,64),trimmed=turn(-side,taps)
-    assert.ok(trimmed>40 && trimmed<start-4)
+    assert.ok(trimmed>50 && trimmed<start-1)
     let min=trimmed
     for(let i=0;i<48;i++)min=Math.min(min,turn(side,1))
     assert.ok(min>15 && side*degrees(d.slipAngle)>78)
@@ -234,15 +245,13 @@ test('feathering countersteer while rear-first can catch the pivot without anoth
       for(let i=0;i<n;i++)d.step({...gas,drift,steer})
       return side*degrees(d.slipAngle)
     }
-    run(65,side)
-    run(4,side,false)
-    assert.ok(run(68,side)>179)
+    assert.ok(run(150,side)>179)
     const after=run(taps,-side)
     assert.ok(after<180 && after>120)
-    const min=Math.min(...Array.from({length:54},()=>run(1,side)))
-    assert.ok(min>90 && min<after)
+    const min=Math.min(after,...Array.from({length:54},()=>run(1,side)))
+    assert.ok(min>90 && min>=after-6)
     assert.ok(side*degrees(d.slipAngle)>179)
-    assert.equal(d.bankCount,1)
+    assert.equal(d.bankCount,0)
     assert.equal(d.switchCount,0)
   }
 })
@@ -261,9 +270,7 @@ test('same-side reapplication catches rear-first inertia independently of the sp
         for(let i=0;i<ticks;i++)d.step({...gas,steer:side*turn,drift,autoSpray})
         return side*degrees(d.slipAngle)
       }
-      run(65,1)
-      run(4,1,false)
-      assert.ok(run(68,1)>179)
+      assert.ok(run(150,1)>179)
       run(frames,steer,held)
       const before=run(neutral,0,false)
       assert.ok(before>90 && before<180)
@@ -273,7 +280,7 @@ test('same-side reapplication catches rear-first inertia independently of the sp
       if(frames>=22)assert.equal(d.driftChain,0)
       const angles=[first,...Array.from({length:64},()=>run(1,1))]
       const low=Math.min(...angles)
-      assert.ok(low<before && low>before-6, `${frames} ticks: ${before} → ${low}`)
+      assert.ok((frames===1 ? first>before : low<before) && low>before-6, `${frames} ticks: ${before} → ${low}`)
       if(frames===7)assert.ok(angles[13]>before+2)
       assert.ok(angles.at(-1)!>179)
       assert.equal(d.bankCount,bank)
@@ -284,11 +291,11 @@ test('same-side reapplication catches rear-first inertia independently of the sp
 })
 
 test('braking or committing a cut cancels a rear-first regrip even with angle left',()=>{
-  for(const cut of [false,true]){
+  for(const cut of [false,true])for(const tap of [0,2,15,21]){
     const d=createDrive(line,'deep',62)
     const turn={...gas,drift:true,steer:1}
     d.speed=50
-    for(let i=0;i<137;i++)d.step({...turn,drift:i<65||i>=69})
+    for(let i=0;i<150;i++)d.step(turn)
     assert.ok(degrees(d.slipAngle)>179)
     if(cut){
       d.step({...gas,steer:-1})
@@ -300,7 +307,15 @@ test('braking or committing a cut cancels a rear-first regrip even with angle le
       d.step({...gas,steer:-1}) // a steering tap must not rearm the old drift
     }
     assert.ok(degrees(d.slipAngle)>90)
-    for(let i=0;i<80;i++)d.step(turn)
-    assert.ok(degrees(d.slipAngle)<85)
+    for(let i=0;i<30;i++){
+      d.step(tap && i===tap ? gas : turn)
+      if(i<=tap){
+        assert.ok(!d.sliding && !d.coastingDrift)
+        assert.ok(!d.driftReady && !d.doubleReady)
+      }
+    }
+    assert.ok(Math.abs(degrees(d.slipAngle))<20)
+    for(let i=0;i<50;i++)d.step(turn)
+    assert.ok(degrees(d.slipAngle)>113 && degrees(d.slipAngle)<140)
   }
 })

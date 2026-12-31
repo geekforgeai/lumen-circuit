@@ -213,11 +213,12 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(ready)pop.style.setProperty('--window',String(d.landReady?d.landWindow:d.airReady?1:d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
     if(!active){notice(live);set(pop,'');return}
     let hint=''
-    // Lead the sport corner entry and countersteer by approximately 0.2 s.
+    // At cruise, allow about 8 m for reacting to each deep-mode cue.
     const deepHarbor=harbor && d.profile==='deep'
-    const turnIn=first.s-(deepHarbor?4:sport?11:23)
+    const turnIn=first.s-(deepHarbor?0:sport?11:23)
     const firstRight=harbor && sport && d.lap===1 && d.s>=turnIn && d.s<294
-    const cueCounter=firstRight && d.s>=268 && d.driftReady && d.drift>.35 && d.steer>=0
+    const pullAt=deepHarbor ? 261 : 268
+    const cueCounter=firstRight && d.s>=pullAt && d.driftReady && d.drift>.35 && d.steer>=0
     if(speed<12 && !touch)hint='按住 '+keyLabel('throttle',true)+' 加速'
     else if(me && d.lap>1 && d.lap<=3 && d.elapsed<1.8)hint=d.lap===3?'最后一圈':'第 2 圈'
     else if(!minimal && d.lap===1 && d.s<70 && d.elapsed<5)hint=touch?'自动加速　·　按方向键转向':left+' / '+right+' 转向　·　'+drivingKey('brake',throttleKey)+' 刹车'
@@ -279,10 +280,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     else if(d.landFlash)hint='准备入弯'
     if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     notice(live,hint)
-    let driftTip='松开漂移 · '+(d.doubleReady?'双喷':'小喷')
+    const earned=d.doubleReady?'双喷':'小喷'
+    let driftTip=d.profile==='deep' ? earned+'就绪' : '松开漂移 · '+earned
     if(sport){
       if(cueCounter)driftTip='反打收漂'
-      else if(firstRight && d.s<268 && d.drift>.35 && d.steer>=0)
+      else if(firstRight && d.s<pullAt && d.drift>.35 && d.steer>=0)
         driftTip=deepHarbor && angle>54?'短松方向可放宽弧线':'保持漂移'
     }else if(harbor && d.s>=136 && d.s<264)driftTip='保持漂移'
     else if(harbor && d.s>=264 && d.s<305)driftTip='松开转向和漂移'

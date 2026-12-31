@@ -14,11 +14,13 @@ function pull(id:number,speed:number,side:number,ticks:number){
   const car=createDrive(lane,'deep',id)
   car.speed=speed
   if(speed>60)car.nitro=3
-  for(let i=0;i<64;i++)car.step(steer(side))
+  // Start the same correction from a loaded slide on every tire compound.
+  for(let i=0;i<45 && car.slipAngle*side*deg<85;i++)car.step(steer(side))
+  assert.ok(car.slipAngle*side*deg>=85 && car.slipAngle*side*deg<89)
   assert.ok(car.doubleReady)
   // Trim before the reversal to isolate small over-centre slip. Full lock
   // now takes longer to cross centre than the 12-tick steering switch.
-  for(let i=0;i<32;i++)car.step(steer(0))
+  for(let i=0;i<36;i++)car.step(steer(0))
   assert.ok(car.slipAngle*side*deg>7 && car.slipAngle*side*deg<18)
   for(let i=0;i<ticks;i++)car.step(steer(-side))
   assert.ok(car.slipAngle*side<0)

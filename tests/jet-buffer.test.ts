@@ -63,21 +63,24 @@ test('a manual double straddles a deep reversal without earning an extra Link bo
 })
 
 test('a queued second pulse never spends the next corner’s earned single',()=>{
-  for(const boost of [false,true])for(const release of boost?[22,23,24,25,26]:[25,26]){
+  for(const boost of [false,true])for(const hold of [30,64])for(const release of boost?[22,23,24,25,26]:[25,26]){
     const d=createDrive(line,'deep',62)
     d.speed=boost?280/3.6:50
     if(boost)d.nitro=2
-    run(d,64,turn(1))
+    run(d,hold,turn(1))
+    // A rear-first switch has to cross 90° before the next charge starts.
+    // The previous second shot must still fire during that interval.
+    const earned=hold===30 || release>=(boost?24:26)
     for(let i=1;i<=26;i++){
       d.step({...i<release?turn(-1):gas,sprayTap:i===18 || i===20})
       if(i>=20 && i<25)assert.ok(d.secondQueued)
       assert.equal(d.miniCount,i<18?0:i<25?1:2)
     }
     assert.ok(d.doubleActive)
-    assert.equal(d.shots,1)
+    assert.equal(d.shots,earned?1:0)
     run(d,5,gas)
     d.step({...gas,sprayTap:true})
-    assert.equal(d.miniCount,3)
+    assert.equal(d.miniCount,earned?3:2)
     assert.equal(d.shots,0)
   }
 })
