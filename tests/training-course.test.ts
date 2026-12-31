@@ -46,7 +46,8 @@ test('every training start can bank and fire a double before crossing the finish
   for(const s of [0,340,750,1170]){
     d.practiceGrid(s,180)
     const input={throttle:true,brake:false,nitro:false,drift:true,steer:1,spray:false}
-    for(let i=0;i<40;i++)d.step(input)
+    // A half-second already reaches a full double on a straight.
+    for(let i=0;i<30;i++)d.step(input)
     assert.ok(d.driftReady && d.doubleReady,'cannot earn a double at '+s)
     for(let i=0;i<12;i++)d.step({...input,drift:false,steer:0,spray:i===0||i===9})
     assert.equal(d.miniCount,2)

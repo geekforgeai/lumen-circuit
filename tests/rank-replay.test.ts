@@ -31,7 +31,7 @@ function lap(course:CourseId, car:number, profile:Handling) {
   const tape = inputs.finish()
   const ghost = poses.finish(drive.lastLap)
   assert.ok(isRankTape(tape))
-  assert.ok(tape.startsWith('R2'))
+  assert.ok(tape.startsWith('R4'))
   assert.ok(ghost)
   return {tape, ghost, ticks}
 }
@@ -76,6 +76,45 @@ test('v0.25 Snow Owl on Neon keeps its original R1 lap and countersteer', () => 
   assert.ok(Math.abs(sampleGhost(ghost, 3494 / 60)!.heading - .008043) < 1e-6)
 })
 
+test('v0.26.0 Snow Owl on Harbor keeps its R2 drift line and finish time', () => {
+  // Frozen at f5ad72d. Tick 995 reaches 82° of slip with deep handling.
+  const tape =
+    'R2_gE_gETAECAGRAWEgUWAWCAUMAWCAUMAWCAUBgVBgEBgUAEFCAFAQFAAFBgEAEEEgGTgECAGCAECAFHAEAgFIgVEgUHAVE' +
+    'gUGAVBgWBgEBgUAEGBgGCAEAgFAEFDAFCAECAGCAECAFCAECAGCAECAFHAEBgGRgWCAVCAUJAWBgVBgEBgUAEFBAFDgEAEEA' +
+    'AECAGHAECAGCAECAFEgECAGCAECAFJgECAGTgWEgUtAWBgVBgEAAUAQUAgUAEGFAGAEGBgGCAEEgFEgGCAEEgFEgGMAECAFB' +
+    'gEAAUbAWCAVCAUCgWBgVBgEBgUAEGCgGCAEAEELgEgAVAgUBgWBgEBgUAEGCAGCgEAEEBAEEgFEgGEgFCAECAGCAECAFHAEC' +
+    'AGHAEAgGNgWEgUTgWCAULgWBgVBgEBgUAEFCAFAQFAgFBAGAEGFAGCAECAFCAECAGRAECAFEgECAGSgEAgUbAWEgUOAWBgVB' +
+    'gEBgUAEFDgFBAEAEEAAEEgGCAFDAE'
+  const time = 30.860900836426552
+  assert.equal(verifyLap('harbor', 62, 'deep', tape), time)
+  const ghost = replayGhost('harbor', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (1852 + 1) * 7)
+  const apex = sampleGhost(ghost, 995 / 60)!
+  assert.ok(Math.abs(apex.heading - 1.372317) < 1e-6)
+  assert.ok(Math.abs(apex.offset - 1.556100) < 1e-6)
+})
+
+test('the R3 preview Snow Owl lap on Frost retains its drift entry and full-lock pose', () => {
+  // Captured before the faster R4 opening. Tick 598 reached 180° of slip.
+  const tape =
+    'R3_gE_gEQgEAIWnAWbAUxgVDgUgAVbAUvgWdgUngVCgGngEAIWpgWRAUqAWCAFAFEEAEAFEdAEAIVYAVIgU2gVCgUOgVCgGA' +
+    'FEFAEAFE7AEAIVxAVIgUTgVBAGAIUAFEFAEAFE_gEFAEAIW_gWWgWlAU7gVDgUgAVBgGAIUAFEEAEAFExAEAIV7AVMAWbAV_' +
+    'gWcAWHAUCgEAFEFAEAFEdAEAIWdAWJgFAFEFAEAFEkgEAIV2AVDgGMAEAIVYAVBgGAIUAFEFAEAFE2AEAIVdAVBgGAIUAFEE' +
+    'AEAFE_gEWgEAIV_gVCgVBgGAIUAFEFAEAFEegE'
+  const time = 65.13453067075753
+  assert.equal(verifyLap('frost', 62, 'deep', tape), time)
+  const ghost = replayGhost('frost', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (3909 + 1) * 7)
+  assert.ok(Math.abs(sampleGhost(ghost, 348 / 60)!.heading - 1.434668) < 1e-6)
+  const pivot = sampleGhost(ghost, 598 / 60)!
+  assert.ok(Math.abs(pivot.heading - 3.124466) < 1e-6)
+  assert.ok(Math.abs(pivot.offset + 1.581693) < 1e-6)
+})
+
 test('a ranked lap must end on its first crossing, using an actual track, car and handling', () => {
   const {tape} = lap('harbor', 7, 'deep')
   assert.equal(verifyLap('missing' as CourseId, 7, 'deep', tape), null)
@@ -83,7 +122,7 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
   assert.equal(verifyLap('harbor', 7, 'ai' as Handling, tape), null)
   for (const invalid of [
     tape.slice(0, -3), tape + 'AAA', tape + tape.slice(2),
-    ...['R1', 'R2'].flatMap(prefix => [
+    ...['R1', 'R2', 'R3', 'R4'].flatMap(prefix => [
       prefix + 'AAD' + tape.slice(2), // left + right
       prefix + 'AAM' + tape.slice(2), // brake + throttle
       prefix + 'AAAAAA' + tape.slice(2), // non-canonical split repeat
@@ -96,11 +135,12 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
 })
 
 test('ranked tape envelope rejects invalid versions, sizes, types and characters before decoding', () => {
-  for (const prefix of ['R1', 'R2']) {
-    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'R3AAA', prefix, prefix + 'AA',
+  for (const prefix of ['R1', 'R2', 'R3', 'R4']) {
+    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'R5AAA', prefix.toLowerCase() + 'AAA', prefix, prefix + 'AA',
       prefix + 'AA\n', prefix + '一AA', prefix + '=AA', prefix + 'AA/', prefix + 'AAA'.repeat(4000)]) {
       assert.equal(isRankTape(value), false)
       assert.equal(verifyLap('bridge', 7, 'sport', value as string), null)
+      assert.equal(replayGhost('bridge', 7, 'sport', value as string), null)
     }
     assert.equal(isRankTape(prefix + 'a_-'.repeat(3999)), true)
   }

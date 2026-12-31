@@ -37,30 +37,40 @@ test('deep tire tuning changes the arc, rear carry and tank gain without changin
   assert.deepEqual(sample(62,'sport'),sample(88,'sport'))
 })
 
-test('a 100 ms trim catches full angle again and a held pull crosses centre smoothly',()=>{
-  for(const side of [-1,1])for(const boost of [false,true]){
-    const d=createDrive(road,'deep',62)
-    d.speed=boost?83:50
-    if(boost)d.nitro=3
-    run(d,64,turn(side))
-    const peak=d.slipAngle*side*deg
-    run(d,6,turn(0))
-    assert.ok(d.slipAngle*side*deg<peak-12)
-    run(d,20,turn(side))
-    assert.ok(d.slipAngle*side*deg>peak-2)
-    run(d,8,turn(-side))
-    assert.ok(d.slipAngle*side*deg>45 && d.slipAngle*side*deg<55)
-    for(let i=0;i<14;i++){
-      const prior=d.slipAngle
-      d.step(turn(-side))
-      const delta=side*(prior-d.slipAngle)*deg
-      assert.ok(delta>2 && delta<5.5)
+// Compare the same angle at both speeds. At 80° the rear is still swinging
+// out faster, so a few degrees of the trim are spent arresting that motion.
+for(const {target,trimMin,pullTicks} of [
+  {target:80,trimMin:9,pullTicks:28},
+  {target:145,trimMin:12,pullTicks:42}
+]){
+  test(`a 100 ms trim catches ${target}° again and a held pull crosses centre smoothly`,()=>{
+    for(const side of [-1,1])for(const boost of [false,true]){
+      const d=createDrive(road,'deep',62)
+      d.speed=boost?83:50
+      if(boost)d.nitro=3
+      const angle=()=>d.slipAngle*side*deg
+      for(let i=0;i<75 && angle()<target;i++)d.step(turn(side))
+      const peak=angle()
+      assert.ok(peak>=target && peak<target+4)
+      run(d,6,turn(0))
+      assert.ok(angle()<peak-trimMin && angle()>peak-16)
+      for(let i=0;i<12 && angle()<peak-1;i++)d.step(turn(side))
+      assert.ok(Math.abs(angle()-peak)<2)
+      run(d,8,turn(-side))
+      assert.ok(angle()>Math.max(60,peak-25) && angle()<peak-10)
+      for(let i=9;i<=pullTicks;i++){
+        const prior=d.slipAngle
+        d.step(turn(-side))
+        const delta=side*(prior-d.slipAngle)*deg
+        assert.ok(delta>2 && delta<5.5)
+        assert.equal(d.switchCount,Number(i>=12))
+      }
+      assert.ok(angle() < -8)
+      assert.equal(d.switchCount,1)
+      assert.equal(d.miniCount,0)
     }
-    assert.ok(d.slipAngle*side*deg < -8)
-    assert.equal(d.switchCount,1)
-    assert.equal(d.miniCount,0)
-  }
-})
+  })
+}
 
 test('a shallow strike sheds less speed and preserves some slip but still cancels boosts',()=>{
   for(const side of [-1,1]){

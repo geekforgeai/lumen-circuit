@@ -491,6 +491,55 @@ test('relay latency cannot cost a finish just before the deadline or grant extra
   assert.ok(run(25,592)[1].dnf)
 })
 
+test('delayed checkpoints reproduce the host coast after a single held drift in either direction',()=>{
+  const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
+  for(const degrees of [30,-90,150,-180]){
+    const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}],1,lane,new Set([3]))
+    let tick=0
+    function step(steer=0){
+      peer.r.tick(ms(++tick),()=>({...gas(),steer,drift:!!steer,spray:false}))
+      assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+      host.r.tick(ms(tick),idle)
+    }
+    while(tick<300)step()
+    const side=Math.sign(degrees), target=Math.abs(degrees)*Math.PI/180
+    while(tick<600 && side*peer.d.slipAngle<target-1e-8)step(side)
+    const release=peer.d.slipAngle
+    assert.ok(side*release>=target-1e-8)
+    step()
+    const delayed=host.r.snapshot(3)
+    assert.equal(delayed.rows[1].saved!.coast[4],release)
+    // Roll back six frames. The original angle differs from the current
+    // heading, so deriving it from the snapshot pose changes the prediction.
+    for(let i=0;i<6;i++)step()
+    assert.ok(peer.r.apply(wire(delayed)))
+    assert.ok(peer.d.coastingDrift)
+    for(let i=0;i<60;i++){
+      const expected=host.r.snapshot(3).rows[1]
+      assert.equal(peer.d.raceDistance,expected.distance)
+      assert.deepEqual(peer.r.standings().find(row=>row.id===3)!.state,expected.state)
+      step()
+    }
+    assert.equal(peer.d.coastingDrift,false)
+  }
+})
+
+test('coast checkpoints require a finite release angle within rounding error of ±π',()=>{
+  const [host,peer]=bind()
+  for(const side of [-1,1]){
+    const packet=host.r.snapshot(3)
+    const saved=packet.rows[1].saved!
+    const base=[1,40,side,1]
+    for(const invalid of [base,[...base,NaN],[...base,Infinity],[...base,side*(Math.PI+.001)],[...base,0,0]]){
+      saved.coast=invalid
+      assert.equal(peer.r.apply(packet),false)
+      assert.equal(peer.r.apply(wire(packet)),false)
+    }
+    saved.coast=[...base,side*(Math.PI+1e-12)]
+    assert.ok(peer.r.apply(wire(packet)))
+  }
+})
+
 test('guest predictions survive delayed checkpoints during a rear-first drift and its exit',()=>{
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}],1,lane,new Set([3]))
@@ -498,8 +547,8 @@ test('guest predictions survive delayed checkpoints during a rear-first drift an
   direct.grid(0,peer.d.offset)
   let pending:unknown,peak=0
   for(let tick=1;tick<=510;tick++){
-    const input={...gas(),steer:tick<300?0:tick<435?1:tick<474?-1:0,
-      drift:tick>=300 && tick<435 && (tick<364 || tick>=368),spray:false}
+    const input={...gas(),steer:tick<300?0:tick<450?1:tick<499?-1:0,
+      drift:tick>=300 && tick<450 && (tick<364 || tick>=368),spray:false}
     direct.step(input)
     peer.r.tick(ms(tick),()=>input)
     if(tick%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))

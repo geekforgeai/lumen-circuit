@@ -29,6 +29,14 @@ export type GhostRun = {
   launch?:Track['launch']
 }
 
+// A tight U-turn can unwind across ±π several times in one lap. New
+// recordings store bounded yaw. Older deep runs may still contain ±2π.
+function mixColumn(a:number,b:number,t:number,heading:boolean){
+  let delta=b-a
+  if(heading && Math.abs(delta)>Math.PI)delta=Math.atan2(Math.sin(delta),Math.cos(delta))
+  return a+delta*t
+}
+
 /** Sample at physics ticks, independent of render frame rate and pause duration. */
 export function createRecorder(track: Track, profile: Profile = 'assist') {
   const slot = slots[profile]
@@ -46,7 +54,8 @@ export function createRecorder(track: Track, profile: Profile = 'assist') {
     if (d.airHeight || d.airPitch) air.push(used / STRIDE, d.airHeight, d.airPitch)
     frames[used++] = distance
     frames[used++] = d.offset
-    frames[used++] = d.heading
+    frames[used++] = profile==='deep' && Math.abs(d.heading)>Math.PI
+      ? Math.atan2(Math.sin(d.heading),Math.cos(d.heading)) : d.heading
     frames[used++] = d.speed
     frames[used++] = d.steer
     frames[used++] = d.drift
@@ -62,7 +71,7 @@ export function createRecorder(track: Track, profile: Profile = 'assist') {
     const amount = Math.max(0, Math.min(1, seconds * HZ - (used / STRIDE - 2)))
     data[last] = length
     for (let i = last + 1; i < used; i++) {
-      data[i] = data[i - STRIDE] + (data[i] - data[i - STRIDE]) * amount
+      data[i] = mixColumn(data[i-STRIDE],data[i],amount,i===last+2 && profile==='deep')
     }
     const run = {version: slot.version, time: seconds, length, halfWidth, frames: data, ...(air.length ? {air,launch:track.launch} : {})}
     return valid(run, track, slot) ? run : null
@@ -84,7 +93,7 @@ export function sampleGhost(run: GhostRun, seconds: number): Pose | null {
   const alpha = reset?0:dt > 0 ? (seconds - index / HZ) / dt : 1
   const at = (column: number) => {
     const i = index * STRIDE + column
-    return frames[i] + (frames[i + STRIDE] - frames[i]) * alpha
+    return mixColumn(frames[i],frames[i+STRIDE],alpha,column===2 && run.version===slots.deep.version)
   }
   const s = seconds === run.time ? 0 : (at(0) % length + length) % length
   const pose:Pose={ s, offset: at(1), heading: at(2), speed: at(3), steer: at(4), drift: at(5), boost: at(6) }
@@ -149,8 +158,7 @@ function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
   }
   if (time * HZ < ticks - 1 - 1e-6 || time * HZ > ticks + 1e-6 ||
       frames[0] !== 0 || frames[frames.length - STRIDE] !== Math.fround(length)) return false
-  // Deep runs store chassis yaw relative to the road. At 180° slip it
-  // can cross ±π by the travel angle. Preserve continuous unwrapped yaw.
+  // Accept older unwrapped deep runs under the original limits.
   const headingLimit=slot.version===slots.deep.version ? 2*Math.PI : Math.PI
   let airIndex=0
   const ramp=track.launch

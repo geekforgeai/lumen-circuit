@@ -250,3 +250,30 @@ test('deep ghosts preserve continuous headings across pi in a scoped save',async
     assert.equal(await saveGhost(run,scope),false)
   }
 })
+
+test('deep ghosts interpolate repeated turns across both the pose and finish boundaries',async t=>{
+  localSlots(t)
+  for(const side of [-1,1]){
+    const course={...track,length:100}
+    const recorder=createRecorder(course,'deep')
+    const d=createDrive(course,'deep')
+    const seconds=99.5/60
+    // Three half-turns, with the last crossing exactly on the timing line.
+    const delta=side*3*Math.PI/99.5
+    for(let i=0;i<=100;i++){
+      d.s=i%100
+      d.heading=i*delta
+      if(i===100){d.lap=2;d.lastLap=seconds}
+      recorder.capture(d)
+    }
+    const run=recorder.finish(seconds)
+    assert.ok(run && await saveGhost(run,'u'+side))
+    const saved=await loadGhost(course,'deep','u'+side)
+    assert.ok(saved)
+    for(let i=0;i<=199;i++){
+      const angle=sampleGhost(saved,i/120)!.heading
+      assert.ok(Math.abs(angle)<=2*Math.PI)
+      assert.ok(Math.cos(angle-delta*i/2)>1-1e-9)
+    }
+  }
+})

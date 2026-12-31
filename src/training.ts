@@ -65,7 +65,7 @@ export function selectDrill(car:string,handling:string,start:(choice:Drill)=>voi
     el('sectorStart').setAttribute('cx',String(p.x+62))
     el('sectorStart').setAttribute('cy',String(p.z+493))
     el('lesson').textContent=section===2 && handling==='大角度'
-      ? '右漂到 80° 左右，保持右转，松漂后趁还有 70° 再按住，可加深至 180°。提前反打收角。'
+      ? '按住右转和漂移，侧滑可接近 180°。贴近内侧时短松右转，出弯前松漂，向左反打。'
       : drill.tip
     sections.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.section)===section)))
     speeds.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===speed)))
