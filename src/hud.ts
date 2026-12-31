@@ -226,7 +226,8 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     else if(!minimal && d.lap===1 && d.s>=turnIn && d.s<first.s+39 && !d.driftReady)
       hint=firstSide+'弯　·　按住'+(touch?firstSide+'转和漂移':' '+(first.k>0?right:left)+' + '+keyLabel('drift'))
     else if(cueCounter)
-      hint=touch?'轻点左转　·　拉正车头':'轻点 '+left+'　·　拉正车头'
+      hint=deepHarbor?'反打 '+(touch?'左转':left)+'　·　拉回车头'
+        :touch?'轻点左转　·　拉正车头':'轻点 '+left+'　·　拉正车头'
     else if(!minimal && d.lap===1 && d.s>298 && d.s<400 && d.gas>=1 && !d.nitro)hint=touch?'点击 N₂O 加速':'按 '+keyLabel('nitro')+' 释放氮气'
     else if(d.s>track.length-88 && d.splits.length===2 && (!me||d.lap===3))hint='终点冲刺'
     const gate=d.splits.at(-1)
@@ -246,7 +247,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       // Keep the lower prompt and its timing bar available for exit sprays.
       if(d.coastingDrift && angle>7 && cue?.action!=='correct'){
         const pull=d.drift>0 ? (touch?'左转':left) : (touch?'右转':right)
-        hint='余滑 '+angle+'°　·　轻点 '+pull+' 拉正'
+        hint='余滑 '+angle+'°　·　'+(d.profile==='deep'?'反打 '+pull+' 收角':'轻点 '+pull+' 拉正')
       }else if(cue){
         const direction=cue.side==='left'?'左':'右'
         const button=touch?direction+'转':drivingKey(cue.side,throttleKey)

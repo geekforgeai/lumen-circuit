@@ -149,6 +149,9 @@ function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
   }
   if (time * HZ < ticks - 1 - 1e-6 || time * HZ > ticks + 1e-6 ||
       frames[0] !== 0 || frames[frames.length - STRIDE] !== Math.fround(length)) return false
+  // Deep runs store chassis yaw relative to the road. At 180° slip it
+  // can cross ±π by the travel angle. Preserve continuous unwrapped yaw.
+  const headingLimit=slot.version===slots.deep.version ? 2*Math.PI : Math.PI
   let airIndex=0
   const ramp=track.launch
   for (let i = 0; i < frames.length; i += STRIDE) {
@@ -164,7 +167,7 @@ function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
          Math.abs(frames[i+3])>1.5) return false
     }
     if (!(Number.isFinite(ds) && Math.abs(frames[i + 1]) <= halfWidth &&
-        Math.abs(frames[i + 2]) <= Math.PI && Math.abs(frames[i + 3]) <= (air?.length?96:slot.maxSpeed) &&
+        Math.abs(frames[i + 2]) <= headingLimit && Math.abs(frames[i + 3]) <= (air?.length?96:slot.maxSpeed) &&
         Math.abs(frames[i + 4]) <= 1 && Math.abs(frames[i + 5]) <= 1 &&
         frames[i + 6] >= 0 && frames[i + 6] <= 1)) return false
   }

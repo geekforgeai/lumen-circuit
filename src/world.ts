@@ -258,7 +258,8 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.rotation.set(grade+state.airPitch,yaw,0,'YXZ')
     groundLight(altitude,boost)
     car.root.rotateY(-heading)
-    const slip=angleGap(state.travelYaw,heading)
+    // At exactly ±π a wrapped angle can alternate signs between frames.
+    const slip=focus ? angleGap(0,heading) : (frame??d).slipAngle
     car.update(dt,speed,steer,boost,drift,slip)
     car.root.updateMatrix()
     if(!focus)fx.update(dt,frame??d)

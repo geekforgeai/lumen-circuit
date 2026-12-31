@@ -157,11 +157,11 @@ test('a brief direction lift lets a loaded drift tighten again before the counte
     const peak=side*d.slipAngle
     // A 133 ms trim at nearly 300 km/h should preserve the existing load.
     run(d,8,{...turn,steer:0})
-    assert.ok(side*d.slipAngle<.7*peak)
-    run(d,14,turn)
+    assert.ok(side*d.slipAngle>.68*peak && side*d.slipAngle<.8*peak)
+    run(d,20,turn)
     assert.ok(side*d.slipAngle>.91*peak)
     run(d,8,{...turn,steer:-side})
-    assert.ok(Math.abs(d.slipAngle)<.05)
+    assert.ok(side*d.slipAngle>.55*peak && side*d.slipAngle<.7*peak)
     d.step(gas)
     d.step(tap)
     run(d,10)

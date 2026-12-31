@@ -342,12 +342,12 @@ function guide(){
   ]
   const [into,out]=['cape','citrus'].includes(chosen.course.id)?['左','右']:['右','左']
   const guideText='车速达到 60 km/h 后，'+into+'转时按住 '+slide+' 入漂。'+
-    (profile!=='assist'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，轻点'+out+'转可快速拉正。蓄好小喷后，按住 '+slide+' 持续'+out+'转 0.2 秒可换'+out+'漂。'+
+    (profile!=='assist'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，'+(profile==='deep'?'轻点反向收角，拉正要提前反打。':'轻点'+out+'转可快速拉正。')+'蓄好小喷后，按住 '+slide+' 持续'+out+'转 0.2 秒可换'+out+'漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点'+out+'转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
   if(profile!=='assist')data.push(
     ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
-    ['弯中控角',profile==='deep'?'方向和漂移按住约一秒收紧路线，松方向放宽弧线':'按住 '+slide+'，松方向收角，补方向贴弯'],
+    ['弯中控角',profile==='deep'?'保持方向，松开 '+slide+' 趁还有 70° 再按住，可到 180°':'按住 '+slide+'，松方向收角，补方向贴弯'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
     [autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':touch?'松漂后点小喷，蓄好双喷可连点两次':'出弯松开再按加速键，双喷再松按一次'],

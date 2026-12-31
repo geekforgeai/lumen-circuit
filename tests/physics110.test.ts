@@ -49,13 +49,14 @@ test('a 100 ms trim catches full angle again and a held pull crosses centre smoo
     run(d,20,turn(side))
     assert.ok(d.slipAngle*side*deg>peak-2)
     run(d,8,turn(-side))
-    assert.ok(Math.abs(d.slipAngle*deg)<3)
-    for(let i=0;i<4;i++){
+    assert.ok(d.slipAngle*side*deg>45 && d.slipAngle*side*deg<55)
+    for(let i=0;i<14;i++){
       const prior=d.slipAngle
       d.step(turn(-side))
       const delta=side*(prior-d.slipAngle)*deg
-      assert.ok(delta>.25 && delta<5)
+      assert.ok(delta>2 && delta<5.5)
     }
+    assert.ok(d.slipAngle*side*deg < -8)
     assert.equal(d.switchCount,1)
     assert.equal(d.miniCount,0)
   }

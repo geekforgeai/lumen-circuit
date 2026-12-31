@@ -490,3 +490,28 @@ test('relay latency cannot cost a finish just before the deadline or grant extra
   assert.deepEqual(run(25,591),onTime)
   assert.ok(run(25,592)[1].dnf)
 })
+
+test('guest predictions survive delayed checkpoints during a rear-first drift and its exit',()=>{
+  const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
+  const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}],1,lane,new Set([3]))
+  const direct=createDrive(lane,'deep',62)
+  direct.grid(0,peer.d.offset)
+  let pending:unknown,peak=0
+  for(let tick=1;tick<=510;tick++){
+    const input={...gas(),steer:tick<300?0:tick<435?1:tick<474?-1:0,
+      drift:tick>=300 && tick<435 && (tick<364 || tick>=368),spray:false}
+    direct.step(input)
+    peer.r.tick(ms(tick),()=>input)
+    if(tick%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+    host.r.tick(ms(tick),idle)
+    if(tick%6===0){
+      if(pending)assert.ok(peer.r.apply(pending))
+      pending=wire(host.r.snapshot(3))
+    }
+    peak=Math.max(peak,peer.d.slipAngle)
+    assert.equal(peer.d.heading,direct.heading)
+    assert.equal(peer.d.raceDistance,direct.raceDistance)
+  }
+  assert.ok(Math.abs(peak-Math.PI)<1e-8)
+  assert.ok(Math.abs(peer.d.slipAngle)<.01)
+})

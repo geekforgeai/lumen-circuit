@@ -1,5 +1,5 @@
 import { tracks, vehicles, type CourseId } from './catalog.ts'
-import { createDrive, type DriveInput, type Handling } from './drive.ts'
+import { createDrive, createLegacyDrive, type DriveInput, type Handling } from './drive.ts'
 import { createRecorder, type GhostRun } from './ghost.ts'
 import { pack, unpack } from './net-race.ts'
 import { getCourse } from './track-layout.ts'
@@ -7,7 +7,10 @@ import { getCourse } from './track-layout.ts'
 // Change the version when ranked physics or the input layout changes. Each
 // three-character group holds a repeat count minus one and the 11 digital
 // input bits used by multiplayer. No respawn bit, poses or time from the user.
-const VERSION = 'R1'
+// R1 and R2 share the command layout. The prefix selects the physics used
+// to drive the recorded lap, including old leaderboard and medal ghosts.
+const LEGACY = 'R1'
+const VERSION = 'R2'
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const MAX_BYTES = 12_000
 const MAX_TICKS = 10 * 60 * 60
@@ -46,7 +49,8 @@ export function createRankRecorder() {
 /** Cheap request filter. Authenticity and finish time still require verifyLap. */
 export function isRankTape(tape:unknown):tape is string {
   return typeof tape === 'string' && tape.length <= MAX_BYTES && tape.length > VERSION.length &&
-    tape.startsWith(VERSION) && (tape.length - VERSION.length) % 3 === 0 && !/[^A-Za-z0-9_-]/.test(tape)
+    (tape.startsWith(VERSION) || tape.startsWith(LEGACY)) &&
+    (tape.length - VERSION.length) % 3 === 0 && !/[^A-Za-z0-9_-]/.test(tape)
 }
 
 // Validate the entire stream before running any physics. Every legal tick is
@@ -75,7 +79,7 @@ function simulate(course:CourseId, car:number, profile:Handling, tape:string, re
   const words = decode(tape)
   if (!words) return null
   const track = getCourse(course)
-  const drive = createDrive(track, profile, car)
+  const drive = tape.startsWith(LEGACY) ? createLegacyDrive(track, profile, car) : createDrive(track, profile, car)
   const recorder = record?.(track, profile === 'assist' ? 'techAssist' : profile === 'sport' ? 'tech' : 'deep')
   recorder?.capture(drive)
   for (const word of words) {

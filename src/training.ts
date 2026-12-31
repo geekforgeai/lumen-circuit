@@ -5,9 +5,9 @@ import { onShortcut, type Shortcut } from './tour'
 import { TrainingReplay, type TrainingFrame, type ReplayRate } from './training-replay'
 
 const drills=[
-  {name:'入弯练习',tag:'90°',s:0,end:340,tip:'沿直道加速，到起漂牌时向右漂。看准出口，轻点左转拉回车头。'},
+  {name:'入弯练习',tag:'90°',s:0,end:340,tip:'沿直道加速，到起漂牌时向右漂。临近出口，提前反打拉回车头。'},
   {name:'连续换向',tag:'S 弯',s:340,end:750,tip:'先左漂，保持漂移键，向右反打约 0.2 秒。入右弯时用短松方向调整线路。'},
-  {name:'发夹弯',tag:'180°',s:750,end:1210,tip:'持续右漂让路线收紧。贴近内侧时短松方向，车头指向出口时轻点左转。'},
+  {name:'发夹弯',tag:'180°',s:750,end:1210,tip:'持续右漂让路线收紧。贴近内侧时短松方向，出弯前向左反打。'},
   {name:'出弯双喷',tag:'冲刺',s:1170,end:1698,tip:'左漂蓄满双喷，反打拉正后松漂。回按两次油门，手机点两次小喷。'}
 ]
 export type Drill={section:number,speed:number}
@@ -64,7 +64,9 @@ export function selectDrill(car:string,handling:string,start:(choice:Drill)=>voi
     el('sectorPath').setAttribute('d',path(drill.s,drill.end))
     el('sectorStart').setAttribute('cx',String(p.x+62))
     el('sectorStart').setAttribute('cy',String(p.z+493))
-    el('lesson').textContent=drill.tip
+    el('lesson').textContent=section===2 && handling==='大角度'
+      ? '右漂到 80° 左右，保持右转，松漂后趁还有 70° 再按住，可加深至 180°。提前反打收角。'
+      : drill.tip
     sections.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.section)===section)))
     speeds.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===speed)))
   }
@@ -98,7 +100,7 @@ function drawHistory(reel:TrainingReplay){
   for(let i=1;i<frames.length;i++){
     const f=frames[i],prev=frames[i-1],x=i*w/frames.length
     ctx.fillStyle=f.input.drift?'#37e6f6':'#527399'
-    ctx.fillRect(x,h,Math.ceil(w/frames.length),-Math.max(2,degrees(f.slipAngle)*h/74))
+    ctx.fillRect(x,h,Math.ceil(w/frames.length),-Math.max(2,Math.min(1,Math.abs(f.slipAngle)/Math.PI)*h))
     if(f.miniCount>prev.miniCount || f.hit>prev.hit){
       ctx.fillStyle=f.hit>prev.hit?'#ff6661':'#ffdf33'
       ctx.fillRect(x,0,5,h)
@@ -164,7 +166,7 @@ export function createStudio(reel:TrainingReplay,drill:Drill|undefined,exit:()=>
     set('slipRead',angle+'°')
     set('turnRead',angleSide)
     set('sprayRead',frame.landFlash?'落地喷':frame.airFlash?'腾空喷':frame.airHeight?'腾空':frame.linkJet?'Link 喷':frame.doubleActive?'双喷':frame.mini>0?'小喷':frame.nitro>0?'氮气':'喷射 ×'+frame.miniCount)
-    meter.style.transform='scaleX('+Math.max(-1,Math.min(1,frame.slipAngle/1.22))+')'
+    meter.style.transform='scaleX('+Math.max(-1,Math.min(1,frame.slipAngle/Math.PI))+')'
     set('prior',reel.baseline.length?'━ 上次':drill?'再练后可对比':'')
     let diff=''
     if(before && onShortcut(fork,frame.s,frame.offset)!==onShortcut(fork,frame.s,before.offset)){

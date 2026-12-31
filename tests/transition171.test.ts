@@ -16,6 +16,10 @@ function pull(id:number,speed:number,side:number,ticks:number){
   if(speed>60)car.nitro=3
   for(let i=0;i<64;i++)car.step(steer(side))
   assert.ok(car.doubleReady)
+  // Trim before the reversal to isolate small over-centre slip. Full lock
+  // now takes longer to cross centre than the 12-tick steering switch.
+  for(let i=0;i<32;i++)car.step(steer(0))
+  assert.ok(car.slipAngle*side*deg>7 && car.slipAngle*side*deg<18)
   for(let i=0;i<ticks;i++)car.step(steer(-side))
   assert.ok(car.slipAngle*side<0)
   return car
@@ -41,7 +45,7 @@ test('aborting a late reversal releases the residual slip progressively and bank
   for(const {id} of vehicles)for(const speed of [50,83])for(const side of [-1,1])for(const ticks of [9,10,11]){
     for(const direction of [0,-side]){
       const car=pull(id,speed,side,ticks)
-      for(let i=0;i<7;i++){
+      for(let i=0;i<12;i++){
         const before=car.slipAngle
         car.step(steer(direction,false))
         assert.ok((car.slipAngle-before)*side*deg<1.3)
