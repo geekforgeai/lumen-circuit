@@ -50,8 +50,8 @@
     "@edgeone/pages-blob": "0.0.21",
     "@types/node": "^24.0.0",
     "@types/three": "0.180.0",
-    "esbuild": "^0.27.3",
-    "fflate": "0.8.2",
+    "esbuild": "^0.28.2",
+    "fflate": "0.8.4",
     "playwright-core": "^1.56.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.1"
