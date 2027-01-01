@@ -17,15 +17,6 @@ function ease(dt:number,rate:number){
   return 1-Math.exp(-dt*rate)
 }
 
-// Metres above the usual chase position. An ordinary slide exposes the
-// inside shoulder; an advance press also reveals the adjacent return lane.
-// Deliberately independent of course, track tangent and lateral position.
-export function cornerLift(slip:number,drift:number,pressure:number,reduced:boolean){
-  if(reduced)return 1.45
-  const load=Math.min(1,Math.abs(slip)/.8)*Math.min(1,Math.abs(drift)*1.6)
-  return Math.max(2.35*load*load*(3-2*load),3.8*pressure)
-}
-
 // The eye follows the direction of travel, with a smaller, separately damped
 // contribution from the nose. A countersteer can rotate the car sharply
 // without swinging the whole view across the next corner.
@@ -44,9 +35,13 @@ export class ChaseMotion {
   yaw=0
   pan=0
   rise=0
+  pitch=.163
   back=6.58
-  load=0
-  boost=0
+  private load=0
+  private boost=0
+  private readonly mobile:boolean
+
+  constructor(mobile=false){this.mobile=mobile}
 
   reset(){this.started=false}
   update(dt:number,q:Input,tangent:number,slip:number,reduced:boolean,deep=q.profile==='deep',holdTrial=false){
@@ -121,12 +116,15 @@ export class ChaseMotion {
     // legible on a phone while the sides of the road move past faster.
     const u=Math.max(0,Math.min(1,(speed-14)/46))
     this.pace+=(u*u*(3-2*u)-this.pace)*ease(time,5)
-    const target=48+flight*4+Math.min(5,speed*.085)+1.45*fast+q.boost*5.7+surge+this.load*2.8+.55*this.pace
+    const target=48+flight*4+Math.min(5,speed*.085)+1.45*fast+q.boost*5.7+surge+.55*this.pace
     // A quick attack makes the second spray visible over nitro. Decay is
     // slower to keep the horizon from snapping back between consecutive jets.
     this.fov=reduced?53:this.fov+(target-this.fov)*ease(time,target>this.fov?12:6)
-    this.roll=reduced?0:this.roll+(-q.drift*(.011+.016*this.load)-this.roll)*ease(time,8)
-    this.back=6.58+flight*1.55+(reduced?0:-.62*this.pace+.4*this.boost+.08*this.load)
-    this.rise=reduced?0:-.13*this.pace-.045*this.load
+    this.roll=reduced||this.mobile?0:this.roll+(-q.drift*(.011+.016*this.load)-this.roll)*ease(time,8)
+    // A slide rotates the orbit horizontally. Keep the same vertical framing
+    // as a straight at the same speed, including through lift and regrip.
+    this.back=6.58+flight*1.55+(reduced?0:-.62*this.pace+.4*this.boost)
+    this.rise=flight*.95+this.kick+(reduced?0:-.13*this.pace+.04*this.boost)
+    this.pitch=.163+flight*.09-(reduced?0:.014*this.boost)
   }
 }

@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {ChaseMotion,angleGap,impactStrength} from '../src/chase-motion.ts'
+import {createDrive} from '../src/drive.ts'
+import {createTrainingCourse} from '../src/training-course.ts'
 import {RenderBudget} from '../src/render-budget.ts'
 
 const road={speed:55,boost:0,airHeight:0,burstFlash:0,burstKind:'' as const,free:true,
@@ -40,6 +42,53 @@ test('pausing on a countersteer preserves framing until a seek explicitly resets
 // The rendered yaw includes both the orbit and the independent lens pan.
 const facing=(view:ChaseMotion)=>view.yaw-view.pan
 const deg=Math.PI/180
+
+test('drifting, lifting and reversing preserve the straight-road height, pitch, distance and zoom',()=>{
+  for(const mobile of [true,false])for(const reduced of [false,true]){
+    for(const profile of ['deep','sport','assist'] as const){
+      const view=new ChaseMotion(mobile)
+      const q={...road,profile,free:profile!=='assist'}
+      view.update(0,q,0,0,reduced)
+      const frame=()=>[view.rise,view.pitch,view.back,view.fov]
+      const straight=frame()
+      for(const drift of [1,0,-1,0,1]){
+        for(let i=0;i<24;i++){
+          const slip=drift*.85
+          view.update(1/30,{...q,heading:slip,drift},0,slip,reduced,profile==='deep',true)
+          assert.deepEqual(frame(),straight)
+          if(mobile||reduced)assert.equal(view.roll,0)
+        }
+      }
+    }
+  }
+})
+
+test('a 240 km/h 12 m hairpin keeps the phone horizon steady as speed changes',()=>{
+  const track=createTrainingCourse('hairpin')
+  for(const hz of [30,60,120]){
+    const d=createDrive(track,'deep',62)
+    d.practiceGrid(160,240)
+    const eye=new ChaseMotion(true)
+    // Normalized horizon, measured from the top of a landscape phone.
+    const horizon=()=>.5-.5*Math.tan(eye.pitch)/Math.tan(eye.fov*deg/2)
+    eye.update(0,d,0,0,false,true,true)
+    const start=horizon(),rise=eye.rise
+    let previous=start,ticks=0
+    for(let frame=1;frame<=hz*1.5;frame++){
+      while(ticks<Math.floor(frame*60/hz)){
+        d.step({steer:1,throttle:true,brake:false,drift:true,nitro:false,spray:false})
+        ticks++
+      }
+      const p=track.sample(d.s)
+      eye.update(1/hz,d,Math.atan2(-p.tx,-p.tz),d.slipAngle,false,true,true)
+      assert.ok(Math.abs(eye.rise-rise)<.05)
+      assert.ok(Math.abs(horizon()-start)<.012)
+      assert.ok(Math.abs(horizon()-previous)*390<1)
+      previous=horizon()
+    }
+    assert.ok(d.s>210 && Math.abs(angleGap(eye.yaw,Math.PI))<2*deg)
+  }
+})
 
 test('a fast entry shows the exit without swinging the view across the approaching road',()=>{
   for(const side of [-1,1]){

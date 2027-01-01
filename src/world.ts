@@ -16,7 +16,7 @@ import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
 import { createBridgeRain } from './bridge-rain'
 import { MobileFrames } from './render-budget'
-import { angleGap,ChaseMotion,cornerLift } from './chase-motion'
+import { angleGap,ChaseMotion } from './chase-motion'
 import type { FinishFrame } from './finish-take'
 import { gridCamera,finishCamera } from './race-film'
 import skyURL from './assets/sky.webp'
@@ -226,8 +226,8 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     focus=target
     car.root.visible=!focus
   }
-  let visualTime=0,scale=1,apexLift:number|undefined
-  const chase=new ChaseMotion()
+  let visualTime=0,scale=1
+  const chase=new ChaseMotion(mobile)
   function resize() {
     frames?.reset()
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight
@@ -270,28 +270,15 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     // Replays only carry the free-driving flag, not the selected profile.
     const deep=state.free && d.profile==='deep'
     chase.update(dt,state,yaw,slip,reduce.matches,deep,!compact)
-    const {load,fov,kick,roll}=chase
-    const flight=Math.min(1,altitude*.3)
-    // Derive deep-mode height, arm and pitch from the same tire load on
-    // every course, including slow-motion playback of the training pad.
-    let rise=deep ? cornerLift(slip,drift,(frame??d).pivotLoad,reduce.matches) : 0
-    if(!reduce.matches&&speed>10&&course!=='practice'&&!overhead){
-      const ahead=track.sample(s+Math.min(38,speed*.78),offset)
-      const bend=Math.abs(angleGap(yaw,Math.atan2(-ahead.tx,-ahead.tz)))
-      rise=Math.max(rise,T.MathUtils.smoothstep(bend,.24,1.2)*(.35+.92*Math.max(load,Math.abs(drift))))
-    }
-    if(apexLift===undefined)apexLift=rise
-    else apexLift+=(rise-apexLift)*(1-Math.exp(-dt*(rise>apexLift?4.7:2.9)))
-    const framing=deep?T.MathUtils.smoothstep(apexLift,0,1.8):0
-    const back=chase.back+framing*(1+.32*apexLift)
+    const {back,fov,kick,roll}=chase
     let a=chase.yaw
     camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
     const c=track.shortcut
     const forkLift=c?.start ? .82*Math.exp(-(((s-c.start+16)/62)**2)) : 0
     // Look one switchback ahead during the long mountain descent.
-    const lift=apexLift+forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
-    const height=2.18+chase.rise+flight*.95+lift+kick+(reduce.matches?0:chase.boost*.04+load*.28)
+    const lift=forkLift+(course==='spine'?1.35*Math.exp(-(((s-1970)/1050)**2)):0)
+    const height=2.18+chase.rise+lift
     camera.position.set(x+Math.sin(a)*back,ground+altitude+height-grade*back,z+Math.cos(a)*back)
     const fork=track.divider
     if(fork && s>=fork.start-3 && s<=fork.end+back){
@@ -306,9 +293,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
-    const tilt=reduce.matches?0:chase.boost*.014-.023*load
-    const pitch=T.MathUtils.lerp(.163+lift*.066,Math.atan2(height-kick,back+3.4),framing)
-    camera.rotation.set(grade-pitch-flight*.09+tilt,a-chase.pan,roll+kick*.14,'YXZ')
+    camera.rotation.set(grade-chase.pitch-lift*.066,a-chase.pan,roll+kick*.14,'YXZ')
     if(overhead && bench){
       // Keep the complete turn in view at a fixed scale during replay.
       const heightFor=(depth:number,width:number)=>Math.max(depth,width/camera.aspect)/(2*Math.tan(camera.fov*Math.PI/360))
@@ -356,7 +341,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   }
   function resetView(){
     frames?.reset()
-    apexLift=undefined;chase.reset()
+    chase.reset()
     fx.reset()
     weather?.reset()
   }
