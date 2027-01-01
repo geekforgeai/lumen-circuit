@@ -502,17 +502,23 @@ async function competition(){
   await p.keyboard.down('w')
   await step(p,2830)
   await p.keyboard.down('d');await p.keyboard.down('Shift')
-  await step(p,1200)
+  // On the new curve a full 1.2 s hold can reverse the car. Release
+  // through this ordinary bend, then pull the nose back before boosting.
+  await step(p,480)
   await shot(p,'firstBend')
-  await p.keyboard.up('d');await p.keyboard.up('Shift')
+  await p.keyboard.up('Shift');await step(p,90)
+  await p.keyboard.up('d');await p.keyboard.down('a')
+  await step(p,160);await p.keyboard.up('a')
   await p.keyboard.down('e');await step(p,620);await p.keyboard.up('e')
   const laps=new Set()
   for(let i=0;i<90&&!await p.isVisible('#overlay');i++){
     laps.add(await p.textContent('#lap'))
+    assert.doesNotMatch(await p.textContent('#tip'),/正在逆行/)
     await cruise(p,2900)
   }
   await p.keyboard.up('w')
   await shot(p,'results')
+  assert.ok(await p.isVisible('.lapTimes'),'the driver must finish three laps within the allotted race time')
   console.log('race complete',await p.textContent('#heading'),await p.textContent('.lapTimes'))
   assert.equal(laps.size,3)
   assert.equal(await p.locator('.scoreLine:not(.titles)').count(),6)
