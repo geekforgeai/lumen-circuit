@@ -223,11 +223,16 @@ function database(track: Course, slot: Slot, save?: GhostRun): Promise<GhostRun 
   })
 }
 
-function fallback(track: Course, slot: Slot): GhostRun | null {
+// Keep one recent finish per tab across a reload. The database may still
+// be committing, or take longer than the read timeout on a busy device.
+const recentKey = 'lumen.ghost.recent'
+function fallback(track: Course, slot: Slot, recent=false): GhostRun | null {
   try {
-    const raw = localStorage.getItem(slot.key)
+    const raw = recent ? sessionStorage.getItem(recentKey) : localStorage.getItem(slot.key)
     if (!raw || raw.length > MAX_FLOATS * 6 + 512) return null
     const data = JSON.parse(raw)
+    if (recent && data.slot !== slot.key) return null
+    if (recent) delete data.slot
     if (typeof data?.frames !== 'string') return null
     const bytes = Uint8Array.from(atob(data.frames), c => c.charCodeAt(0))
     data.frames = new Float32Array(bytes.buffer)
@@ -243,19 +248,29 @@ export async function loadGhost(track: Track, profile: Profile = 'assist', scope
   const slot = scoped(slots[profile],scope)
   const stored = await database(track, slot)
   const local = fallback(track, slot)
-  return local && (!stored || local.time < stored.time) ? local : stored
+  const best = local && (!stored || local.time < stored.time) ? local : stored
+  const recent = fallback(track, slot, true)
+  if (!recent) return best
+  if (!best || recent.time < best.time) {
+    // Recover a write interrupted before pagehide, including a lost tab.
+    if (!saveFallback(recent, slot)) return recent
+  }
+  try { sessionStorage.removeItem(recentKey) } catch {}
+  return best && best.time <= recent.time ? best : recent
 }
 
-function saveFallback(run: GhostRun, slot: Slot): boolean {
+function saveFallback(run: GhostRun, slot: Slot, recent=false): boolean {
   try {
-    const old = fallback(run, slot)
+    const old = fallback(run, slot, recent)
     if (old && old.time <= run.time) return true
     const bytes = new Uint8Array(run.frames.buffer, run.frames.byteOffset, run.frames.byteLength)
     let binary = ''
     for (let i = 0; i < bytes.length; i += 8192) {
       binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
     }
-    localStorage.setItem(slot.key, JSON.stringify({...run, frames: btoa(binary)}))
+    const frames = btoa(binary)
+    if (recent) sessionStorage.setItem(recentKey, JSON.stringify({...run, frames, slot: slot.key}))
+    else localStorage.setItem(slot.key, JSON.stringify({...run, frames}))
     return true
   } catch { return false }
 }
@@ -264,8 +279,9 @@ export async function saveGhost(run: GhostRun, scope=''): Promise<boolean> {
   const format = Object.values(slots).find(s => s.version === run?.version)
   if (!format || !valid(run, run, format)) return false
   const slot=scoped(format,scope)
-  // A refresh can interrupt the IndexedDB transaction just after the finish
-  // panel appears. Keep a synchronous copy only when leaving mid-write.
+  // Do this before yielding. Some browsers interrupt a pending write
+  // without giving the old document a chance to handle pagehide.
+  saveFallback(run, slot, true)
   const onExit = () => saveFallback(run, slot)
   globalThis.addEventListener?.('pagehide', onExit, {once: true})
   try {

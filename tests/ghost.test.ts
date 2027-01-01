@@ -113,6 +113,35 @@ test('local fallback survives a round trip and rejects corrupt, slower and stale
   }
 })
 
+test('immediate reload without pagehide recovers the latest finish only in its own slot', async t => {
+  const local = localSlots(t)
+  const tab = new Map<string,string>()
+  const previous = Object.getOwnPropertyDescriptor(globalThis,'sessionStorage')
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+    getItem:(key:string)=>tab.get(key)??null,
+    setItem:(key:string,value:string)=>tab.set(key,value),
+    removeItem:(key:string)=>tab.delete(key)
+  }})
+  t.after(()=>{
+    if(previous) Object.defineProperty(globalThis,'sessionStorage',previous)
+    else Reflect.deleteProperty(globalThis,'sessionStorage')
+  })
+  const fast=recordLap(false,'tech').run
+  const slow=recordLap(true,'tech').run
+  const pending=saveGhost(fast,'harbor-62')
+  assert.equal(tab.size,1,'backup exists before the first asynchronous write')
+  await pending
+  local.clear() // Simulate the tab being reloaded before the durable write.
+  assert.equal(await loadGhost(track,'tech','harbor-7'),null)
+  assert.equal(await loadGhost(track,'deep','harbor-62'),null)
+  assert.deepEqual(await loadGhost(track,'tech','harbor-62'),fast)
+  assert.equal(tab.size,0)
+  assert.deepEqual(await loadGhost(track,'tech','harbor-62'),fast)
+  await saveGhost(slow,'harbor-62')
+  assert.deepEqual(await loadGhost(track,'tech','harbor-62'),fast)
+  assert.equal(tab.size,0)
+})
+
 test('leaving before the database commit preserves a valid ghost without replacing a faster one', async t => {
   const values = localSlots(t)
   const page = new EventTarget()

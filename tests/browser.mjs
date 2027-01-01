@@ -398,9 +398,12 @@ async function freeCorner(){
   for(let i=0;i<40&&!await p.isVisible('#overlay');i++)await cruise(p,2200)
   assert.equal(await p.textContent('#trialDelta'),'首次完赛')
   // Deliberately reload without waiting for the asynchronous ghost save.
+  const saveState=await p.getAttribute('#ghostMessage','data-save')
+  assert.ok(saveState==='pending'||saveState==='saved',`ghost before reload: ${saveState}`)
   await p.reload()
   await p.keyboard.up('ArrowUp')
   await begin(p)
+  assert.match(await p.textContent('#lap'),/自由操控/)
   assert.match(await p.textContent('#compare'),/幽灵/)
   await p.keyboard.down('ArrowUp')
   await step(p,5100)
