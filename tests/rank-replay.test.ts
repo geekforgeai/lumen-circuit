@@ -7,7 +7,7 @@ import { createRankRecorder, isRankTape, replayGhost, verifyLap } from '../src/r
 import { getCourse } from '../src/track-layout.ts'
 import { createLapDriver } from './lapDriver.ts'
 
-const prefixes = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10']
+const prefixes = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11']
 const idle:DriveInput = {steer:0, throttle:false, brake:false, drift:false, nitro:false, spray:false}
 
 function lap(course:CourseId, car:number, profile:Handling) {
@@ -32,7 +32,7 @@ function lap(course:CourseId, car:number, profile:Handling) {
   const tape = inputs.finish()
   const ghost = poses.finish(drive.lastLap)
   assert.ok(isRankTape(tape))
-  assert.ok(tape.startsWith('R10'))
+  assert.ok(tape.startsWith('R11'))
   assert.ok(ghost)
   return {tape, ghost, ticks}
 }
@@ -69,11 +69,12 @@ test('v0.25 Snow Owl on Neon keeps its original R1 lap and countersteer', () => 
     'gEBgUABFEgFAAGABGGAGCAECAFCAEEgGEgFCAECAG5AEAgG_gWBgVBgEBgUABEFAEABECAGHAECAFEgGEgFEgGCgE'
   const time = 65.00540014959878
   assert.equal(verifyLap('neon', 62, 'deep', tape), time)
-  // 106 idle ticks produce a '0gA' group. Its first byte makes an R1
-  // recording look like R10 until the decoder accounts for alignment.
-  const delayed = 'R10gA' + tape.slice(2)
-  assert.ok(isRankTape(delayed))
-  assert.ok(Math.abs(verifyLap('neon', 62, 'deep', delayed)! - time - 106 / 60) < 1e-8)
+  // A leading idle group can make an R1 lap appear to start with R10 or R11.
+  for (const [group, ticks] of [['0gA', 106], ['1gA', 108]] as const) {
+    const delayed = 'R1' + group + tape.slice(2)
+    assert.ok(isRankTape(delayed))
+    assert.ok(Math.abs(verifyLap('neon', 62, 'deep', delayed)! - time - ticks / 60) < 1e-8)
+  }
   const ghost = replayGhost('neon', 62, 'deep', tape)
   assert.ok(ghost)
   assert.equal(ghost.time, time)
@@ -219,9 +220,28 @@ test('R9 Snow Owl keeps the original Harbor grip and gate time', () => {
   assert.ok(Math.abs(turn.offset - 3.934502) < 1e-6)
 })
 
+test('v0.26.2 Snow Owl on Harbor preserves the original R10 preloaded slide', () => {
+  // 30 ticks of straight-line drift before adding right lock for 10 ticks.
+  const tape =
+    'R10_gEZgEOgUEgWxgFCAEOgGEgECAGCAEDgGNAWHAUHAWEgUgAWEgUJgWBgUBgVBgEBgUABFBAFAgEAAkCAEABEAAEEgGCAF' +
+    'HAECAGCAECAFCAECAGJgECgFGgVEgUEgVEgUJgVBAUBgWBgEBgUABGEAGAgFABFFgFEgECAGCAECAFMAECAGOgWHAUJAWBgV' +
+    'BgEBgUABEDgEBAGABGAAGTgECAGCAEEgFCAECAGEgECAGOgWEgUxgWBgVBgEAAUAA0AgUABFDAFBgGABGEgGEgFEgGCAECAF' +
+    'CAECAGCAECAFMAEBgGMgWEgURAWBgVBgEBgUABFDAFBgEABECAGJAEAAUgAVCAWBgEBgUABGFAGABFGgFlAEAAGOAWHAUfgW' +
+    'BgVBgEBgUABFCAFAAlAgFBAEABECgECAGHAECAGCAECAFEgECAGJgECAFEgECAGOAEAAUWAWEgURAWBgUBgVBgEBgUABFDgF' +
+    'BAEABEAAEEgGFgE'
+  const time = 32.44776727147099
+  assert.equal(verifyLap('harbor', 62, 'deep', tape), time)
+  const ghost = replayGhost('harbor', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  const entry = sampleGhost(ghost, 220 / 60)!
+  assert.ok(Math.abs(entry.heading - 1.560044) < 1e-6)
+  assert.ok(Math.abs(entry.offset - 1.057885) < 1e-6)
+})
+
 test('a ranked lap must end on its first crossing, using an actual track, car and handling', () => {
   const {tape} = lap('harbor', 7, 'deep')
-  const commands = tape.slice('R10'.length)
+  const commands = tape.slice('R11'.length)
   assert.equal(verifyLap('missing' as CourseId, 7, 'deep', tape), null)
   assert.equal(verifyLap('harbor', -1, 'deep', tape), null)
   assert.equal(verifyLap('harbor', 7, 'ai' as Handling, tape), null)
@@ -241,7 +261,7 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
 
 test('ranked tape envelope rejects invalid versions, sizes, types and characters before decoding', () => {
   for (const prefix of prefixes) {
-    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'RXAAA', prefix.toLowerCase() + 'AAA', prefix, prefix + 'A', 'R11AAA',
+    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'RXAAA', prefix.toLowerCase() + 'AAA', prefix, prefix + 'A', 'R12AAA',
       prefix + 'AA\n', prefix + '一AA', prefix + '=AA', prefix + 'AA/', prefix + 'AAA'.repeat(4000)]) {
       assert.equal(isRankTape(value), false)
       assert.equal(verifyLap('bridge', 7, 'sport', value as string), null)
@@ -270,12 +290,12 @@ test('compressed idle time counts towards the ten-minute limit at both ends', ()
   const {tape, ticks, ghost} = lap('harbor', 7, 'deep')
   const wait = createRankRecorder()
   for (let i = 0; i < 36000 - ticks; i++) wait.capture(idle)
-  const exact = verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R10'.length))
+  const exact = verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R11'.length))
   assert.ok(exact && Math.abs(exact - ghost.time - (36000 - ticks) / 60) < 1e-8)
   wait.capture(idle)
-  assert.equal(verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R10'.length)), null)
+  assert.equal(verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R11'.length)), null)
   for (let i = 0; i < ticks - 1; i++) wait.capture(idle)
-  assert.equal(wait.finish()?.length, 'R10'.length + Math.ceil(36000 / 128) * 3)
+  assert.equal(wait.finish()?.length, 'R11'.length + Math.ceil(36000 / 128) * 3)
   wait.capture(idle)
   assert.equal(wait.finish(), null)
 })

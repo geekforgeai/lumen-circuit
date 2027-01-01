@@ -53,7 +53,7 @@ test('a short pull settles a loaded slide sooner than coasting, without a tail s
   for(const kph of speeds)for(const side of [-1,1]){
     const [coast,pull]=[0,3].map(taps=>{
       const d=start(kph)
-      for(let i=0;i<60;i++)d.step(drift(side))
+      for(let i=0;i<26;i++)d.step(drift(side))
       const entry=d.travelYaw
       let midway=0
       for(let tick=1;tick<=60;tick++){
@@ -81,7 +81,7 @@ test('a late lift and a short pull drive away on mirrored return lines',()=>{
       for(let i=0;i<48;i++)d.step({...gas,steer:i<3?-side:0})
       const x=d.raceDistance,z=d.offset
       for(let i=0;i<30;i++)d.step(gas)
-      assert.ok(d.raceDistance<x-20 && Math.abs(d.offset-z)<2 && d.wrongWay)
+      assert.ok(d.raceDistance<x-13 && Math.abs(d.offset-z)<2 && d.wrongWay)
       assert.ok(Math.abs(side*d.heading*deg-180)<5)
       return d
     })

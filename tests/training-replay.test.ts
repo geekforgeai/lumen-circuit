@@ -8,7 +8,7 @@ const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-8,a+' differs from '+b)
 
 for(const model of ['R6','R7'] as const)test(`${model} practice playback preserves manual key edges, drift and jet state without stepping the car`,()=>{
-  const d=model==='R7'?createDrive(line,'deep',62):createLegacyDrive(line,'deep',62,model)
+  const d=createLegacyDrive(line,'deep',62,model)
   const replay=new TrainingReplay(line.length)
   const keys=['ArrowUp','ShiftRight','ArrowLeft']
   const input={...gas,steer:-1,drift:true}

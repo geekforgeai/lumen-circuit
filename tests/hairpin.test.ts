@@ -84,6 +84,8 @@ for(const model of ['R4','R5','R6'] as const)test(`${model} Snow Owl can trim a 
 test('early recovery after a wall hit requires steering away and cannot farm charge',()=>{
   for(const side of [-1,1])for(const direction of [-1,1]){
     const d=createDrive({...line,halfWidth:10},'deep',62)
+    // Begin close enough that even a full-lock turn strikes the wall.
+    d.offset=side*5
     d.speed=54
     for(let i=0;i<150 && !d.hit;i++)d.step({...gas,steer:side,drift:true})
     assert.ok(d.hit && d.speed<30)

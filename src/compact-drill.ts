@@ -12,7 +12,7 @@ export const entries=[
   {name:'自由',speed:180,x:COMPACT.startX,f:COMPACT.startF}
 ]
 export const redEntries=[
-  {name:'弯前',speed:160,x:-2.1,f:1.45},
+  {name:'弯前',speed:160,x:-2.1,f:1},
   {name:'全程',speed:150,x:-2.1,f:-30},
   {name:'挑战',speed:180,x:-2.1,f:-30}
 ]

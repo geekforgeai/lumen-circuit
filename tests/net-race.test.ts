@@ -495,8 +495,8 @@ test('relay latency cannot cost a finish just before the deadline or grant extra
   assert.ok(run(25,592)[1].dnf)
 })
 
-test('R10 checkpoints validate the entry speed and accumulated turn before resuming',()=>{
-  assert.ok(roomVersion>=16) // R10 changes drift grip on all race courses.
+test('R11 checkpoints validate the entry speed and accumulated turn before resuming',()=>{
+  assert.ok(roomVersion>=17) // R10 peers predict a different hairpin from the same inputs.
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
   const [host,peer]=bind(players,1,lane)
@@ -545,16 +545,17 @@ test('R10 checkpoints validate the entry speed and accumulated turn before resum
   assert.deepEqual(peer.r.standings().find(row=>row.id===3)!.state,expected.state)
 })
 
-test('R10 restores partial and full lock before and during a high-speed hairpin',()=>{
+test('R11 reconnects before and during the same hairpin with or without an early Shift press',()=>{
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
-  for(const preload of [21,30]){
+  const reference:number[]=[]
+  for(const lead of [0,30]){
     const [host,peer]=bind(players,1,lane)
     const [,fresh]=bind(players,1,lane)
     const [,turning]=bind(players,1,lane)
-    for(let tick=1;tick<=365;tick++){
-      const input=()=>({...gas(),steer:tick<=300?0:tick<=332?1:tick<=338?-1:0,
-        drift:tick>300-preload && tick<=332,spray:false})
+    for(let tick=1;tick<=455;tick++){
+      const input=()=>({...gas(),steer:tick<=300?0:tick<=410?1:tick<=418?-1:0,
+        drift:tick>300-lead && tick<=410,spray:false})
       peer.r.tick(ms(tick),input)
       assert.ok(host.r.receive(3,wire(peer.r.inputs())))
       host.r.tick(ms(tick),idle)
@@ -562,12 +563,26 @@ test('R10 restores partial and full lock before and during a high-speed hairpin'
       const packet=host.r.snapshot(3)
       if(tick===300){
         assert.ok(peer.d.speed*3.6>190)
-        assert.ok(preload===30 ? peer.d.preload===1 : peer.d.preload>0 && peer.d.preload<1)
         assert.ok(fresh.r.apply(wire(packet)))
-        assert.equal(fresh.d.preload,peer.d.preload)
       }else fresh.r.tick(ms(tick),input)
+      if(!lead)reference[tick]=peer.d.travelYaw
+      else assert.equal(peer.d.travelYaw,reference[tick])
       if(tick===312){
         assert.ok(peer.d.sliding)
+        // Locate the held-steering timer without assuming wire key ordering.
+        const held=Reflect.get(peer.d,'carveTicks')
+        assert.ok(Number.isInteger(held) && held>0)
+        Reflect.set(peer.d,'carveTicks',-1)
+        const changed=peer.r.snapshot(3).rows[1].saved!.values
+        Reflect.set(peer.d,'carveTicks',held)
+        const saved=packet.rows[1].saved!
+        const slot=changed.findIndex((value,i)=>value!==saved.values[i])
+        assert.equal(saved.values[slot],held)
+        for(const invalid of [-1,1.5,181]){
+          saved.values[slot]=invalid
+          assert.equal(turning.r.apply(wire(packet)),false)
+        }
+        saved.values[slot]=held
         assert.ok(turning.r.apply(wire(packet)))
       }else if(tick>312)turning.r.tick(ms(tick),input)
       if(tick>=312)assert.deepEqual(turning.r.snapshot(3).rows[1].saved,packet.rows[1].saved)
@@ -576,7 +591,7 @@ test('R10 restores partial and full lock before and during a high-speed hairpin'
   }
 })
 
-test('a returning R10 guest keeps the original low-speed grip through a tight U-turn',()=>{
+test('a returning guest keeps the original low-speed grip through a tight U-turn',()=>{
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
   const [host,peer]=bind(players,1,lane)

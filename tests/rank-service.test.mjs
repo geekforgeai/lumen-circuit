@@ -211,7 +211,8 @@ test('only rank submissions receive the larger byte budget on Node and Makers',a
   const url='http://127.0.0.1:'+service.address().port+'/lumen/directory'
   const origin='https://race.example.com'
   for(const body of [social(1),rank(1),rank(1,'remove'),rank(1,'submit',{...fast,tape:'R1'+'A'.repeat(11997)}),
-    rank(1,'submit',{...fast,tape:'R10'+'A'.repeat(11997)}),rank(1,'submit',{...fast,tape:'R1'+'A'.repeat(13000)})]){
+    rank(1,'submit',{...fast,tape:'R10'+'A'.repeat(11997)}),rank(1,'submit',{...fast,tape:'R11'+'A'.repeat(11997)}),
+    rank(1,'submit',{...fast,tape:'R1'+'A'.repeat(13000)})]){
     const input={method:'POST',body:JSON.stringify({...body,padding:'x'.repeat(body.action==='submit'?0:2048)}),headers:{Origin:origin}}
     const status=body.action==='submit'&&body.tape.length<=12000?200:413
     const node=await fetch(url,input)

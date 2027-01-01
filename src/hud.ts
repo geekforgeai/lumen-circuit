@@ -66,6 +66,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
   }
   const tanks=[el('tank1'),el('tank2')]
   const km=el('km'),timer=el('time'),rpm=el('rpm'),race=el('race'),tip=el('tip'),pop=el('pop')
+  const driftReadout=document.createElement('small')
   // A new course gets a new HUD instance on the same race surface.
   tip.classList.remove('cutoff','urgent')
   tip.replaceChildren()
@@ -309,7 +310,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     }
     if(driftHeld && !touch && !d.wrongWay && !d.hit && !d.sliding && !d.driftReady && !d.cutFlash && !d.canCut){
       if(d.speed<60/3.6)hint='加速到 60 km/h 再漂移'
-      else if(!d.steer)hint='保持漂移键，按 '+left+' 或 '+right+' 转向'
+      else if(!d.steer)hint=left+' / '+right+' + '+keyLabel('drift')+'　·　同时按住'
     }
     if(c && !d.wrongWay && !d.hit && d.speed>10){
       if(d.s>=c.start-90 && d.s<c.start)hint=c.side>0?'主路 ←　　近道 →':'← 近道　　主路 →'
@@ -326,8 +327,6 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(d.airborne)hint=d.airReady?tap+' 触发腾空喷':auto?'落地自动接喷':'落地再'+tap
     else if(d.landReady)hint=tap+' 触发落地喷'
     else if(d.landFlash)hint='准备入弯'
-    if(d.preload>0 && !flight && !d.hit && !d.sliding)
-      hint=d.preload===1?'极限掉头就绪　·　按方向入弯':'预压漂移　·　'+Math.max(1,Math.round(d.preload*100))+'%'
     if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     notice(live,hint)
     const earned=d.doubleReady?'双喷':'小喷'
@@ -339,14 +338,17 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     }else if(harbor && d.s>=136 && d.s<264)driftTip='保持漂移'
     else if(harbor && d.s>=264 && d.s<305)driftTip='松开转向和漂移'
     else if(!harbor && d.s>=first.s-23 && d.s<first.s+first.distance-14)driftTip='保持漂移'
+    // Keep the slide and the path distinct. Practice already has both meters.
+    const showAngles=d.profile==='deep' && !practice && !minimal && d.sliding && !ready && !flight
+    const slip=showAngles?'':'　'+angle+'°'
     let message=d.nitro>.1?'N₂O  加速':''
     if(d.driftReady){
       message=sport && d.driftChain>1?'连漂 ×'+d.driftChain+' · '+(d.doubleReady?'双喷':'小喷'):driftTip
-      if(sport && angle>4)message+='　'+angle+'°'
+      if(sport && angle>4)message+=slip
     }else if(sport && d.coastingDrift && angle>3){
       message='点漂'
     }else if(sport && d.sliding && angle>4){
-      message='起漂　'+angle+'°'
+      message='起漂'+slip
     }
     const repeatKey=touch?key:drivingKey('throttle',sprayKey)
     const carryHint=d.secondQueued?'已接二喷':d.shotIndex===1?'二喷 '+repeatKey:d.canCarryDouble?'双喷 '+key+' ×2':'接喷 '+key
@@ -364,11 +366,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       message=prefix+(d.shotIndex===2?(d.linkJet?'双喷 · Link 喷':'双喷'):d.shots?'一喷'+next:'小喷')
     }
     if(d.sideFlash && d.sliding && !d.canLinkSpray && !d.driftReady)
-      message='侧身漂移　'+angle+'°'
+      message='侧身漂移'+slip
     if(d.reversingTo && !auto){
       message=(d.reversingTo<0?'← ':'')+'接喷 '+key+(d.reversingTo>0?' →':'')
     }else if(d.switchFlash && d.driftReady && d.driftChain>1 && d.shotIndex===2 && d.burstFlash){
-      message='双喷成功 · 连漂 ×'+d.driftChain+'　'+angle+'°'
+      message='双喷成功 · 连漂 ×'+d.driftChain+slip
     }else if(d.switchFlash>0 && !d.driftReady && !d.shots && !d.cutFlash){
       const action=d.canLinkSpray&&!auto?carryHint:d.shotIndex===2?'双喷成功':d.shotIndex>0?'接喷成功':'漂移换向'
       message=(d.drift<0?'← ':'')+action+(d.drift>0?' →':'')
@@ -378,7 +380,11 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     else if(d.airborne)message=(d.airFlash||(!d.airReady&&d.airBoost)?'腾空喷':'腾空')+'　'+d.airHeight.toFixed(1)+' m'
     pop.dataset.kind=flight?(d.airborne?'flight':'double'):d.mini && d.shotIndex && !d.driftReady && (!sport || !d.sliding || d.burstFlash) ? d.burstKind : ''
     pop.classList.toggle('link',!flight && !auto && (d.linkReady || (d.linkJet && !!pop.dataset.kind)))
-    set(pop,message)
+    if(showAngles && message){
+      if(driftReadout.parentNode!==pop || pop.firstChild?.textContent!==message)
+        pop.replaceChildren(message,driftReadout)
+      set(driftReadout,'侧滑 '+angle+'° · 已转 '+Math.round(d.driftTurn*180/Math.PI)+'°')
+    }else set(pop,message)
   }
   return {display,controls,playback}
 }

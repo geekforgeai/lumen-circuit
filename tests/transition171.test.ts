@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {vehicles} from '../src/catalog.ts'
-import {createDrive,createLegacyDrive,type Track} from '../src/drive.ts'
+import {createLegacyDrive,type Track} from '../src/drive.ts'
 
 // Use a wide, straight test lane to isolate body rotation from the road.
 const lane:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
@@ -12,7 +12,7 @@ const deg=180/Math.PI
 
 const models=['R5','R6','R7'] as const
 function pull(id:number,speed:number,side:number,ticks:number,model:typeof models[number]){
-  const car=model==='R7'?createDrive(lane,'deep',id):createLegacyDrive(lane,'deep',id,model)
+  const car=createLegacyDrive(lane,'deep',id,model)
   car.speed=speed
   if(speed>60)car.nitro=3
   // Reach a common forward slide before the tightest tires unwind at speed.

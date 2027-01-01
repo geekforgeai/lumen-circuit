@@ -16,7 +16,7 @@ function arc(speed:number,steer=1,previous=false){
   const d=previous ? createLegacyDrive(plane,'deep',62,'R7') : createDrive(plane,'deep',62)
   d.practiceGrid(2000,speed)
   let peak=0,ticks=0,forward=0
-  while(d.travelYaw*steer<Math.PI && ticks<200){
+  while(d.travelYaw*steer*deg<179.95 && ticks<200){
     const before=d.travelYaw
     d.step({...right,steer})
     peak=Math.max(peak,Math.abs(d.slipAngle)*deg)
@@ -24,7 +24,7 @@ function arc(speed:number,steer=1,previous=false){
     assert.ok(Math.abs(d.travelYaw-before)*deg<10)
     ticks++
   }
-  assert.ok(d.travelYaw*steer>=Math.PI)
+  assert.ok(d.travelYaw*steer*deg>=179.95)
   return {width:d.offset*steer,peak,ticks,forward}
 }
 
@@ -84,7 +84,7 @@ function attempt(index:number,hold:number,correction=8,straight=[0,41,34][index]
   const track=createCompactTrack(true)
   const d=createDrive(track,'deep',62)
   const entry=redEntries[index]
-  d.practiceGrid(PLANE_ORIGIN+entry.f,entry.speed,entry.x,true)
+  d.practiceGrid(PLANE_ORIGIN+entry.f,entry.speed,entry.x)
   const replay=new TrainingReplay(track.length)
   replay.record(d,gas)
   let peak=0,atApex=0,turnAt400ms=0,minForward=1,maxChange=0
@@ -126,7 +126,7 @@ test('Snow Owl carries a forward slide through the red hairpin from every rollin
   }
 })
 
-test('red line allows a human release window without centring or completing the turn for the driver',()=>{
+test('red line allows a human release window without an automatic turn on early release',()=>{
   for(const index of [0,1,2]){
     for(let hold=30;hold<=40;hold++){
       const {d}=attempt(index,hold)
@@ -134,15 +134,15 @@ test('red line allows a human release window without centring or completing the 
     }
   }
   assert.ok(attempt(0,31,0).d.compact!.clean)
-  assert.ok(!attempt(0,40,0).d.compact!.clean)
+  assert.ok(attempt(0,40,0).d.compact!.clean)
   assert.equal(attempt(0,17).d.compact!.state,'wide')
-  assert.ok(!attempt(0,51).d.compact!.clean)
+  assert.ok(attempt(0,70).d.compact!.clean)
 })
 
 test('at apex speed releasing drift preserves slip, a countersteer pulls it in progressively',()=>{
   const lift=(steer:number)=>{
     const d=createDrive(createCompactTrack(true),'deep',62)
-    d.practiceGrid(PLANE_ORIGIN+1.45,160,-2.1,true)
+    d.practiceGrid(PLANE_ORIGIN+redEntries[0].f,160,-2.1)
     for(let i=0;i<13;i++)d.step(right)
     const yaw=d.travelYaw,slip=d.slipAngle
     for(let i=0;i<8;i++){
@@ -158,7 +158,7 @@ test('at apex speed releasing drift preserves slip, a countersteer pulls it in p
 
 test('a square impact stops the car and late island contact never flips the chassis',()=>{
   const d=createDrive(createCompactTrack(true),'deep',62)
-  d.practiceGrid(PLANE_ORIGIN+1.45,160,-2.1,true)
+  d.practiceGrid(PLANE_ORIGIN+redEntries[0].f,160,-2.1)
   for(let i=0;i<24;i++)d.step(gas)
   assert.equal(d.compact!.hits,1)
   assert.equal(d.speed,0)

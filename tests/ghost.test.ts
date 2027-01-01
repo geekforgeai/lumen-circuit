@@ -236,7 +236,7 @@ test('both tech profiles can record and replay 96 m/s while legacy limits stay a
   }
 })
 
-test('R5 through R10 deep runs share the existing Snow Owl best-lap slot',async t=>{
+test('R5 through R11 deep runs share the existing Snow Owl best-lap slot',async t=>{
   const values=localSlots(t),scope='harbor-62'
   function record(d:ReturnType<typeof createDrive>){
     const next=createLapDriver(track),recorder=createRecorder(track,'deep')
@@ -254,7 +254,8 @@ test('R5 through R10 deep runs share the existing Snow Owl best-lap slot',async 
   assert.deepEqual(await loadGhost(track,'deep',scope),prior)
 
   let best=prior
-  for(const car of [createLegacyDrive(track,'deep',62,'R6'),createLegacyDrive(track,'deep',62,'R7'),createLegacyDrive(track,'deep',62,'R8'),createLegacyDrive(track,'deep',62,'R9'),createDrive(track,'deep',62)]){
+  for(const version of ['R6','R7','R8','R9','R10','R11'] as const){
+    const car=version==='R11'?createDrive(track,'deep',62):createLegacyDrive(track,'deep',62,version)
     const run=record(car)
     assert.equal(run.version,prior.version)
     assert.ok(await saveGhost(run,scope))

@@ -109,6 +109,10 @@
   .exerciseList button{height:4rem}
   .exerciseList{gap:.48rem}
 }
+@media(min-height:521px) and (min-aspect-ratio:17/10){
+  #school{padding-block:1.5rem 1.2rem}
+  .drills{margin-block:1.2rem}
+}
 @media (max-height:460px){
   #school{padding:1rem 1.6rem}
   .exerciseList{grid-template-columns:1fr 1fr;gap:5px .75rem}

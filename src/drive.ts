@@ -8,6 +8,9 @@ import {onShortcut,type Shortcut} from './tour.ts'
 export type Track = {
   compact?:boolean
   redLine?:boolean
+  // Width of a technical practice lane, in metres. Does not specify a
+  // turning direction, target angle, waypoint or distance to an obstacle.
+  laneWidth?:number
   length: number
   halfWidth: number
   divider?:{start:number,end:number,left:number,right:number}
@@ -35,8 +38,8 @@ export type DriveInput = {
 }
 export type Handling = 'assist'|'sport'|'deep'
 
-type HistoricPhysics='R1'|'R2'|'R3'|'R4'|'R5'|'R6'|'R7'|'R8'|'R9'
-type Physics=HistoricPhysics|'R10'
+type HistoricPhysics='R1'|'R2'|'R3'|'R4'|'R5'|'R6'|'R7'|'R8'|'R9'|'R10'
+type Physics=HistoricPhysics|'R11'
 const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
 const LINK_OPEN = 9, LINK_CLOSE = 30, LINK_GAP = 12
@@ -74,20 +77,22 @@ function curvature(track: Track, s: number, offset:number) {
 
 class Drive {
   private readonly track: Track
-  // One front-tire model on every surface. Keep the R9 pad rule only for
-  // historical playback. R10 takes its load from the driver's entry timing.
+  // Only R10 recordings bank grip before steering.
   private preloadTicks=0
   private rollingLoad=false
   private pressure=0
+  private carveTicks=0
+  private entryAxis=0
+  private get carving(){return this.physics==='R11' && this.profile==='deep'}
   private get progressiveLock(){return this.physics==='R10' && this.profile==='deep'}
   private get pivotWeight(){
-    if(this.progressiveLock)return this.pressure
+    if(this.carving || this.progressiveLock)return this.pressure
     return this.physics==='R9' && this.track.redLine && this.wide ? 1 : 0
   }
   // Fast turn-in scales with approach speed. A slow roll already rotates
   // tightly without the extra initial impulse.
   private get breakaway(){
-    const v=this.progressiveLock ? clamp((this.entrySpeed*3.6-110)/40,0,1) : 0
+    const v=this.progressiveLock || this.carving ? clamp((this.entrySpeed*3.6-110)/40,0,1) : 0
     const fast=v*clamp((81-this.entrySpeed)/26,0,1)
     return fast+(1-fast)*this.pivotWeight
   }
@@ -135,7 +140,7 @@ class Drive {
   private get fastEntry(){return this.precision && (this.physics==='R4' || this.forwardArc)}
   private get forwardArc(){return this.profile==='deep' && (this.physics==='R5' || this.progressive)}
   private get progressive(){return this.profile==='deep' && (this.physics==='R6' || this.variablePivot)}
-  private get currentGrip(){return this.physics==='R8'||this.physics==='R9'||this.physics==='R10'}
+  private get currentGrip(){return this.physics==='R8'||this.physics==='R9'||this.physics==='R10'||this.physics==='R11'}
   private get variablePivot(){return this.physics==='R7' || this.currentGrip}
   // Set the available grip from entry speed. Releasing the throttle in a
   // faster drift cannot suddenly switch it to an ultra-tight hairpin.
@@ -244,7 +249,7 @@ class Drive {
   private readonly tune:{speed:number,thrust:number,turn:number,grip:number,drift:typeof neutralDrift}
   private get tires(){return this.profile==='deep'?this.tune.drift:neutralDrift}
   private laneOffset=0
-  constructor(track: Track, profile:Handling='assist',carId=7,physics:Physics='R10') {
+  constructor(track: Track, profile:Handling='assist',carId=7,physics:Physics='R11') {
     this.physics=physics
     this.track=track
     if(track.compact){
@@ -342,7 +347,7 @@ class Drive {
     if(fork && this.s>=fork.start-2.4 && this.s<=fork.end+2.4)this.offset=-3
     if(c && this.s>=c.start-2.4 && this.s<=c.end+2.4)this.offset=short?c.center:-c.side*4
     this.yawRate = this.slipRate = this.wallNormal = this.hitSide = this.steeringTicks = 0
-    this.preloadTicks=this.pressure=this.grazeTicks=0
+    this.preloadTicks=this.pressure=this.carveTicks=this.entryAxis=this.grazeTicks=0
     this.rollingLoad=false
     this.angleLoad = this.drift = this.nitro = this.mini = this.boost = this.glow = 0
     this.reverseDelay = this.hit = this.bounce = this.contact = 0
@@ -352,6 +357,7 @@ class Drive {
   }
 
   private dropSlide(keepAngle=false,keepTurn=false) {
+    this.carveTicks=0
     if(!keepAngle)this.deepLock=0
     if(!keepTurn)this.arcTurn=0
     this.coast=undefined
@@ -438,6 +444,9 @@ class Drive {
     // A tap can still have physical slip even when it earned no jet.
     this.rejoining=this.drift*side>0
     if(switching || (this.arcTurn && this.arcSide!==side))this.arcTurn=0
+    // Keep the same axis across the apex and a regrip. Rounding again
+    // halfway through a turn would swap the reference at 90 degrees.
+    if(this.carving && !this.arcTurn)this.entryAxis=Math.round(this.travelAngle/Math.PI)
     // R2 recordings required a second press. Current steering instead
     // inherits the remaining grip without arming a separate range.
     if(this.precision && !switching && !this.aligningCut && this.rejoining){
@@ -479,6 +488,7 @@ class Drive {
     this.bufferedSecond=0
     this.slideSide=side
     // Remember entry speed so slowing down mid-hairpin cannot trigger a U-turn.
+    this.carveTicks=0
     this.pressure=switching?0:this.preload
     this.rollingLoad=false
     this.preloadTicks=0
@@ -846,6 +856,40 @@ class Drive {
     return this.pivotEntry*depth*clamp((40-this.speed)/9,0,1)
   }
 
+  // Same input law for both steering directions. Straight-line Shift has
+  // no effect. A tap stays shallow, steering gaps bleed the accumulated
+  // load, and a change of side always starts a fresh arc.
+  private get narrowLane() {
+    return clamp((8-(this.track.laneWidth??20))/4.8,0,1)
+  }
+  private get roadLoad(){return this.carving ? 1-this.narrowLane : 0}
+  private loadCarve(turn:number) {
+    if(!this.slideSide)return
+    const inside=this.slideSide*turn>0 && !this.pulling
+    this.carveTicks=clamp(this.carveTicks+(inside?1:-3),0,180)
+    if(!inside){
+      this.pressure=Math.max(0,this.pressure-.1)
+      return
+    }
+    // A short radius needs earlier grip in a narrow lane. The wider
+    // handling pad leaves room for slower, larger circles. This never
+    // applies a steering direction or snaps to a point on the road.
+    const lane=this.narrowLane
+    const room=clamp(((this.track.laneWidth??20)-20)/21,0,1)
+    const speed=clamp((this.entrySpeed-16-16*room)/(6+4*room),0,1)
+    // Only tighten when the player actually drives across the lane.
+    // The accumulated turn alone would fold long sweeping bends in half.
+    // The two directions of a straight are equivalent, including after a
+    // previous U-turn. Use the nearest axis, not an unwrapped heading.
+    const lateral=this.travelAngle-this.entryAxis*Math.PI
+    const across=Math.min(this.arcTurn,this.slideSide*lateral)
+    const cross=clamp((across-this.arcTurn*.5-.072)/.16,0,1)
+    const sweep=speed*speed*(3-2*speed)*cross*cross*(3-2*cross)
+    const build=clamp((this.carveTicks-9*(1-lane))/(8-1.5*lane),0,1)
+    const target=build*build*(3-2*build)*(lane+(1-lane)*sweep)
+    this.pressure=Math.max(this.pressure,Math.min(this.pressure+.087+.16*lane,target))
+  }
+
   private get pace() { return clamp((Math.abs(this.speed)-20)/65,0,1) }
   // Fade the extra steering authority over the last 125 ms of an exit jet.
   private get jetControl() { return this.profile==='deep' ? Math.min(1,this.mini*8) : 0 }
@@ -1111,7 +1155,7 @@ class Drive {
       const load=clamp((Math.abs(this.drift)-.08)/.82,0,1)
       const scrub=load*load*(3-2*load)
       const over=Math.max(0,this.speed-17.4)
-      this.speed-=over*(1-Math.exp(-8.6*scrub*this.pivotWeight*DT))
+      this.speed-=over*(1-Math.exp(-(8.6+3.4*this.roadLoad)*scrub*this.pivotWeight*DT))
     }
     const ramp=this.track.launch
     if(ramp && !input.brake && !this.airborne && this.s>=ramp.start-21 && this.s<ramp.start && this.speed>0){
@@ -1226,13 +1270,13 @@ class Drive {
         const phase=clamp((this.arcTurn-.22)/.52,0,1)
         const carry=early ? clamp((this.entrySpeed-31)/10,0,1) : 0
         // The faster breakaway has already applied some of this steering.
-        const biteScale=this.progressiveLock ? 1-.09*this.breakaway*(1-this.pivotWeight) : 1
+        const biteScale=this.progressiveLock || this.carving ? 1-.09*this.breakaway*(1-this.pivotWeight) : 1
         const attack=(early?.72-.1*carry:.45)*bite*(1-phase)*(1-phase)*biteScale
         const settle=(early?.12+.05*carry:.08)*4*phase*(1-phase)
         targetRate*=1+(attack-settle)*(1-.76*fast)*(1-this.pivotEntry)
       }else targetRate*=1+.18*4*sweep*(1-sweep)*(1-.65*fast)*(1-this.pivotEntry)*entry
     }
-    if((this.physics==='R9'||this.physics==='R10') && this.wide && this.pivotWeight<1 && !pulling && turn*this.slideSide>0){
+    if((this.physics==='R9'||this.physics==='R10'||this.carving) && this.wide && this.pivotWeight<1 && !pulling && turn*this.slideSide>0){
       // On full-size tracks build lateral force at sustained lock instead
       // of winding the nose farther away from the path. Taps, slow pivots
       // and the first instant of a direction change retain their response.
@@ -1248,7 +1292,7 @@ class Drive {
       // on a featureless plane, without waypoints, walls or a target yaw.
       const fastExit=clamp((v-20)/10,0,1)
       const roadRadius=5.75-3.86*this.tightGrip*(1-fastExit*fastExit*(3-2*fastExit))
-      const pivotRadius=1.67+0.0008*Math.max(0,v-17)**2
+      const pivotRadius=1.67+.26*this.roadLoad+.0008*Math.max(0,v-17)**2
       const radius=roadRadius+(pivotRadius-roadRadius)*this.pivotWeight
       const friction=1/(1+.0345*Math.max(0,v-19)*this.pivotWeight)
       targetRate+=friction*pivotGrip*(lock*entryGrip*(1-loadLoss)*this.speed/radius-targetRate)
@@ -1265,9 +1309,9 @@ class Drive {
       if(this.pivotWeight){
         // Unload after a long, continuous carve. Use the signed sweep
         // of this slide, independent of world heading or gate position.
-        // Keep some steering at full lock; a late lift can still overshoot.
+        // R11 also feathers angular velocity at the end of the sweep.
         const settle=clamp((this.arcTurn-2.224)/.88,0,1)
-        targetRate*=1-(natural*(1-this.pivotWeight)+.976*settle*settle*(3-2*settle)*this.pivotWeight)
+        targetRate*=1-(natural*(1-this.pivotWeight)+(.976-.028*this.roadLoad)*settle*settle*(3-2*settle)*this.pivotWeight)
       }else targetRate*=1-natural
     }
     // Tire force takes time to unwind. A larger sideslip prolongs the
@@ -1278,7 +1322,10 @@ class Drive {
       // At high speed reduce the initial inward sweep, then let the
       // remaining yaw decay along the same long, unassisted arc.
       const elapsed=this.coast.elapsed
-      const tail=(11-5*fast)*tires.inertia*depth*(1-.5*fast*Math.max(0,1-elapsed/6))
+      // A high curvature exit has much more angular momentum. Let it
+      // coast without spending the entire remaining turn after a lift.
+      const carry=this.carving ? 1-(.43+.14*this.roadLoad)*this.pivotWeight : 1
+      const tail=(11-5*fast)*tires.inertia*carry*depth*(1-.5*fast*Math.max(0,1-elapsed/6))
       // A tight drift stores more rotation than a normal slide. Release
       // it progressively, even if the original wheel is still held. Only
       // a pull should shed that momentum faster than neutral steering.
@@ -1310,7 +1357,20 @@ class Drive {
         }
       }
     }
+    // Compress the loaded peak rather than clipping mid-turn corrections.
+    if(this.roadLoad && this.slideSide*targetRate>0 && this.pressure>0)
+      targetRate+=this.roadLoad*this.pressure*(10.4*Math.tanh(targetRate/10.4)-targetRate)
     this.yawRate+=(targetRate-this.yawRate)*response
+    // Taper angular velocity, never the world heading. The last few
+    // degrees unwind smoothly, even if the player keeps both keys down.
+    // Opposite steering can always interrupt the arc.
+    if(this.carving && (this.slideSide || this.coast)){
+      const side=this.slideSide || this.arcSide
+      if(this.yawRate*side>0){
+        const left=Math.max(0,Math.PI-this.arcTurn)
+        this.yawRate=side*Math.min(side*this.yawRate,left*(left<.00001 ? 1/DT : 24))
+      }
+    }
     const yaw=this.yawRate*DT
     const a=this.travelAngle+yaw*.5
     const previousSlip=this.slipAngle
@@ -1484,7 +1544,7 @@ class Drive {
         this.travelAngle=Math.round(this.travelAngle/Math.PI)*Math.PI+sign*touch.rebound
       else this.travelAngle=-sign*touch.rebound
       this.heading=this.travelAngle+residual
-      if((this.physics==='R9' || this.physics==='R10') && this.wide){
+      if((this.physics==='R9' || this.physics==='R10' || this.carving) && this.wide){
         // Take the short path across ±π and bound both changes, even
         // when a glancing impact projects a loaded drift onto the rail.
         const delta=this.travelAngle-before
@@ -1610,6 +1670,7 @@ class Drive {
     const curve = free||inside?0:curvature(this.track, this.s,this.offset)
     this.contact = Math.max(0, this.contact - 4*DT)
     this.controls(input)
+    if(this.carving)this.loadCarve(input.steer)
     this.accelerate(input, curve)
     const ds=this.airborne?this.glide():free?this.freeTurn(input.steer):this.turn(curve)
     const ramp=this.track.launch

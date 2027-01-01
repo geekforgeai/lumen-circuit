@@ -89,11 +89,11 @@ export function selectDrill(car:string,handling:string,start:(choice:Drill)=>voi
     el('sectorStart').setAttribute('cx',String(p.x+62))
     el('sectorStart').setAttribute('cy',String(p.z+493))
     el('lesson').textContent=section===2 && handling==='大角度'
-      ? '按住右转和漂移，沿弧线转过 180°。贴近内侧时短松右转，出弯前松漂，向左反打。'
+      ? '同时按住右转和漂移，看「已转」逐渐接近 180°。贴近内侧时短松右转，出弯前松漂，向左反打。'
       : drill.tip
-    if(red)el('lesson').textContent='已预压漂移。'+(autoThrottle?'':'键盘按住油门。')+(spot===redEntries[0]
-      ? '倒计时按住右转和漂移。看到「松漂」松开两键，轻点左转。全程不刹车。'
-      : '直穿左侧窄道，看到「右漂」按右转和漂移。松漂后轻点左转，全程不刹车。')
+    if(red)el('lesson').textContent=(autoThrottle?'':'键盘按住油门。')+(spot===redEntries[0]
+      ? '倒计时同时按住右转和漂移。'
+      : '直穿左侧窄道，看到「右漂」同时按住右转和漂移。')+'看到「松漂」松开两键，轻点左转。全程不刹车。'
     else if(pad)el('lesson').textContent=spot===entries[2]
       ? '从 90 米外起步，自行选线刹车。橙线穿窄道，蓝线绕岛外侧。'
       : '倒计时按住油门、左转和漂移。'+(spot===entries[0]?'贴橙线绕过中墙，短按右转拉正，穿过窄道。':'沿蓝线从岛外绕行，出口前松漂，轻点右转拉正。')

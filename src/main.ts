@@ -349,7 +349,7 @@ function guide(){
     (profile!=='assist'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，'+(profile==='deep'?'反打逐渐回正，按回原方向和 '+slide+' 可续漂。':'轻点'+out+'转可快速拉正。')+'蓄好小喷后，按住 '+slide+' 持续'+out+'转可换'+out+'漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点'+out+'转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
-  if(profile==='deep')data.push(['极限掉头','直行先按住 '+slide+' 半秒，再按方向。普通弯同时按方向和 '+slide])
+  if(profile==='deep')data.push(['连续控角','方向和 '+slide+' 一起按。按得越久，路线转得越多，最多可掉头 180°'])
   if(profile!=='assist')data.push(
     ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
     ['弯中控角',profile==='deep'?'按住方向和 '+slide+'，沿弧线转弯，短松方向收角':'按住 '+slide+'，松方向收角，补方向贴弯'],
@@ -829,7 +829,7 @@ function trainingMenu(){
 function seedDrill(drill:Drill){
   const {drive}=world!
   hud!.controls(drill.autoThrottle)
-  world!.reset(()=>drive.practiceGrid(spawnAt(drill),drill.speed,isPad(drill)?compactEntry(drill.speed,isRed(drill)).x:0,isRed(drill)))
+  world!.reset(()=>drive.practiceGrid(spawnAt(drill),drill.speed,isPad(drill)?compactEntry(drill.speed,isRed(drill)).x:0))
   studio!.reel.record(drive,resting)
   beginCountdown(2)
 }

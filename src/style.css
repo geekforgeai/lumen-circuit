@@ -91,6 +91,8 @@ kbd{font:700 1.03em Arial;color:white;display:inline-block;margin-right:.18em;mi
 #race #tip.urgent{border-color:#ff6443}
 #tip.urgent strong{background:#d84223;color:#fff}
 #pop{top:84.7%;font-size:2.1rem;color:#ffdf19;text-shadow:.08em .08em 0 #0a234a,0 .03em .25em #011632;-webkit-text-stroke:.025em}
+#pop:has(small){text-align:center;line-height:1.16;top:min(84.7%,calc(89% - var(--safe-bottom)))}
+#pop small{display:block;color:#e3fbff;font-size:max(11px,1.35rem);text-shadow:0 1px 3px #011630,0 0 .35em #011632}
 #overlay,#wait,#portrait{display:grid;place-items:center;z-index:4;background:#001335a6;backdrop-filter:blur(7px)}
 #panel{width:min(92vw,48rem);border:2px solid #31def8;background:linear-gradient(135deg,#163a6afa,#041530fa 60%);box-shadow:0 1rem 5rem #01152c80;position:relative;padding:2.2rem 3rem 2.7rem;max-height:96%;overflow:auto;touch-action:pan-y;border-radius:1rem}
 .strip{position:absolute;left:0;top:0;background:var(--y);clip-path:polygon(0 0,100% 0,94% 100%,0 100%);width:34%;height:.5rem}

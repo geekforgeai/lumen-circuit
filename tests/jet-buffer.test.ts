@@ -64,7 +64,7 @@ test('a manual double straddles a deep reversal without earning an extra Link bo
 
 for(const legacy of [true,false])test(`${legacy?'R4':'R5'}: a queued second pulse never spends the next corner’s earned single`,()=>{
   for(const boost of [false,true])for(const hold of [30,64])for(let release=21;release<=26;release++){
-    const d=legacy?createLegacyDrive(line,'deep',62,'R4'):createDrive(line,'deep',62)
+    const d=createLegacyDrive(line,'deep',62,legacy?'R4':'R5')
     d.speed=boost?280/3.6:50
     if(boost)d.nitro=2
     run(d,hold,turn(1))

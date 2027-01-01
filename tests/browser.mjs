@@ -322,10 +322,14 @@ async function freeCorner(){
   const readAngle=async selector=>Number((await p.textContent(selector)).match(/(\d+)°/)?.[1])
   await step(p,850)
   const middle=await readAngle('#pop')
-  // R10 shows body slip here. The path keeps turning as the nose settles.
+  // The body settles while travel keeps rotating. Display both measurements.
+  const sweep=async()=>Number((await p.textContent('#pop')).match(/侧滑 \d+° · 已转 (\d+)°/)?.[1])
+  const entryArc=await sweep()
+  assert.ok(entryArc>25 && entryArc<45)
   assert.ok(middle>50 && middle<58,`initial drift ${middle}°`)
   await step(p,500)
   const deep=await readAngle('#pop')
+  assert.ok(await sweep()>entryArc+10)
   assert.ok(deep>47 && deep<=middle && middle-deep<7,`mid drift ${middle}° to ${deep}°`)
   await shot(p,'deep-lock')
   await p.keyboard.up('ShiftRight')
@@ -1194,9 +1198,9 @@ async function training(touch){
     for(let i=0;i<13 && watch.disabled;i++)window.tick(200,200)
   })
   await steer(true)
-  // Start the reversal before the straight runs out of lateral space.
-  // After 570 ms the quicker entry would hit the wall during the pull.
-  await step(p,475)
+  // Reverse while the first drift is shallow. Keeping both keys down
+  // longer would scrub speed into a tight U-turn on the straight.
+  await step(p,315)
   assert.match(await p.textContent('#turnRead'),/右滑/)
   if(touch){
     points[0]=await centre(p,'#touch [data-key="ArrowLeft"]',1)

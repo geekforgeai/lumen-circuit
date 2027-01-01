@@ -10,7 +10,7 @@ const deg=180/Math.PI
 const models=['R5','R6','R7'] as const
 type Model=typeof models[number]
 function drive(model:Model,track:Track,car:number,profile:Handling='deep'){
-  return model==='R7'?createDrive(track,profile,car):createLegacyDrive(track,profile,car,model)
+  return createLegacyDrive(track,profile,car,model)
 }
 function run(d:ReturnType<typeof createDrive>,ticks:number,input=gas){
   for(let i=0;i<ticks;i++)d.step(input)
@@ -94,7 +94,7 @@ for(const {model,target,trimMin,trimMax,pullTicks} of [
 ] as const){
   test(`${model} catches a loaded slide after a 100 ms trim and crosses centre smoothly (${target}°)`,()=>{
     for(const side of [-1,1])for(const boost of [false,true]){
-      const d=model==='R7'?createDrive(road,'deep',62):createLegacyDrive(road,'deep',62,model)
+      const d=createLegacyDrive(road,'deep',62,model)
       d.speed=boost?83:50
       if(boost)d.nitro=3
       const angle=()=>d.slipAngle*side*deg

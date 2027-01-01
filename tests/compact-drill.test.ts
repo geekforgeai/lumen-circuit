@@ -14,7 +14,7 @@ const deg=180/Math.PI
 const plane:Track={length:5000,halfWidth:500,sample:s=>({x:s,z:0,tx:1,tz:0})}
 
 test('red corner start is the default, with both runs through the entry gate available',()=>{
-  assert.deepEqual(redEntries.map(e=>[e.speed,e.f]),[[160,1.45],[150,-30],[180,-30]])
+  assert.deepEqual(redEntries.map(e=>[e.speed,e.f]),[[160,1],[150,-30],[180,-30]])
   assert.equal(compactEntry(0,true),redEntries[0])
   for(const entry of redEntries){
     assert.equal(entryS(entry.speed,true),PLANE_ORIGIN+entry.f)
@@ -38,7 +38,7 @@ test('red results interpolate travel through the apex, skip spawn input and repo
 test('R7 180 km/h transfers the entry to travel sooner with less body lead than R6',()=>{
   for(const steer of [-1,1]){
     const prev=createLegacyDrive(plane,'deep',62,'R6')
-    const next=createDrive(plane,'deep',62)
+    const next=createLegacyDrive(plane,'deep',62,'R7')
     for(const d of [prev,next])d.practiceGrid(2000,180)
     for(let i=1;i<=60;i++){
       prev.step({...left,steer})
@@ -93,7 +93,7 @@ test('inner line crosses the full channel with an adjustable steering window',()
     assert.equal(d.wrongWay,false)
   }
   assert.ok(drive(0,65).run.hits>0)
-  assert.ok(drive(0,93).run.hits>0)
+  assert.ok(drive(0,93).run.clean,'holding into the 180° limit must not spin across the exit')
 })
 
 test('outer line turns around the island and the recording returns along the other straight',()=>{

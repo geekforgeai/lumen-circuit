@@ -149,7 +149,7 @@ test('a low-speed launch clears the lip even after a contact, and reversing stop
 for(const model of ['R5','R6','R7'] as const)test(`${model} tightens a loaded drift after a direction lift before the counter and double`,()=>{
   const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
   for(const side of [-1,1]){
-    const d=model==='R7'?createDrive(line,'deep',62):createLegacyDrive(line,'deep',62,model)
+    const d=createLegacyDrive(line,'deep',62,model)
     d.speed=83
     d.nitro=3
     const turn={...gas,drift:true,steer:side}
