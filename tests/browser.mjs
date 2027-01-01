@@ -322,10 +322,11 @@ async function freeCorner(){
   const readAngle=async selector=>Number((await p.textContent(selector)).match(/(\d+)°/)?.[1])
   await step(p,850)
   const middle=await readAngle('#pop')
-  assert.ok(middle>66 && middle<79,`initial drift ${middle}°`)
+  // R10 shows body slip here. The path keeps turning as the nose settles.
+  assert.ok(middle>50 && middle<58,`initial drift ${middle}°`)
   await step(p,500)
   const deep=await readAngle('#pop')
-  assert.ok(deep>66 && deep<79 && Math.abs(deep-middle)<7,`mid drift ${deep}°`)
+  assert.ok(deep>47 && deep<=middle && middle-deep<7,`mid drift ${middle}° to ${deep}°`)
   await shot(p,'deep-lock')
   await p.keyboard.up('ShiftRight')
   await p.keyboard.up('ArrowRight')
