@@ -103,12 +103,14 @@ try{
     if(i%2)await p.tap('#crewSend')
     else await p.keyboard.press('Enter')
   })
-  await all(async(p,i)=>{
+  const crewLines=p=>p.locator('#crewLog .crew-line').evaluateAll(rows=>rows.map(row=>[
+    Number(row.dataset.speaker),row.querySelector('span').textContent,row.classList.contains('mine')
+  ]))
+  const preRace=await all(async(p,i)=>{
     await p.locator('#crewLog .crew-line').nth(5).waitFor()
-    const lines=await p.locator('#crewLog .crew-line').evaluateAll(rows=>rows.map(row=>[
-      Number(row.dataset.speaker),row.querySelector('span').textContent,row.classList.contains('mine')
-    ]))
-    assert.deepEqual(lines.sort((a,b)=>a[0]-b[0]),greetings.map((msg,id)=>[id,msg,id===i]))
+    const lines=await crewLines(p)
+    assert.deepEqual([...lines].sort((a,b)=>a[0]-b[0]),greetings.map((msg,id)=>[id,msg,id===i]))
+    return lines
   })
   console.log('Verified all 36 deliveries with correct speaker and no duplicates')
   await host.click('#roomStart')
@@ -140,9 +142,10 @@ try{
   await shot(host,'finish')
   await players[5].fill('#crewText','一起再跑一圈？')
   await players[5].tap('#crewSend')
-  await all(async p=>{
+  await all(async(p,i)=>{
     await p.locator('#crewLog [data-speaker="5"]').filter({hasText:'一起再跑一圈？'}).waitFor()
-    assert.equal(await p.locator('#crewLog .crew-line').count(),1,'pre-race messages must be cleared')
+    // A private room keeps its chat across the race, including the original speaker order.
+    assert.deepEqual(await crewLines(p),[...preRace[i],[5,'一起再跑一圈？',i===5]])
   })
   await shot(players[1],'finish-mobile')
   if(repeat){
