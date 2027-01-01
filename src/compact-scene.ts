@@ -1,7 +1,7 @@
 import type {Scene} from 'three'
 import {at,Batch,dir,islandBuilder,paint,seeded,type Frame,type Point} from './harbor.ts'
 import {COMPACT as road} from './compact-road.ts'
-import {redBend} from './compact-drill.ts'
+import {compactBends,redBend} from './compact-drill.ts'
 
 // World x points down the approach straight (F), world z to the right (X).
 const white=0xf7fbff,blue=0x1560ec,navy=0x0d265c,glass=0x267ab4,orange=0xff751c
@@ -89,37 +89,30 @@ function pavement(scene:Scene,red:boolean){
     const warm='#ff9a29',cool='#65dfff'
     if(red)redGuide(c)
     else for(const inner of [false,true]){
-      // Follow the clean Snow Owl 62 runs, including the run-up between
-      // pressing drift and reaching full lateral grip.
-      const x=inner?12.1:14.5,out=inner?gateCentre:-13.26,tint=inner?warm:cool
-      const start=inner?6:-7
+      const {start,into,out}=compactBends[inner?0:1]
+      const {x}=start,tint=inner?warm:cool
       c.beginPath()
       c.moveTo(x,78)
-      c.lineTo(x,inner?2.2:-11.2)
-      if(inner){
-        c.bezierCurveTo(x,-3.55,9.05,-6.98,5.09,-6.98)
-        c.bezierCurveTo(.9,-6.98,out,-3.35,out,2.1)
-      }else{
-        c.bezierCurveTo(x,-21.2,8,-27.82,0,-27.82)
-        c.bezierCurveTo(-7.55,-27.82,out,-22.2,out,-14.2)
-      }
-      c.lineTo(out,-road.finishF-2)
+      c.lineTo(x,-start.f)
+      c.bezierCurveTo(...into)
+      c.bezierCurveTo(...out)
+      c.lineTo(out[4],-road.finishF-2)
       stroke('#1e2b471f',2.7)
       stroke(tint,.23,inner?[1.4,.84]:[])
       // The inside approach starts its turn sooner than the outer lane.
       const arrow=(x:number,y:number,a:number,s=1)=>guideArrow(c,tint,x,y,a,s)
       for(const y of [70,55,38,22])arrow(x,y,0)
-      arrow(x,start,0)
+      arrow(x,-start.f,0)
       if(inner){
-        arrow(9.26,-5.02,-.79)
-        arrow(5.09,-6.98,-pi/2)
-        arrow(-1.35,-3.49,-2.63)
+        arrow(6.84,-1.9,-.30)
+        arrow(into[4],into[5],-pi/2)
+        arrow(-1.6,-2.6,-2.98)
       }else{
-        arrow(12.43,-20.28,-.51)
-        arrow(0,-27.82,-pi/2)
-        arrow(-11.09,-22.01,-2.55)
+        arrow(9.01,-21.36,-.64)
+        arrow(into[4],into[5],-pi/2)
+        arrow(-12.05,-21.74,-2.69)
       }
-      for(const y of [4,14,24,37])arrow(out,y,pi,inner?.76:1)
+      for(const y of [4,14,24,37])arrow(out[4],y,pi,inner?.76:1)
     }
     // Keep the run-up and the catch area visually distinct from the two
     // drivably narrow openings. No gate or prop extends onto the centre line.

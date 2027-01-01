@@ -3,7 +3,7 @@ import { buildCourse } from './courses'
 import {courseVisibility} from './course-visibility'
 import { createCompactTrack } from './compact-track'
 import { buildCompactScene } from './compact-scene'
-import { createTrainingCourse, trainingScenery } from './training-course'
+import { createTrainingCourse, trainingScenery, type TrialPad } from './training-course'
 import { createTraces } from './training-traces'
 import type { TrainingFrame } from './training-replay'
 import type { CourseId } from './catalog'
@@ -181,7 +181,7 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true,waitForSky=true,compact:boolean|'red'=false) {
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true,waitForSky=true,compact:boolean|'red'=false,bench:TrialPad=false) {
   // A multiplayer grid should never wait for a cosmetic download.
   if(!loadingSky)warmSky()
   if(waitForSky)await loadingSky
@@ -192,9 +192,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
   const sky=lightScene(scene,skyTexture(),course==='practice'?'harbor':course)
   const circuit=course==='practice'?undefined:buildCourse(scene,course)
-  const track=circuit??{...(compact?createCompactTrack(compact==='red'):createTrainingCourse()),update:()=>{}}
+  const track=circuit??{...(compact?createCompactTrack(compact==='red'):createTrainingCourse(bench)),update:()=>{}}
   if(compact)buildCompactScene(scene,compact==='red')
-  else if(course==='practice')trainingScenery(scene,track)
+  else if(course==='practice')trainingScenery(scene,track,bench)
   const selectScenery=courseVisibility(scene)
   const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
@@ -269,7 +269,7 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     track.update(visualTime)
     // Replays only carry the free-driving flag, not the selected profile.
     const deep=state.free && d.profile==='deep'
-    chase.update(dt,state,yaw,slip,reduce.matches,deep)
+    chase.update(dt,state,yaw,slip,reduce.matches,deep,!compact)
     const {load,fov,kick,roll}=chase
     const flight=Math.min(1,altitude*.3)
     // Derive deep-mode height, arm and pitch from the same tire load on
@@ -309,7 +309,19 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     const tilt=reduce.matches?0:chase.boost*.014-.023*load
     const pitch=T.MathUtils.lerp(.163+lift*.066,Math.atan2(height-kick,back+3.4),framing)
     camera.rotation.set(grade-pitch-flight*.09+tilt,a-chase.pan,roll+kick*.14,'YXZ')
-    if(overhead){
+    if(overhead && bench){
+      // Keep the complete turn in view at a fixed scale during replay.
+      const heightFor=(depth:number,width:number)=>Math.max(depth,width/camera.aspect)/(2*Math.tan(camera.fov*Math.PI/360))
+      if(bench==='hairpin'){
+        camera.position.set(6,heightFor(51,48),Math.max(-173,z-13))
+        camera.rotation.set(-Math.PI/2,0,0,'YXZ')
+      }else{
+        const view=track.sample(s+T.MathUtils.clamp(171-s,-22,16))
+        const lateral=offset-T.MathUtils.clamp(offset,-28,28)
+        camera.position.set(view.x-view.tz*lateral,heightFor(78,108),view.z+view.tx*lateral)
+        camera.rotation.set(-Math.PI/2,Math.atan2(-view.tx,-view.tz),0,'YXZ')
+      }
+    }else if(overhead){
       camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
     }

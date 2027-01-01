@@ -38,8 +38,10 @@ export type DriveInput = {
 }
 export type Handling = 'assist'|'sport'|'deep'
 
-type HistoricPhysics='R1'|'R2'|'R3'|'R4'|'R5'|'R6'|'R7'|'R8'|'R9'|'R10'
-type Physics=HistoricPhysics|'R11'
+type HistoricPhysics='R1'|'R2'|'R3'|'R4'|'R5'|'R6'|'R7'|'R8'|'R9'|'R10'|'R11'
+type HoldStyle='preview'|'gradual'|'adaptive'
+export type HoldTrial=boolean|HoldStyle
+type Physics=HistoricPhysics|'holdTrial'|HoldStyle
 const DT = 1 / 60
 const FIRST = 54, SECOND = 39, GAP = 7
 const LINK_OPEN = 9, LINK_CLOSE = 30, LINK_GAP = 12
@@ -57,6 +59,13 @@ export const RAMP_RESET = 18
 export const LAND_CLEARANCE = 2.3 // keep the rear axle over the deck even in reverse
 const AIR_GRAVITY = 52 // exaggerated vertical arc at racing speed, m/s²
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
+// Distance under lock, in the same speed-weighted units as carveTicks.
+const HOLD_SETTLE=17.3
+function noseLoadAt(distance:number){
+  const run=clamp((distance-5)/23.5,0,1)
+  return run**3*(4-3*run)
+}
+const SETTLED_LOAD=noseLoadAt(HOLD_SETTLE)
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step)
 const neutralDrift = {bite:.5,radiusTrim:0,inertia:1,efficiency:1}
 
@@ -75,6 +84,22 @@ function curvature(track: Track, s: number, offset:number) {
   return Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) / 6
 }
 
+// Measure the approach once at breakaway. This scales sustained lock
+// only. No target heading, lane position or correction is fed back.
+function bendGain(track:Track,s:number,side:number){
+  const a=track.sample(s+20),b=track.sample(s+32)
+  const k=side*Math.atan2(a.tx*b.tz-a.tz*b.tx,a.tx*b.tx+a.tz*b.tz)/12
+  // A full hold on the gradual curve already turns at roughly R21.
+  // Ease off the gain near R6 to round the fastest part of the sweep.
+  const x=clamp((k-1/21)/(1/6-1/21),0,1)
+  if(!x)return 0
+  // A short square corner may have the same local curvature as a U.
+  // Fade in only as the return lane faces back towards the approach.
+  const start=track.sample(s),end=track.sample(s+18+Math.PI/k)
+  const back=clamp(-(start.tx*end.tx+start.tz*end.tz)/.87,0,1)
+  return (x-x**6/6)*back*back*(3-2*back)
+}
+
 class Drive {
   private readonly track: Track
   // Only R10 recordings bank grip before steering.
@@ -82,11 +107,22 @@ class Drive {
   private rollingLoad=false
   private pressure=0
   private carveTicks=0
-  private entryAxis=0
-  private get carving(){return this.physics==='R11' && this.profile==='deep'}
+  // Published R11 measured lateral travel against the entry axis. Keep
+  // this replay-only field out of active multiplayer checkpoints.
+  #entryAxis=0
+  // Sampled once per arc for R12. Earlier replays retain their own model.
+  private bendLoad=0
+  // Leave less grip for throttle and yaw recovery when the inside tyres
+  // are loaded. The driver can still pull harder than a plain lift.
+  private get remainingGrip(){return 1-.65*this.bendLoad}
+  private get gradualHold(){return this.physics==='gradual'||this.physics==='adaptive'}
+  private get holdTrial(){return (this.physics==='holdTrial'||this.gradualHold) && this.profile==='deep'}
+  private get modernCarve(){return this.holdTrial || (this.physics==='preview' && this.profile==='deep')}
+  private get carving(){return this.modernCarve || (this.physics==='R11' && this.profile==='deep')}
   private get progressiveLock(){return this.physics==='R10' && this.profile==='deep'}
   private get pivotWeight(){
-    if(this.carving || this.progressiveLock)return this.pressure
+    if(this.carving)return this.pressure*(1-this.roadSpan*(1-this.entryReserve)**2)
+    if(this.progressiveLock)return this.pressure
     return this.physics==='R9' && this.track.redLine && this.wide ? 1 : 0
   }
   // Fast turn-in scales with approach speed. A slow roll already rotates
@@ -112,11 +148,22 @@ class Drive {
   // Yaw swept by the velocity vector in the current drift, in world space.
   // Updated before road projection, so changing the road cannot steer the car.
   private arcTurn = 0
+  // Sample the energy of the approach once. A quick entry keeps its
+  // turning reserve as the tyres scrub speed, while a slow entry cannot
+  // build a U-turn by holding both controls on the spot.
+  private get entryReserve(){
+    if(this.physics==='R11')return 1
+    const t=clamp((this.entrySpeed*3.6-53)/82,0,1)
+    return t*t*(3-2*t)
+  }
+  private get arcLimit(){return Math.PI*(.2+.8*this.entryReserve)}
+  private get practiceRoom(){return clamp(((this.track.laneWidth??20)-20)/21,0,1)}
   private get pivotEntry(){
     if(!this.precision)return 0
     const kph=this.entrySpeed*3.6
     // At 105 the cubic has the same value and slope as the low-speed line.
     // Fade gradually to zero so 1 km/h cannot switch off the entire pivot.
+    if(this.modernCarve)return this.pivotWeight
     const base=this.variablePivot && kph>105 ? .5*clamp((150-kph)/45,0,1)**3 : clamp((120-kph)/30,0,1)
     return base+(1-base)*this.pivotWeight
   }
@@ -140,17 +187,18 @@ class Drive {
   private get fastEntry(){return this.precision && (this.physics==='R4' || this.forwardArc)}
   private get forwardArc(){return this.profile==='deep' && (this.physics==='R5' || this.progressive)}
   private get progressive(){return this.profile==='deep' && (this.physics==='R6' || this.variablePivot)}
-  private get currentGrip(){return this.physics==='R8'||this.physics==='R9'||this.physics==='R10'||this.physics==='R11'}
+  private get currentGrip(){return this.physics==='R8'||this.physics==='R9'||this.physics==='R10'||this.physics==='R11'||this.physics==='preview'||this.physics==='holdTrial'||this.gradualHold}
   private get variablePivot(){return this.physics==='R7' || this.currentGrip}
   // Set the available grip from entry speed. Releasing the throttle in a
   // faster drift cannot suddenly switch it to an ultra-tight hairpin.
   private get tightGrip(){
     if(!this.currentGrip || this.profile!=='deep')return 0
+    if(this.modernCarve)return this.pivotWeight
     const t=clamp((90-this.entrySpeed*3.6)/30,0,1)
     const base=t*t*(3-2*t)
     return base+(1-base)*this.pivotWeight
   }
-  private coast?: {elapsed:number, duration:number, drift:number, load:number, angle:number}
+  private coast?: {elapsed:number, duration:number, drift:number, load:number, angle:number, trimmed:boolean}
   private reentryTicks = 0
   private carryTicks = 0
   private carryPair = false
@@ -249,7 +297,7 @@ class Drive {
   private readonly tune:{speed:number,thrust:number,turn:number,grip:number,drift:typeof neutralDrift}
   private get tires(){return this.profile==='deep'?this.tune.drift:neutralDrift}
   private laneOffset=0
-  constructor(track: Track, profile:Handling='assist',carId=7,physics:Physics='R11') {
+  constructor(track: Track, profile:Handling='assist',carId=7,physics:Physics='adaptive') {
     this.physics=physics
     this.track=track
     if(track.compact){
@@ -347,7 +395,8 @@ class Drive {
     if(fork && this.s>=fork.start-2.4 && this.s<=fork.end+2.4)this.offset=-3
     if(c && this.s>=c.start-2.4 && this.s<=c.end+2.4)this.offset=short?c.center:-c.side*4
     this.yawRate = this.slipRate = this.wallNormal = this.hitSide = this.steeringTicks = 0
-    this.preloadTicks=this.pressure=this.carveTicks=this.entryAxis=this.grazeTicks=0
+    this.preloadTicks=this.pressure=this.carveTicks=this.grazeTicks=0
+    this.#entryAxis=0
     this.rollingLoad=false
     this.angleLoad = this.drift = this.nitro = this.mini = this.boost = this.glow = 0
     this.reverseDelay = this.hit = this.bounce = this.contact = 0
@@ -428,25 +477,36 @@ class Drive {
     // A short pull cancels coasting, but the loaded axle can still catch
     // the same arc. Only a real cut, swap or recovered grip ends that arc.
     this.dropSlide(coast,this.forwardArc && this.arcSide===this.slideSide)
-    if(coast){
-      const depth=clamp((Math.abs(this.slipAngle)-.12)/.6,0,1)
-      // Deep lifts carry more lateral inertia. A tap or a nearly aligned
-      // exit keeps its shorter release, and steering against the slide
-      // can take over at any time.
-      const carry=this.progressive ? 9*clamp((Math.abs(this.slipAngle)-.65)/.57,0,1) : 0
-      const duration=(15+22*depth+10*this.pace+carry)*this.tires.inertia
-      this.coast={elapsed:0,duration,drift:this.drift,load:this.angleLoad,angle:this.slipAngle}
+    if(coast)this.coastFromSlip()
+  }
+
+  private coastFromSlip(trimmed=false) {
+    // A tap or a nearly aligned exit carries less angular inertia.
+    const depth=clamp((Math.abs(this.slipAngle)-.12)/.6,0,1)
+    const carry=this.progressive ? 9*clamp((Math.abs(this.slipAngle)-.65)/.57,0,1) : 0
+    const duration=(15+22*depth+10*this.pace+carry)*this.tires.inertia
+    let angle=this.slipAngle
+    if(this.holdTrial && trimmed){
+      // How much of the original arc survived the countersteer? Ease the
+      // catch as the yaw dies so a single tick cannot restore full slip.
+      const rotation=clamp(Math.abs(this.yawRate)/.16,0,1)
+      angle*=rotation*(2-rotation)
+    }else if(this.holdTrial && this.slipRate*angle<0){
+      // Late in a hairpin the rear is already coming back. Continue that
+      // motion briefly instead of freezing it when Shift is released.
+      const unwind=this.roadSpan*clamp((this.arcTurn-1.9)/.95,0,1)
+      angle=approach(angle,0,3*DT*unwind*Math.abs(this.slipRate))
     }
+    this.coast={elapsed:0,duration,drift:this.drift,load:this.angleLoad,angle,trimmed}
   }
 
   private startSlide(side:number, switching=false) {
     this.nitroCut=0
+    const catchArc=this.holdTrial && this.coast && !switching && this.coast.drift*side>0 && this.roadSpan && this.yawRate*side>0
     // A tap can still have physical slip even when it earned no jet.
     this.rejoining=this.drift*side>0
     if(switching || (this.arcTurn && this.arcSide!==side))this.arcTurn=0
-    // Keep the same axis across the apex and a regrip. Rounding again
-    // halfway through a turn would swap the reference at 90 degrees.
-    if(this.carving && !this.arcTurn)this.entryAxis=Math.round(this.travelAngle/Math.PI)
+    if(this.physics==='R11' && !this.arcTurn)this.#entryAxis=Math.round(this.travelAngle/Math.PI)
     // R2 recordings required a second press. Current steering instead
     // inherits the remaining grip without arming a separate range.
     if(this.precision && !switching && !this.aligningCut && this.rejoining){
@@ -489,10 +549,27 @@ class Drive {
     this.slideSide=side
     // Remember entry speed so slowing down mid-hairpin cannot trigger a U-turn.
     this.carveTicks=0
-    this.pressure=switching?0:this.preload
+    // Regripping the same slide keeps some lateral load. Dropping it all
+    // while the steering is still unwinding would kick the tail back out.
+    const regrip=this.modernCarve && this.arcTurn>0 && this.rejoining
+    this.pressure=regrip ? this.pressure*.5 : switching?0:this.preload
+    if(regrip && catchArc){
+      // Resume the load already supported by the moving car. Restarting
+      // the clock from zero briefly straightens a held, coasting turn.
+      const current=clamp((this.yawRate*side-.25)/Math.max(3.2,this.speed*.192),0,1)
+      const residual=Math.sqrt(current)*this.entryReserve
+      this.pressure=residual
+      this.carveTicks=this.turnInLength*(.21+.73*current**.35)
+    }
     this.rollingLoad=false
     this.preloadTicks=0
-    this.entrySpeed=this.speed
+    if(!this.modernCarve || !this.arcTurn){
+      this.entrySpeed=this.speed
+      // Re-gripping a live arc retains its original response, even after
+      // passing the apex. A change of side starts a fresh measurement.
+      this.bendLoad=this.physics==='adaptive' && this.roadSpan && !this.compact &&
+        !onShortcut(this.track.shortcut,this.s,this.offset) ? bendGain(this.track,this.s,side) : 0
+    }
     this.entryTicks=9
     this.pullSide=this.reverseHold=this.exitSide=this.returnTicks=0
     this.reentryTicks=this.counterTicks=this.cutTicks=this.cutPressTicks=this.shots=this.sprayTicks=0
@@ -724,8 +801,23 @@ class Drive {
       else if(free && spentNitro && !input.drift && this.cutTicks && this.speed>=54)
         this.nitroCut=NITRO_CUT
       else if(this.nitroCut)this.nitroCut--
+      // A key change can pass through neutral. Remember a physical pull
+      // before cancelling the cut window, without extending either timer.
+      const trimmed=this.pullSide*turn>0 || (!this.pullSide && this.straightening && this.counterTicks>0)
       if (opposite) this.counterTicks=Math.max(12,this.cutTicks)
       if (side*turn>.15) this.counterTicks=0
+      // Catch a live slide when the wheel returns after a small trim.
+      // Only actual remaining rotation can carry the car. A cut, full
+      // reversal or settled rear axle cannot restore a drift or a jet.
+      if(this.holdTrial && this.roadSpan && !this.slideSide && trimmed && this.drift*turn>.05){
+        // Evaluate once on return. A fresh steering input must not create
+        // enough yaw on the next tick to revive a slide that already died.
+        this.counterTicks=0
+        if(this.slipAngle*turn>.1 && this.yawRate*turn>0 && this.arcTurn>0 && !this.aligningCut && !this.hit){
+          this.straightening=false
+          this.coastFromSlip(true)
+        }
+      }
       // A tap only unwinds the slip. A deliberate held reversal with the
       // original Shift is distinct from releasing and re-tapping for a cut.
       // A brief neutral key gap pauses a fast pull. Count only frames
@@ -862,11 +954,69 @@ class Drive {
   private get narrowLane() {
     return clamp((8-(this.track.laneWidth??20))/4.8,0,1)
   }
+  private get roadSpan(){return this.modernCarve ? this.roadLoad*(1-this.practiceRoom) : 0}
   private get roadLoad(){return this.carving ? 1-this.narrowLane : 0}
+  // Faster approaches load the inner tyres sooner. Start re-grips on
+  // the same continuous curve as an uninterrupted press.
+  private get windTicks(){return 22.4+2*clamp((240-this.entrySpeed*3.6)/60,-.45,1)}
+  private get fastApproach(){return clamp((this.entrySpeed*3.6-180)/60,0,1)}
+  private get turnInLength(){return 25.3+.65*(1-this.fastApproach)}
+
+  private holdProgress(span:number){
+    const x=clamp((this.carveTicks-HOLD_SETTLE)/span,0,1)
+    return x*x*(3-2*x)
+  }
+
+  // Rotate the chassis first. Once the rear breaks loose, ease the nose
+  // towards a stable slip instead of amplifying the growing tyre load.
+  private steerNose(speed:number,turn:number,load:number) {
+    const side=this.slideSide
+    const slip=this.slipAngle*side
+    const remaining=this.arcLimit+.035-this.arcTurn-slip
+    const spread=.35+.65*clamp((this.entrySpeed*3.6-53)/92,0,1)
+    const settle=this.gradualHold ? (1-this.bendLoad)*this.holdProgress(5) : 0
+    const initial=.047+.166*load**1.8
+    const held=Math.max(0,.032+(.63-slip)*.16)
+    const yaw=(initial+(held-initial)*settle)*speed*DT*spread*Math.abs(turn)*Math.tanh(remaining/(.48-.16*settle))
+    return side*(slip+yaw)
+  }
+
+  private followNose(speed:number,nose:number,load:number) {
+    const reserve=this.entryReserve
+    if(this.gradualHold){
+      // Soften the knee before squaring the load. Continued lock still
+      // tightens the actual path, but over a much longer distance.
+      const excess=Math.max(0,load-SETTLED_LOAD)
+      const gradual=load-excess+.005*Math.tanh(excess/.005)+.19*this.holdProgress(67)
+      load=gradual+this.bendLoad*(load-gradual)
+    }
+    const grip=.0218+.35*load**2
+    const left=Math.max(0,this.arcLimit-this.arcTurn)
+    const follow=nose*speed*(grip*reserve+.12*(1-reserve))
+    // Re-grip reserves no more than the yaw already supported by the
+    // sliding tyres. Do not unload that yaw a second time on a re-press.
+    const catchUp=this.rejoining && this.entryTicks && nose*this.yawRate>0
+      ? Math.min(Math.abs(this.yawRate),Math.abs(nose)/DT) : 0
+    return Math.sign(nose)*Math.max(Math.abs(follow),catchUp)*Math.tanh(left/.045)
+  }
+
+  // When Shift lifts, the held wheel carries a curve per metre. Keep
+  // moderate loads easy to trim across a long bend. Lighter flicks run
+  // wide, and a deep press carries more curvature into a tight exit.
+  private coastCurvature(speed:number,load:number) {
+    const shallow=clamp((.28-load)/.28,0,1)
+    const deep=clamp((load-.53)/.47,0,1)
+    const rolling=.0141+.00045*(load-.34)+.0024*clamp((51-speed)/5,0,1)
+    return rolling-.0065*shallow**2+.0048*deep*deep*(3-2*deep)
+  }
+
   private loadCarve(turn:number) {
     if(!this.slideSide)return
     const inside=this.slideSide*turn>0 && !this.pulling
-    this.carveTicks=clamp(this.carveTicks+(inside?1:-3),0,180)
+    // In the trial, 1 m travelled under lock gives one unit of grip.
+    // Bound the response at crawling and extreme boost speeds.
+    const wind=this.holdTrial ? clamp(this.speed*DT,.68,1.45) : 1
+    this.carveTicks=clamp(this.carveTicks+(inside?wind:-3),0,180)
     if(!inside){
       this.pressure=Math.max(0,this.pressure-.1)
       return
@@ -875,19 +1025,32 @@ class Drive {
     // handling pad leaves room for slower, larger circles. This never
     // applies a steering direction or snaps to a point on the road.
     const lane=this.narrowLane
-    const room=clamp(((this.track.laneWidth??20)-20)/21,0,1)
-    const speed=clamp((this.entrySpeed-16-16*room)/(6+4*room),0,1)
-    // Only tighten when the player actually drives across the lane.
-    // The accumulated turn alone would fold long sweeping bends in half.
-    // The two directions of a straight are equivalent, including after a
-    // previous U-turn. Use the nearest axis, not an unwrapped heading.
-    const lateral=this.travelAngle-this.entryAxis*Math.PI
-    const across=Math.min(this.arcTurn,this.slideSide*lateral)
-    const cross=clamp((across-this.arcTurn*.5-.072)/.16,0,1)
-    const sweep=speed*speed*(3-2*speed)*cross*cross*(3-2*cross)
+    const room=this.practiceRoom
     const build=clamp((this.carveTicks-9*(1-lane))/(8-1.5*lane),0,1)
-    const target=build*build*(3-2*build)*(lane+(1-lane)*sweep)
-    this.pressure=Math.max(this.pressure,Math.min(this.pressure+.087+.16*lane,target))
+    if(this.physics==='R11'){
+      // R11 measured the drift across the lane, not just total yaw.
+      // Re-gripping after the apex must retain the original straight.
+      const speed=clamp((this.entrySpeed-16-16*room)/(6+4*room),0,1)
+      const lateral=this.travelAngle-this.#entryAxis*Math.PI
+      const across=Math.min(this.arcTurn,this.slideSide*lateral)
+      const cross=clamp((across-this.arcTurn*.5-.072)/.16,0,1)
+      const sweep=speed*speed*(3-2*speed)*cross*cross*(3-2*cross)
+      const target=build*build*(3-2*build)*(lane+(1-lane)*sweep)
+      this.pressure=Math.max(this.pressure,Math.min(this.pressure+.087+.16*lane,target))
+      return
+    }
+    const speed=clamp((this.entrySpeed-16-18*room)/(6+10*room),0,1)
+    // The open practice pad has extra space for a wider line.
+    const cross=clamp((this.arcTurn*.5-.072)/.16,0,1)
+    const sweep=speed*speed*(3-2*speed)*cross*cross*(3-2*cross)
+    const target=build*build*(3-2*build)*(lane*this.entryReserve+(1-lane)*sweep)
+    // Zero initial slope and curvature give short presses a larger trim
+    // window. The peak stays independent of the changing road tangent.
+    const time=this.holdTrial ? clamp((this.carveTicks-3)/this.windTicks,0,1)
+      : clamp((this.carveTicks-11)/(42-6*clamp((this.entrySpeed*3.6-90)/150,0,1)),0,1)
+    const gradual=time*time*time*(4-3*time)
+    const weight=target+this.roadSpan*(gradual-target)
+    this.pressure=Math.max(this.pressure,Math.min(this.pressure+.087+.16*lane-(this.holdTrial ? .009 : .044)*this.roadSpan,weight))
   }
 
   private get pace() { return clamp((Math.abs(this.speed)-20)/65,0,1) }
@@ -960,9 +1123,21 @@ class Drive {
       accel+=(145-accel)*this.breakaway
     }
     if(this.pivotWeight && (pulling||trim) && this.slipRate*previous>0)accel+=Math.max(0,141-accel)*this.pivotWeight
+    if(this.holdTrial && this.roadSpan && pulling && !this.aligningCut && this.slipRate*previous>0){
+      // Take the energy out of a still-outward flick. Once the tail
+      // starts coming back the normal progressive pull is in control.
+      accel+=Math.max(0,105-accel)*clamp(Math.abs(this.slipRate)/2,0,1)
+    }
     const step=accel*DT
     const delta=target-previous
-    const limit=clamp(Math.sqrt(2*accel*Math.abs(delta))-.5*step,step,cap)
+    // As a pull finishes, ease the last few degrees of body rotation.
+    // Keep the actual steering response and a deliberate switch independent.
+    if(this.holdTrial && this.roadSpan && !this.sliding && !this.coast && !this.aligningCut &&
+       this.counterTicks && previous*this.slipRate<0 && Math.abs(target)<.04){
+      const endSpeed=Math.max(.4,Math.abs(delta)*19)
+      cap=Math.min(cap,endSpeed)
+    }
+    const limit=Math.min(cap,Math.max(step,Math.sqrt(2*accel*Math.abs(delta))-.5*step))
     let rate=approach(this.slipRate,clamp(delta/DT,-limit,limit),step)
     // A new drift can catch an unfinished pull. Spend the remaining
     // rotation up to neutral, without flicking the tail to the wrong side.
@@ -995,10 +1170,17 @@ class Drive {
       const c=this.coast
       if(this.straightening)this.coast=undefined
       else{
-        // Preserve the initial angle, then recover traction progressively.
-        // Holding the original direction stretches the arc but cannot
-        // replenish slip, earn charge or keep the tires loose indefinitely.
-        c.elapsed+=turn*c.drift>0 ? .85 : 1
+        const same=turn*c.drift>0
+        // With the inside wheel held, settle into a steady sideslip.
+        // Release both inputs for passive recovery. A pull cancels the
+        // coast above. Only physical slip is carried, never the jet bank.
+        // The counter tap already reduced the steering input. Use the
+        // remaining body slip for a catch so it is not penalised twice.
+        const grip=c.trimmed ? clamp(Math.abs(c.angle)/.18,0,1)
+          : clamp((Math.abs(c.drift)-.18)/.38,0,1)
+        const load=this.holdTrial && same ? this.roadSpan*this.entryReserve*grip*
+          clamp((this.arcLimit-this.arcTurn)/.4,0,1) : 0
+        c.elapsed+=same ? .85*(1-load*clamp(c.elapsed/(.32*c.duration),0,1)) : 1
         const t=Math.min(1,c.elapsed/c.duration)
         this.drift=c.drift*(1-t*t*(3-2*t))
         this.angleLoad=c.load*(1-t*t)
@@ -1073,7 +1255,32 @@ class Drive {
     if(!this.drift)this.angleLoad=0
   }
 
+  // Let a sustained turn shed more speed once the tyres are loaded.
+  // Pressure bleeds when steering is released, so point drifts and
+  // feathered wide turns retain their entry speed. Never read the road
+  // curvature or move the car sideways to shrink a turn.
+  private get insideLoad(){
+    const u=clamp(this.holdTrial ? this.carveTicks/18 : (this.carveTicks-40)/20,0,1)
+    return this.roadSpan*this.pivotWeight*this.entryReserve*u*u*(3-2*u)
+  }
+
   private accelerate(input: DriveInput, curve: number) {
+    // Share grip between the engine and a held turn. A lift or a pull
+    // immediately frees up the remaining boost, without extending it.
+    const loaded=this.sliding && this.slideSide*input.steer>0 && !this.pulling
+    const road=this.roadSpan
+    const tight=loaded && road ? this.insideLoad : 0
+    // Raise both the powertrain target and the threshold for tyre scrub.
+    // This only reduces losses. It never forces a slow car up to speed.
+    const retained=this.holdTrial && road
+      ? road*this.entryReserve*clamp((this.entrySpeed-17)*.125+10.8,0,17) : 0
+    // As the arc unwinds, progressively restore throttle and any remaining
+    // boost while unloading the rear tyres. Only the driver supplies power.
+    const phase=this.holdTrial && loaded ? clamp((this.arcTurn-1.9)/1.1,0,1) : 0
+    // The broader sustained arc needs less scrub than the tight trial.
+    const relief=loaded && this.gradualHold
+      ? .85*this.remainingGrip*this.holdProgress(9) : 0
+    const recover=road*(relief+(1-relief)*phase*phase*(3-2*phase))
     if(this.airborne || this.airBoost>0){
       // No tire thrust, braking or drift drag while airborne. A deliberately
       // timed air spray stacks with nitro without extending its duration.
@@ -1109,6 +1316,17 @@ class Drive {
       else if(this.free) thrust=this.speed>target?5:linked?39:30
       // Only the initial pulse benefits. Top speed, Link timing and cost stay fixed.
       if(this.speed<target)thrust+=this.cutPulse*pulse
+      // An earned manual jet recovers speed more effectively as the rear
+      // regains grip. Keep the pulse length, maximum speed and cost.
+      if(this.holdTrial && road && pulse>0 && !this.nitro && !this.sliding &&
+         this.technical && !input.autoSpray && input.throttle && this.speed<target){
+        const aligned=clamp(1-Math.abs(this.slipAngle)/.26,0,1)
+        thrust+=.4*pulse*road*aligned*clamp((65-this.speed)/8,0,1)
+      }
+      if(road && loaded && this.speed<target){
+        const used=Math.sqrt(this.pivotWeight)
+        thrust*=1-(road-recover)*(this.holdTrial ? .85+.15*used : used)
+      }
       this.speed = approach(this.speed,target,thrust*DT)
     } else if (input.throttle) {
       const grip = Math.min(1, Math.abs(curve) * 80)
@@ -1124,8 +1342,10 @@ class Drive {
       // A long loaded turn costs some drive even without rear-first slip.
       // The extra loss follows the actual bend and disappears with traction.
       const scrub=this.forwardArc ? 2.5*clamp((this.arcTurn-.82)/1.2,0,1)*slip : 0
-      const normal = cruise - scrub - loss*(1+(this.tune.grip-1)*slip)*(1-.72*roll)
-      const target=normal+(14+2.4*this.pivotWeight-normal)*this.slowPivot
+      const rolling = cruise - scrub - loss*(1+(this.tune.grip-1)*slip)*(1-.72*roll)
+      const normal=rolling+(cruise-rolling)*recover
+      const pivotSpeed=14+2.4*this.pivotWeight+5.6*road-5*tight+retained
+      const target=normal+(pivotSpeed-normal)*this.slowPivot*(1-recover)
       // Above cruise, never prolong a boost by tapping the drift key.
       const decel=13-4*roll*clamp((cruise-this.speed)/3,0,1)
       // The engine can pull out of a slow turn. Deep slip spends more of
@@ -1133,7 +1353,8 @@ class Drive {
       const rollOff=this.precision ? clamp((47-this.speed)/8,0,1)*
         clamp((Math.abs(this.slipAngle)-.5)/.7,0,1)*slip : 0
       const inside=this.pivotWeight && this.sliding && this.slideSide*input.steer>0 && this.speed>19
-      const accel = this.speed > target ? decel : (inside?1-this.pivotWeight:1)*(16 - Math.max(0, this.speed) * .17)*this.tune.thrust*(1-.85*rollOff)
+      const traction=inside ? 1-this.pivotWeight*(1-recover) : 1
+      const accel = this.speed > target ? decel : traction*(16 - Math.max(0, this.speed) * .17)*this.tune.thrust*(1-.85*rollOff)
       this.speed = approach(this.speed, target, accel * DT)
     } else {
       const coast=this.free?5+10*this.pace**2:(this.speed>56?15:6)
@@ -1149,13 +1370,24 @@ class Drive {
         this.precision ? 13*clamp((this.speed-16)/34,0,1) : 18
       this.speed=Math.max(0,this.speed-drag*scrub*scrub*DT)
     }
-    // The driver has to stay on the inside wheel to scrub entry speed.
-    // Lifting, countersteering or firing a jet releases this load.
-    if(this.pivotWeight && this.sliding && this.slideSide*input.steer>0 && !input.brake && !this.pulling && !this.airborne && !this.nitro && !this.mini){
+    // On ordinary roads even a boosted slide scrubs excess speed. Keep
+    // the narrow drills and historical replays on their original curves.
+    if(loaded && this.pivotWeight && !input.brake && !this.airborne && (road || (!this.nitro && !this.mini))){
       const load=clamp((Math.abs(this.drift)-.08)/.82,0,1)
       const scrub=load*load*(3-2*load)
-      const over=Math.max(0,this.speed-17.4)
-      this.speed-=over*(1-Math.exp(-(8.6+3.4*this.roadLoad)*scrub*this.pivotWeight*DT))
+      const over=Math.max(0,this.speed-(17.4+4.6*road-5*tight+retained))
+      // The longer arc needs less scrub at sustained lock. Keep quick
+      // feathering and the compact pad's tighter line independent of it.
+      const relief=road*Math.tanh(14*this.pivotWeight**2)
+      let drag=8.6+3.4*this.roadLoad
+      if(this.holdTrial){
+        // Scrub follows the actual sideways motion. Lock alone should
+        // not keep dragging down a car already aligned with the exit.
+        const lateral=clamp(Math.abs(this.slipAngle)/.73,.18,1)
+        const friction=(this.nitro>0||this.mini>0 ? 3.25 : 1.22+.76*this.fastApproach)*lateral
+        drag+=road*(friction-drag)
+      }else drag=drag-9.6*relief+4.8*tight
+      this.speed-=over*(1-Math.exp(-drag*scrub*this.pivotWeight*(1-recover)*DT))
     }
     const ramp=this.track.launch
     if(ramp && !input.brake && !this.airborne && this.s>=ramp.start-21 && this.s<ramp.start && this.speed>0){
@@ -1285,6 +1517,7 @@ class Drive {
       targetRate*=1+.018*loaded*(2-loaded)*paceGrip*grip*(1-this.pivotWeight)
     }
     const pivotGrip=this.slideSide*turn>0 ? this.slowPivot : 0
+    const freeRate=targetRate
     if(pivotGrip){
       // Blend curvature, not heading. Only the driver's steering can turn
       // the velocity vector, even on a completely straight road.
@@ -1314,6 +1547,29 @@ class Drive {
         targetRate*=1-(natural*(1-this.pivotWeight)+(.976-.028*this.roadLoad)*settle*settle*(3-2*settle)*this.pivotWeight)
       }else targetRate*=1-natural
     }
+    let nose:number|undefined
+    if(this.roadSpan && this.slideSide*turn>0 && !pulling && (this.pressure || this.holdTrial)){
+      if(this.holdTrial){
+        // Nose is a signed angle relative to the start-of-tick velocity.
+        const load=noseLoadAt(this.carveTicks)
+        nose=this.steerNose(v,turn,load)
+        const follow=this.followNose(v,nose,load)
+        targetRate+=this.roadSpan*(follow-targetRate)
+        response=.54
+      }else{
+        const reserve=this.entryReserve
+        const grip=Math.tanh(v/8)
+        const entry=clamp((this.entrySpeed-50)/35,0,1)
+        const sustainedGrip=this.insideLoad
+        const arcBoost=1+.12*sustainedGrip*Math.sin(this.arcTurn)**2
+        const peak=(.4+.75*reserve)*grip*(1+.25*fast+.012*entry)*arcBoost
+        const finish=Math.tanh(Math.max(0,this.arcLimit-this.arcTurn)/(.07+.02*reserve+.029*sustainedGrip))
+        const force=freeRate+(lock*(1.3+5.85*reserve)*Math.tanh(v/9)-freeRate)*this.pressure
+        const load=Math.abs(force)/Math.max(.001,peak)
+        const curve=force*finish/(1+load**16)**(1/16)
+        targetRate+=this.roadSpan*(curve-targetRate)
+      }
+    }
     // Tire force takes time to unwind. A larger sideslip prolongs the
     // existing turn, but cannot start a turn on its own. Keep the extra
     // distance bounded at boost speeds and let countersteer take priority.
@@ -1322,6 +1578,9 @@ class Drive {
       // At high speed reduce the initial inward sweep, then let the
       // remaining yaw decay along the same long, unassisted arc.
       const elapsed=this.coast.elapsed
+      // Compensate for the higher peak rotation only when lifting from
+      // a tight carve. A gentle drift keeps its original coast response.
+      const release=this.holdTrial ? 1+1.75*clamp((Math.abs(this.yawRate)-1)/4,0,1) : 1
       // A high curvature exit has much more angular momentum. Let it
       // coast without spending the entire remaining turn after a lift.
       const carry=this.carving ? 1-(.43+.14*this.roadLoad)*this.pivotWeight : 1
@@ -1330,12 +1589,16 @@ class Drive {
       // it progressively, even if the original wheel is still held. Only
       // a pull should shed that momentum faster than neutral steering.
       const tight=this.tightGrip
-      if(!turn)response=1/(1/response+tail*(1-.26*tight))
+      if(!turn)response=1/(1/response+tail*(1-.26*tight)/release)
       else {
         if(tight && this.coast.angle*turn>0 && !pulling)
           response=1/(1/response+tail*tight*.83)
         targetRate*=1-(.16+.18*fast*Math.max(0,1-elapsed/9))*depth
         if(this.precision && this.coast.angle*turn>0 && !pulling){
+          // On a tighter full-lock exit the tyres slow more than the body.
+          // Carry a little more rotation when the wheel stays turned.
+          const carryOver=this.roadSpan*this.pivotWeight*clamp((22-v)/5,0,1)
+          if(carryOver)response=1/(1/response+1.6*carryOver)
           // As the rear hooks up, holding the wheel into the turn trades
           // some remaining slip for rotation of the travel vector.
           const t=clamp(elapsed/this.coast.duration,0,1)
@@ -1349,6 +1612,17 @@ class Drive {
             const amount=Math.min(.18,Math.abs(this.coast.angle)*.13)
             const extra=Math.min(.36,amount*6*t*(1-t)/(this.coast.duration*DT))
             targetRate+=turn*catchUp*extra*(1-.34*momentum)
+            if(this.holdTrial && this.roadSpan){
+              const sustain=this.roadSpan*this.entryReserve*clamp(Math.abs(this.drift)*(this.coast.trimmed ? 3 : 2.6),0,1)
+              const load=this.pivotWeight
+              const wheelRate=v*this.coastCurvature(v,load)
+              const settle=Math.tanh(Math.max(0,this.arcLimit-this.arcTurn)/.28)
+              targetRate+=sustain*(turn*wheelRate*settle-targetRate)
+              // Shed excess yaw sooner on a loaded release. The driver
+              // can still open the line, countersteer or reapply Shift.
+              const unload=clamp((load-.36)/.12,0,1)
+              response=1/(1/response+sustain*(3+2*load)*(1-.96*unload)/release)
+            }
           }else{
             const transferGain=this.forwardArc ? .95-.36*momentum : .46-.27*momentum
             targetRate+=this.coast.angle*catchUp*6*t*(1-t)*transferGain*
@@ -1358,17 +1632,57 @@ class Drive {
       }
     }
     // Compress the loaded peak rather than clipping mid-turn corrections.
-    if(this.roadLoad && this.slideSide*targetRate>0 && this.pressure>0)
+    if(this.roadLoad && (this.physics==='R11' || this.practiceRoom) && this.slideSide*targetRate>0 && this.pressure>0)
       targetRate+=this.roadLoad*this.pressure*(10.4*Math.tanh(targetRate/10.4)-targetRate)
-    this.yawRate+=(targetRate-this.yawRate)*response
+    if(this.modernCarve && !this.roadSpan && this.slideSide*targetRate>0 && !pulling){
+      // Unload low-energy slides gradually, leaving quick taps untouched.
+      const reserve=this.entryReserve
+      const peak=1.3+6.7*reserve
+      targetRate+= (1-reserve)*(peak*Math.tanh(targetRate/peak)-targetRate)
+    }
+    // A digital lift or reversal can remove half a loaded turn's yaw in
+    // one step. Soften large changes of angular velocity while keeping the
+    // normal build-up and small corrections intact. Pulls still unload faster.
+    // Cap the change in curvature per metre. At higher speeds the same
+    // bend needs proportionally more yaw and less time to build it.
+    const turnAccel=this.holdTrial ? clamp(1.29*(v*DT)**2,.52,2.25) : 0
+    if(this.holdTrial && this.roadSpan){
+      // A lift at peak yaw should still leave room for a correction.
+      // Unload progressively, reserving the strongest response for a pull.
+      const rate=Math.abs(this.yawRate)
+      if(pulling)response=Math.max(response,.64*clamp((rate-2)/4,0,1))
+      else if(this.coast)response=Math.max(response,.42*clamp((rate-2.3)/8,0,1))
+    }
+    let change=(targetRate-this.yawRate)*response
+    if(this.roadSpan && (this.slideSide || this.coast || pulling)){
+      const excess=Math.abs(change)-(nose===undefined ? .44 : turnAccel-.076)
+      if(excess>0){
+        const spin=this.holdTrial ? Math.max(0,Math.abs(this.yawRate)-2.5)*this.remainingGrip : 0
+        const unwind=this.holdTrial ? .077+(this.coast ? .45*spin : 0) : .22
+        const margin=pulling ? .48+.78*spin : unwind
+        change+=this.roadSpan*Math.sign(change)*(margin*Math.tanh(excess/margin)-excess)
+      }
+    }
+    this.yawRate+=change
     // Taper angular velocity, never the world heading. The last few
     // degrees unwind smoothly, even if the player keeps both keys down.
     // Opposite steering can always interrupt the arc.
     if(this.carving && (this.slideSide || this.coast)){
       const side=this.slideSide || this.arcSide
       if(this.yawRate*side>0){
-        const left=Math.max(0,Math.PI-this.arcTurn)
-        this.yawRate=side*Math.min(side*this.yawRate,left*(left<.00001 ? 1/DT : 24))
+        const left=Math.max(0,this.arcLimit-this.arcTurn)
+        if(this.holdTrial && this.roadSpan){
+          // Blend into the unwind limit before it crosses the current
+          // rate to avoid a perceptible kick at peak rotation.
+          const limit=Math.sqrt(2*turnAccel*left/DT+turnAccel**2)-turnAccel
+          const speed=side*this.yawRate
+          const blend=Math.min(speed,limit)*.22
+          const overlap=blend>0 ? clamp(1-Math.abs(speed-limit)/blend,0,1) : 0
+          this.yawRate=side*(Math.min(speed,limit)-.25*blend*overlap**2)
+        }else{
+          const settle=7+17*this.entryReserve
+          this.yawRate=side*Math.min(side*this.yawRate,left*(left<.00001 ? 1/DT : settle))
+        }
       }
     }
     const yaw=this.yawRate*DT
@@ -1396,9 +1710,10 @@ class Drive {
       }else if(this.coast){
         const t=this.coast.elapsed/this.coast.duration
         targetSlip=this.coast.angle*(1-t*t*(3-2*t))
+      }else if(nose!==undefined && angle>=0){
+        // Spend the part already turned by the velocity vector only once.
+        targetSlip=nose-yaw
       }else if(!pulling && this.sliding && angle>0){
-        // Integrate from the current angle rather than a timer. Nudging
-        // the wheel, lifting and reapplying can all interrupt this arc.
         if(side*turn>.15){
           // Keep a point drift small. Once the rear breaks loose the
           // fastest rotation is early, easing off as it approaches full lock.
@@ -1454,9 +1769,10 @@ class Drive {
     // available sideslip without a sudden change as the tires scrub.
     if(this.progressive){
       const speed=clamp((this.entrySpeed-32)/45,0,1)
-      const wide=this.variablePivot ? 1.04-.18*speed-.53*this.tightGrip : 1.39-.22*speed
-      const lead=wide+(.765-wide)*this.pivotWeight
-      const phase=clamp((this.arcTurn-.59-.39*this.pivotWeight)/(2.69-.69*this.pivotWeight),0,1)
+      const wide=this.variablePivot ? 1.04-.18*speed-(this.modernCarve ? 0 : .53*this.tightGrip) : 1.39-.22*speed
+      const lead=(wide+(.765-wide)*this.pivotWeight)*(this.modernCarve ? .35+.65*clamp((this.entrySpeed*3.6-53)/92,0,1) : 1)
+      const arc=this.modernCarve ? this.arcTurn*(Math.PI/this.arcLimit) : this.arcTurn
+      const phase=clamp((arc-.59-.39*this.pivotWeight)/(2.69-.69*this.pivotWeight),0,1)
       return lead-(lead-.08)*phase*phase*(3-2*phase)
     }
     const turn=clamp((this.arcTurn-.87)/2.45,0,1)
@@ -1800,7 +2116,11 @@ class Drive {
   }
 }
 
-export function createDrive(track: Track, profile:Handling='assist',carId=7) { return new Drive(track,profile,carId) }
+export function createDrive(track: Track, profile:Handling='assist',carId=7,holdTrial:HoldTrial=false) {
+  // The original enclosed drills have their own planar collision model.
+  const physics=typeof holdTrial==='string'?holdTrial:holdTrial?'holdTrial':track.compact?'preview':'adaptive'
+  return new Drive(track,profile,carId,physics)
+}
 
 /** Replay historical ranked inputs, including the original medal ghosts. */
 export function createLegacyDrive(track: Track, profile:Handling,carId:number,physics:HistoricPhysics='R1') {

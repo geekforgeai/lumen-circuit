@@ -2,13 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createDrive,createLegacyDrive,type Track } from '../src/drive.ts'
 import { createCompactTrack, PLANE_ORIGIN } from '../src/compact-track.ts'
-import { compactEntry, entries, entryS, redEntries, redRunSummary } from '../src/compact-drill.ts'
+import { compactBends, compactEntry, entries, entryS, redEntries, redRunSummary } from '../src/compact-drill.ts'
 import { compactContact } from '../src/compact-road.ts'
 import { TrainingReplay } from '../src/training-replay.ts'
 
 const gas={throttle:true,brake:false,steer:0,drift:false,nitro:false,spray:false}
 const left={...gas,steer:-1,drift:true}
 const right={...gas,steer:1}
+const steerLeft={...gas,steer:-1}
+const driftOnly={...gas,drift:true}
 const brake={...gas,brake:true,throttle:false}
 const deg=180/Math.PI
 const plane:Track={length:5000,halfWidth:500,sample:s=>({x:s,z:0,tx:1,tz:0})}
@@ -88,6 +90,7 @@ test('inner line crosses the full channel with an adjustable steering window',()
     assert.equal(run.route,'inner')
     assert.ok(run.finished && run.clean && narrow>=30)
     assert.ok(apex>6 && apex<8)
+    assert.ok(Math.abs(apex+compactBends[0].into[5])<.3)
     assert.ok(Math.abs(deg*d.travelYaw+180)<1.5)
     assert.equal(d.lap,1)
     assert.equal(d.wrongWay,false)
@@ -97,19 +100,41 @@ test('inner line crosses the full channel with an adjustable steering window',()
 })
 
 test('outer line turns around the island and the recording returns along the other straight',()=>{
-  const {run,d,narrow,apex,replay}=drive(1,86)
+  const {run,d,narrow,apex,replay}=drive(1,124)
   assert.equal(run.route,'outer')
   assert.ok(run.clean && run.finished && narrow===0)
   assert.ok(apex>27 && apex<29)
+  assert.ok(Math.abs(apex+compactBends[1].into[5])<.3)
   assert.ok(Math.abs(deg*d.travelYaw+180)<1.5)
   assert.ok(replay.frames[0].offset>14 && replay.frames.at(-1)!.offset<-10)
   assert.ok(replay.restart())
   assert.ok(replay.baseline.length>120)
 })
 
-test('free approach can reach either finish under player inputs from the same grid',()=>{
-  const inner=drive(2,81,[[gas,52],[brake,59]])
-  const outer=drive(2,80,[[right,4],[gas,64],[brake,52]])
+test('the rolling grids never reverse the nose before the apex and can exit at the release cue',()=>{
+  for(const [index,hold] of [[0,74],[1,117]]){
+    const {run,replay}=drive(index,hold)
+    assert.ok(run.finished && run.clean)
+    const frames=replay.frames
+    for(let i=1;i<=hold;i++)assert.ok(frames[i].heading<=frames[i-1].heading+1e-7)
+  }
+})
+
+test('both rolling grids allow a two-tick lead on the direction key',()=>{
+  for(const [index,hold] of [[0,81],[1,124]]){
+    for(const lead of [1,2]){
+      const {run,d}=drive(index,hold,[[steerLeft,lead]])
+      assert.ok(run.finished && run.clean)
+      assert.equal(run.route,index===0?'inner':'outer')
+      assert.ok(Math.abs(deg*d.travelYaw+180)<1.5)
+    }
+  }
+})
+
+test('free approach can reach either finish at full throttle from the same grid',()=>{
+  const inner=drive(2,81,[[steerLeft,11],[gas,34],[right,11],[gas,26]])
+  // Loosen the radius across the island by holding drift without steering.
+  const outer=drive(2,80,[[right,11],[gas,34],[steerLeft,11],[gas,48],[left,35],[driftOnly,34]])
   for(const {run} of [inner,outer])assert.ok(run.clean&&run.finished)
   assert.equal(inner.run.route,'inner')
   assert.equal(outer.run.route,'outer')
@@ -117,7 +142,8 @@ test('free approach can reach either finish under player inputs from the same gr
 
 test('drifting again inside the channel cannot wedge the body through either wall',()=>{
   const d=createDrive(createCompactTrack(),'deep',62)
-  d.practiceGrid(entryS(95),95,entries[0].x)
+  const {speed,x}=entries[0]
+  d.practiceGrid(entryS(speed),speed,x)
   for(const [key,n] of [[left,97],[gas,29],[{...right,drift:true},15],[gas,75]] as const){
     for(let i=0;i<n;i++){
       d.step(key)

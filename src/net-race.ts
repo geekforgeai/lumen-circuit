@@ -55,8 +55,8 @@ const sum=(times:number[])=>times.reduce((s,v)=>s+v,0)
 // spray. Only locally defined primitive fields are writable. The wire carries
 // no property names, methods, car tuning, track objects or prototype keys.
 function checkpoints(d:Drive){
-  // Pad collision rollback and the old R10 preload are local to practice
-  // and replay. A live R11 reconnect needs the held-steering timer instead.
+  // Pad rollback and R10 preload stay local. R12 also needs the load
+  // sampled on entry, fractional distance under lock and the coast type.
   const skip=new Set(['track','profile','carId','tune','splits','coast','burstKind',
     'padHeading','padTravel','preloadTicks','rollingLoad'])
   const keys=Object.keys(d).filter(k=>!skip.has(k) &&
@@ -69,7 +69,7 @@ function checkpoints(d:Drive){
     const values=keys.map(k=>Number(Reflect.get(car,k)))
     const coast=Reflect.get(car,'coast')
     return {values,burst:bursts.indexOf(car.burstKind),splits:car.splits.slice(),
-      coast:coast?[coast.elapsed,coast.duration,coast.drift,coast.load,coast.angle] as number[]:[]}
+      coast:coast?[coast.elapsed,coast.duration,coast.drift,coast.load,coast.angle,Number(coast.trimmed)] as number[]:[]}
   }
   function valid(data:unknown):data is ReturnType<typeof save>{
     if(!object(data))return false
@@ -77,23 +77,22 @@ function checkpoints(d:Drive){
     return Array.isArray(values) && values.length===keys.length &&
       keys.every((key,i)=>key==='arcTurn' ? finite(values[i],0,4)
         : key==='entrySpeed' ? finite(values[i],0,100)
-        : key==='carveTicks' ? integer(values[i],0,180)
-        : key==='entryAxis' ? integer(values[i],-1e6,1e6)
-        : key==='pressure' ? finite(values[i],0,1)
+        : key==='carveTicks' ? finite(values[i],0,180)
+        : key==='pressure' || key==='bendLoad' ? finite(values[i],0,1)
         : flags[i]?integer(values[i],0,1):finite(values[i],-1e6,1e6)) &&
       integer(burst,0,bursts.length-1) && Array.isArray(splits) && splits.length<=2 &&
       splits.every(v=>finite(v,0,LIMIT/HZ)) && Array.isArray(coast) &&
-      (!coast.length || coast.length===5 &&
+      (!coast.length || coast.length===6 &&
         finite(coast[0],-1000,1000) && finite(coast[1],0,1000) && coast[1]>0 &&
         finite(coast[2],-1000,1000) && finite(coast[3],-1000,1000) &&
-        finite(coast[4],-angleLimit,angleLimit))
+        finite(coast[4],-angleLimit,angleLimit) && integer(coast[5],0,1))
   }
   function restore(car:Drive,data:ReturnType<typeof save>){
     keys.forEach((k,i)=>Reflect.set(car,k,flags[i]?!!data.values[i]:data.values[i]))
     car.burstKind=bursts[data.burst]
     car.splits=data.splits.slice()
-    const [elapsed,duration,drift,load,angle]=data.coast
-    Reflect.set(car,'coast',duration?{elapsed,duration,drift,load,angle}:undefined)
+    const [elapsed,duration,drift,load,angle,trimmed]=data.coast
+    Reflect.set(car,'coast',duration?{elapsed,duration,drift,load,angle,trimmed:!!trimmed}:undefined)
   }
   return {save,valid,restore}
 }

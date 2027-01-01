@@ -1,4 +1,5 @@
 import { PLANE_ORIGIN } from './compact-track'
+import { compactBends, entries as compactEntries, guidePath } from './compact-drill'
 import { COMPACT } from './compact-road'
 import type {createDrive} from './drive'
 import type {Circuit} from './courses'
@@ -46,8 +47,10 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     el('mapped').setAttribute('d','M107.4 107V26C107.4 13 132.6 13 132.6 26V142')
     move('flag',[132.6,142])
   }else if(d.compact){
-    el('mapRoute').setAttribute('d','M143 151V39C143 10 100 10 100 39V100')
-    el('mapped').setAttribute('d','M138 151V50C138 37 117 37 117 49V100')
+    const line=(index:number)=>guidePath(compactBends[index],-COMPACT.startF,-COMPACT.finishF,
+      (x,y)=>point({x:-y,z:x}))
+    el('mapRoute').setAttribute('d',line(1))
+    el('mapped').setAttribute('d',line(0))
     move('flag',[109,100])
   }else{
     for(const id of ['mapRoute','mapped']) el(id).setAttribute('d','M'+route.map(p=>point(p).join(',')).join('L')+'Z')
@@ -232,15 +235,19 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(d.compact){
       const run=d.compact
       const angle=Math.abs(d.travelYaw)*180/Math.PI
-      // The inside pivot is already unloading at 145°. A driver following
-      // the outer cue there would pull straight into the centre barrier.
-      const release=run.route==='inner'?174:145
+      // Leave a short reaction window before the exit. The tight inside
+      // line needs more rotation before the driver can pull the nose back.
+      const inner=run.route==='inner'
+      const prepare=inner?174:160
+      const release=inner?178.5:174
       let hint=d.hit>.2?'碰壁 · '+run.hits+' 次':
         run.state==='narrow'?'窄道 3.2 m　·　保持直行':
         run.state==='exit'?'冲过终点':
         angle>=release?(driftHeld?'松漂　·　轻点右转':'对准出口'):
+        angle>=prepare && driftHeld?'准备松漂':
         angle>45?'沿标线控角':
-        speed>130?'入弯前刹车　·　内 95 / 外 110':
+        d.sliding?'保持左漂':
+        d.s-PLANE_ORIGIN<COMPACT.gateEnd?'选线控速　·　内 '+compactEntries[0].speed+' / 外 '+compactEntries[1].speed:
         touch?'左转 + 漂移':left+' + '+keyLabel('drift')+' 起漂'
       if(run.red&&d.hit<=.2){
         const f=d.s-PLANE_ORIGIN
@@ -274,7 +281,7 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     else if(course.id==='port' && d.s>=64 && d.s<130)hint='左侧宽路　·　右侧近道'
     else if(d.lap===1 && d.s>=turnIn-(sport?48:61) && d.s<turnIn)hint='前方'+firstSide+'弯　·　准备漂移'
     else if(!minimal && d.lap===1 && d.s>=turnIn && d.s<first.s+39 && !d.driftReady)
-      hint=firstSide+'弯　·　按住'+(touch?firstSide+'转和漂移':' '+(first.k>0?right:left)+' + '+keyLabel('drift'))
+      hint=firstSide+'弯　·　'+(d.profile==='deep'?'同按':'按住')+(touch?firstSide+'转和漂移':' '+(first.k>0?right:left)+' + '+keyLabel('drift'))
     else if(cueCounter)
       hint=deepHarbor?'反打 '+(touch?'左转':left)+'　·　拉回车头'
         :touch?'轻点左转　·　拉正车头':'轻点 '+left+'　·　拉正车头'
@@ -327,14 +334,14 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(d.airborne)hint=d.airReady?tap+' 触发腾空喷':auto?'落地自动接喷':'落地再'+tap
     else if(d.landReady)hint=tap+' 触发落地喷'
     else if(d.landFlash)hint='准备入弯'
-    if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
+    if(d.wrongWay && !practice)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     notice(live,hint)
     const earned=d.doubleReady?'双喷':'小喷'
     let driftTip=d.profile==='deep' ? earned+'就绪' : '松开漂移 · '+earned
     if(sport){
       if(cueCounter)driftTip='反打收漂'
       else if(firstRight && d.s<pullAt && d.drift>.35 && d.steer>=0)
-        driftTip=deepHarbor && angle>54?'短松方向可放宽弧线':'保持漂移'
+        driftTip=deepHarbor?'短松方向可放宽弧线':'保持漂移'
     }else if(harbor && d.s>=136 && d.s<264)driftTip='保持漂移'
     else if(harbor && d.s>=264 && d.s<305)driftTip='松开转向和漂移'
     else if(!harbor && d.s>=first.s-23 && d.s<first.s+first.distance-14)driftTip='保持漂移'

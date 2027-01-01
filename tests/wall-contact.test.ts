@@ -35,7 +35,9 @@ test('a shallow impact on either side softens recoil but still cuts nitro and st
   for(const mode of ['deep','sport'] as const)for(const side of [-1,1]){
     const drive=createDrive(road,mode,62)
     drive.speed=50
-    for(let i=0;i<9;i++)drive.step({...gas,steer:side,drift:true})
+    // Match the shallow impact angle. Deep steering builds more gradually.
+    const ticks=mode==='deep'?13:9
+    for(let i=0;i<ticks;i++)drive.step({...gas,steer:side,drift:true})
     drive.offset=8.9*side
     drive.nitro=1
     const ds=drive.prepareStep(gas),speed=drive.speed

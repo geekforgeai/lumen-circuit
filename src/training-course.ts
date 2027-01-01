@@ -3,8 +3,23 @@ import { at, Batch, createCourse, dir, islandBuilder, paint, seeded, type Frame 
 import type { Circuit } from './courses.ts'
 import { frontage, Shade } from './course-masonry.ts'
 
-/** Private practice circuit. No race IDs, shortcuts or leaderboard entries. */
-export function createTrainingCourse():Circuit {
+export type TrialPad=boolean|'hairpin'
+
+/** Private practice circuits. No race IDs, shortcuts or leaderboard entries. */
+export function createTrainingCourse(bench:TrialPad=false):Circuit {
+  if(bench==='hairpin'){
+    // From the 160 m start the tangent is 18 m ahead. Both parallel
+    // lanes use the normal road and barrier solver with 8 m of pavement.
+    const route=createCourse([[0,-184,6],[12,-184,6],[12,500,6],[0,500,6]])
+    const segments=route.segments.slice()
+    // Combine each pair of tangent quarter circles into a single U.
+    for(const i of [5,1])segments.splice(i,3,{...segments[i],distance:Math.PI/segments[i].k})
+    return {...route,segments,halfWidth:4,height:()=>0,divider:undefined,shortcut:undefined}
+  }
+  if(bench){
+    const route=createCourse([[0,-620,135],[500,-620,135],[500,350,135],[0,350,135]])
+    return {...route,halfWidth:84,height:()=>0,divider:undefined,shortcut:undefined}
+  }
   const route=createCourse([
     [0,-285,91], [265,-285,82], [365,-440,82],
     [690,-440,68], [690,-304,68],
@@ -68,9 +83,9 @@ class Signs extends Batch {
   }
 }
 
-function pavement(scene:Scene,route:Circuit,b:Batch){
+function pavement(scene:Scene,route:Circuit,b:Batch,hairpin=false){
   const {length,halfWidth:w,sample}=route
-  const road=new Batch(),n=Math.ceil(length/5)*2
+  const road=new Batch(),n=Math.ceil(length/(hairpin?1:5))*2
   const repeats=Math.round(length/26)
   for(let i=0;i<n;i++){
     const s=length*i/n,f=sample(s),g=sample(length*(i+1)/n)
@@ -85,13 +100,15 @@ function pavement(scene:Scene,route:Circuit,b:Batch){
       band(w,0,w,.73,i%4<2?white:blue)
       band(w,.73,w+.52,.73,side===apex?orange:white)
       band(w+.52,.73,w+.52,-.2,steel)
+      // Keep the median rail but leave the return lane clear of fences.
+      if(hairpin && side===1)continue
       band(w+.52,-.04,w+4,-.04,i%4<2?0x92bfd5:0x8eb4d1)
       band(w+4,-.08,w+19,-.08,i%12<6?0x82bd59:0x94c74d)
       // The low blue safety fence follows the verge, below all corner signs.
       band(w+9,-.15,w+9,1.09,i%6<3?0x245ba5:0x2e70c5)
       band(w+9,1.09,w+9,1.3,white)
       if(i%4===0)b.box(f,side*(w-.01),.39,0,.04,.15,.64,0xffca52)
-      if(!apex&&i%4===0)band(4.12,.009,4.25,.009,0xaab7d1)
+      if(!hairpin&&!apex&&i%4===0)band(4.12,.009,4.25,.009,0xaab7d1)
       if(side===apex)band(w-1.95,.019,w-1.56,.019,i%2?0xffc62b:0xfff3be)
     }
   }
@@ -110,6 +127,7 @@ function pavement(scene:Scene,route:Circuit,b:Batch){
     c.fillStyle='#f9fbff'
     for(const x of [19,489])c.fillRect(x,0,4,512)
   }))
+  if(hairpin)return
   const start=sample(0)
   for(let i=0;i<36;i++)for(let j=0;j<3;j++){
     const x=(i-18)*.65,z=(j-1)*.65
@@ -331,13 +349,75 @@ function grounds(b:Batch,route:Circuit){
   }
 }
 
-export function trainingScenery(scene:Scene,route:Circuit){
-  const b=new Batch(),signs=new Signs(),shade=new Shade()
-  grounds(b,route)
-  pavement(scene,route,b)
-  instructions(b,signs,shade,route)
-  academy(b,signs,shade,route)
+// Reference paint only. The apex sits 5 m across and 24 m ahead of the car.
+function redLine(b:Batch,origin:Frame){
+  const path=(t:number)=>{
+    if(t<=0)return [0,17+t]
+    if(t>=20)return [12,37-t]
+    const a=Math.PI*t/20
+    return [6*(1-Math.cos(a))-Math.sin(a)**2,17+7*Math.sin(a)]
+  }
+  const edge=(t:number,side:number,h:number)=>{
+    const [x,y]=path(t),p=path(t-.001),q=path(t+.001)
+    const u=q[0]-p[0],v=q[1]-p[1],w=side/Math.hypot(u,v)
+    return at(origin,x+v*w,h,y-u*w)
+  }
+  for(const [w,h,color] of [[.21,.032,0x6c1629],[.145,.044,0xff3543]]){
+    for(let i=-17;i<37;i+=2)for(let k=0;k<5;k++){
+      const t=i+k*.28,j=t+.28
+      b.quad(edge(t,-w,h),edge(t,w,h),edge(j,w,h),edge(j,-w,h),color)
+    }
+    for(const side of [-1,1]){
+      const p=(x:number,y:number)=>at(origin,12+x*side,h,y)
+      b.quad(p(-w,6),p(w,6),p(.9+w,7.25),p(.9-w,7.25),color)
+    }
+  }
+}
+
+function openPad(b:Batch,signs:Signs,route:Circuit){
+  // Ten-metre grid for comparing the width of two arcs from above.
+  for(let s=-140;s<455;s+=10){
+    const f=route.sample(s)
+    for(let x=-80;x<=80;x+=10){
+      const p=(u:number,v:number)=>at(f,x+u,.018,v)
+      const tint=x===0?sky:0xacbcd1
+      b.quad(p(-.085,-.85),p(.085,-.85),p(.085,.85),p(-.085,.85),tint)
+      b.quad(p(-.85,-.085),p(.85,-.085),p(.85,.085),p(-.85,.085),tint)
+    }
+  }
+  for(const side of [-1,1]){
+    const front=(s:number)=>frontage(route.sample(s),side*113)
+    grandstand(b,signs,front(62))
+    grandstand(b,signs,front(236))
+    pits(b,signs,front(-65))
+    controlTower(b,signs,front(153))
+    for(let s=-160;s<454;s+=12)cone(b,route.sample(s),side*84.3)
+  }
+  balloon(b,-147,51,-335)
+  balloon(b,220,42,-90)
+  const random=seeded(),hill=islandBuilder(b,random)
+  for(let n=0;n<42;n++){
+    const a=n*Math.PI/21
+    hill(250+695*Math.cos(a),-75+777*Math.sin(a),74+random()*82,45+random()*139,0x599d7f,0x5587a1,-1)
+  }
+}
+
+export function trainingScenery(scene:Scene,route:Circuit,bench:TrialPad=false){
+  const b=new Batch(),signs=new Signs()
+  if(bench)b.quad([-960,-.13,-1320],[1450,-.13,-1320],[1450,-.13,1130],[-960,-.13,1130],0x9dcc65)
+  else grounds(b,route)
+  pavement(scene,route,b,bench==='hairpin')
+  const shade=bench?undefined:new Shade()
+  if(bench==='hairpin'){
+    redLine(b,route.sample(160))
+    grandstand(b,signs,frontage(route.sample(130),-26))
+    pits(b,signs,frontage(route.sample(250),-26))
+    balloon(b,69,38,-138)
+  }else if(shade){
+    instructions(b,signs,shade,route)
+    academy(b,signs,shade,route)
+  }else openPad(b,signs,route)
   b.draw(scene)
   signs.finish(scene)
-  shade.finish(scene,seeded())
+  shade?.finish(scene,seeded())
 }

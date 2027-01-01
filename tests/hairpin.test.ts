@@ -85,7 +85,7 @@ test('early recovery after a wall hit requires steering away and cannot farm cha
   for(const side of [-1,1])for(const direction of [-1,1]){
     const d=createDrive({...line,halfWidth:10},'deep',62)
     // Begin close enough that even a full-lock turn strikes the wall.
-    d.offset=side*5
+    d.offset=side*5.5
     d.speed=54
     for(let i=0;i<150 && !d.hit;i++)d.step({...gas,steer:side,drift:true})
     assert.ok(d.hit && d.speed<30)
@@ -124,15 +124,19 @@ for(const id of ['frost','neon'] as const){
   })
 }
 
-test('the harbor turn prompt leaves time to initiate and pull back in deep mode',()=>{
+for(const model of ['R11','R12'] as const)test(model+' harbor turn prompt leaves time to initiate and pull back in deep mode',()=>{
   const t=getCourse('harbor')
-  const d=createDrive(t,'deep')
+  const d=model==='R11'?createLegacyDrive(t,'deep',7,model):createDrive(t,'deep')
   const entry=t.segments.find(seg=>seg.k)!.s+8
-  let counter=0
+  let counter=0,hold=0
   for(let i=0;i<700 && d.s<390;i++){
     if(d.s<entry)d.step(gas)
-    else if(d.s<269)d.step({...gas,drift:true,steer:1})
-    else if(counter++<6)d.step({...gas,drift:true,steer:-1})
+    else if(d.s<269){
+      const drift=model==='R11'?hold%24<15:hold<16
+      d.step({...gas,drift,steer:1})
+      hold++
+    }
+    else if(counter++<(model==='R11'?6:7))d.step({...gas,drift:true,steer:-1})
     else d.step(gas)
     assert.equal(d.hit,0)
   }
@@ -156,12 +160,17 @@ for(const side of [-1,1])for(const scenario of [
   {model:'R6',kph:280,r:61,lead:12,pull:1,trim:9,clearance:7.5},
   {model:'R7',kph:180,r:68,lead:0,pull:-1,trim:10,clearance:3.1},
   {model:'R7',kph:180,r:61,lead:9,pull:1,trim:0,clearance:6},
-  {model:'R7',kph:280,r:61,lead:12,pull:1,trim:9,clearance:7.5}
+  {model:'R7',kph:280,r:61,lead:12,pull:1,trim:9,clearance:7.5},
+  // Full lock now takes a much smaller radius. Releasing Shift for a few
+  // ticks between presses keeps the car on the wider 180 degree turn.
+  {model:'preview',kph:180,r:68,lead:3,pull:-5,trim:0,clearance:3.1,press:15,gap:5},
+  {model:'preview',kph:180,r:61,lead:4,pull:-5,trim:0,clearance:6,press:19,gap:5},
+  {model:'preview',kph:280,r:61,lead:12,pull:-1,trim:0,clearance:7.5,press:21,gap:6}
 ] as const){
   const {model,kph,r,lead,pull,trim,clearance}=scenario
   const regrip=model==='R2' && kph!==0
   const technique=model==='R2' ? (kph?'R2 second press at '+kph+' km/h':'R2 one held drift')
-    : model+' one held Shift at '+kph+' km/h on R'+r
+    : model+(model==='preview'?' feathered Shift at ':' one held Shift at ')+kph+' km/h on R'+r
   test(technique+' through a 180 degree '+(side===1?'right':'left')+' hairpin, then a cut and two sprays',()=>{
     const entry=55,end=entry+Math.PI*r
     const track:Track={length:1000,halfWidth:10,sample(s){
@@ -171,7 +180,7 @@ for(const side of [-1,1])for(const scenario of [
       const a=u/r
       return {x:Math.sin(a)*r,z:(1-Math.cos(a))*r*side,tx:Math.cos(a),tz:side*Math.sin(a)}
     }}
-    const d=model==='R7' ? createDrive(track,'deep',62) : createLegacyDrive(track,'deep',kph?62:7,model)
+    const d=model==='preview'?createDrive(track,'deep',62,model):createLegacyDrive(track,'deep',kph?62:7,model)
     const fast=kph===280
     d.speed=kph?kph/3.6:50
     if(fast)d.nitro=2.25
@@ -179,7 +188,9 @@ for(const side of [-1,1])for(const scenario of [
     for(let i=0;i<600 && d.s<end+25;i++){
       if(d.s<entry-lead)d.step(gas)
       else if(d.s<end-pull && !exit){
-        d.step({...gas,steer:hold>=190 && hold<190+trim ? 0 : side,drift:!regrip || hold<63 || hold>=66})
+        const drift=model==='preview' ? hold%(scenario.press+scenario.gap)<scenario.press
+          : !regrip || hold<63 || hold>=66
+        d.step({...gas,steer:hold>=190 && hold<190+trim ? 0 : side,drift})
         hold++
       }else{
         exit++
@@ -187,16 +198,21 @@ for(const side of [-1,1])for(const scenario of [
       }
       peak=Math.max(peak,side*degrees(d.slipAngle))
       assert.equal(d.hit,0)
+      if(model==='preview'){
+        assert.ok(!d.brushing)
+        assert.ok(d.speed*3.6>(fast?190:160),`speed fell to ${d.speed*3.6} km/h`)
+      }
       assert.ok(Math.abs(d.offset)<clearance) // well clear of both walls
     }
-    if(model==='R7')assert.ok(fast ? peak>46 && peak<53 : peak>52 && peak<57)
+    if(model==='R7'||model==='preview')assert.ok(fast ? peak>46 && peak<53 : peak>52 && peak<57)
     else if(model==='R6')assert.ok(fast ? peak>60 && peak<70 : peak>70 && peak<80)
     else if(model==='R5')assert.ok(peak>80 && peak<90)
     else assert.ok(kph ? Math.abs(peak-180)<.001 : peak>78 && peak<86)
     assert.ok(d.s>end+25)
     const p=track.sample(d.s)
     assert.ok(Math.abs(Math.abs(degrees(Math.atan2(p.tz,p.tx)+d.travelYaw))-180)<2)
-    assert.equal(d.bankCount,regrip?2:1)
+    const presses=model==='preview' ? Math.ceil(hold/(scenario.press+scenario.gap)) : regrip?2:1
+    assert.equal(d.bankCount,presses)
     assert.equal(d.miniCount,2)
     assert.equal(d.switchCount,0)
   })

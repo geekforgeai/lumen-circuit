@@ -128,7 +128,7 @@ for(const model of [...models,'R8','R9'] as const)test(`${model} shallow strikes
   for(const side of [-1,1]){
     const approach=(ticks:number)=>{
       const lane={...road,halfWidth:10}
-      const d=model==='R9'?createDrive(lane,'deep',62):createLegacyDrive(lane,'deep',62,model)
+      const d=createLegacyDrive(lane,'deep',62,model)
       d.speed=50
       run(d,ticks,turn(side))
       const speed=d.speed

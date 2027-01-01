@@ -320,17 +320,20 @@ async function freeCorner(){
   await p.keyboard.down('ArrowRight')
   await p.keyboard.down('ShiftRight')
   const readAngle=async selector=>Number((await p.textContent(selector)).match(/(\d+)°/)?.[1])
-  await step(p,850)
+  await step(p,500)
   const middle=await readAngle('#pop')
   // The body settles while travel keeps rotating. Display both measurements.
   const sweep=async()=>Number((await p.textContent('#pop')).match(/侧滑 \d+° · 已转 (\d+)°/)?.[1])
   const entryArc=await sweep()
-  assert.ok(entryArc>25 && entryArc<45)
-  assert.ok(middle>50 && middle<58,`initial drift ${middle}°`)
-  await step(p,500)
+  // R12 turns the travel direction sooner with less body slip on a wide road.
+  assert.ok(entryArc>=31 && entryArc<=37,`half-second sweep ${entryArc}°`)
+  assert.ok(Number(await p.textContent('#km'))>165)
+  assert.ok(middle>=33 && middle<=39,`initial drift ${middle}°`)
+  await step(p,160)
   const deep=await readAngle('#pop')
-  assert.ok(await sweep()>entryArc+10)
-  assert.ok(deep>47 && deep<=middle && middle-deep<7,`mid drift ${middle}° to ${deep}°`)
+  const gain=await sweep()-entryArc
+  assert.ok(gain>=17 && gain<=23,`160 ms gained ${gain}°`)
+  assert.ok(deep>=30 && deep<=middle && middle-deep<7,`mid drift ${middle}° to ${deep}°`)
   await shot(p,'deep-lock')
   await p.keyboard.up('ShiftRight')
   await p.keyboard.up('ArrowRight')
@@ -914,7 +917,7 @@ async function compactDrill(touch){
   await p.locator('#school.padDrill').waitFor()
   assert.match(await p.textContent('#schoolCar'),/雪鸮 62.*大角度/)
   for(const inside of [true,false]){
-    const speed=inside?95:110
+    const speed=inside?160:140
     await activate('#school [data-speed="'+speed+'"]')
     await freezeAtCountdown(p)
     await activate('#beginDrill')
@@ -932,11 +935,14 @@ async function compactDrill(touch){
     await p.evaluate(()=>{
       for(let i=0;i<14 && document.querySelector('#count').textContent!=='GO!';i++)window.tick(200,200)
     })
-    await step(p,inside?1001:1251)
-    assert.match(await p.textContent('#tip'),inside?/沿标线控角/:/松漂/)
+    // Stay on the same lock for each entry. The wide route needs more time
+    // to go around the island before the countersteering cue.
+    await step(p,inside?1001:1851)
+    assert.match(await p.textContent('#tip'),inside?/沿标线控角/:/准备松漂/)
     await step(p,inside?166:100)
     assert.match(await p.textContent('#tip'),/松漂/)
-    await step(p,inside?184:83)
+    await step(p,inside?184:116)
+    assert.match(await p.textContent('#tip'),/^松漂/)
     if(touch){
       await send('touchEnd',[])
       await send('touchStart',[await pad('ArrowRight',3)])
@@ -950,7 +956,7 @@ async function compactDrill(touch){
     else await p.keyboard.up('ArrowRight')
     await step(p,210)
     await shot(p,'compact-'+suffix+(inside?'-inner':'-outer'))
-    await step(p,1550)
+    await step(p,inside?1550:1900)
     if(!touch)await p.keyboard.up('ArrowUp')
     assert.equal(await p.textContent('#heading'),'无碰撞通过')
     assert.match(await p.textContent('#content'),inside?/3\.2 米窄道/:/外线/)
@@ -1160,20 +1166,35 @@ async function training(touch){
     for(let i=0;i<22 && document.querySelector('#watch').disabled;i++)window.tick(200,200)
   })
   const gridTime=Number((await p.textContent('#time')).split(':')[1])
-  await step(p,3230-gridTime*1000)
+  // Set up on the outside using the same taps on touch and keyboard.
+  // The higher mid-corner speed requires space across the road.
+  const trim=async key=>{
+    if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchStart',
+      touchPoints:[await centre(p,'#touch [data-key="'+key+'"]',1)]})
+    else await p.keyboard.down(key)
+    await step(p,1000/6)
+    if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    else await p.keyboard.up(key)
+  }
+  await step(p,580-gridTime*1000)
+  await trim('ArrowLeft')
+  await step(p,1620-1000/6)
+  await trim('ArrowRight')
+  await step(p,1200-1000/6)
   await steer(true)
-  await step(p,510)
+  // The R12 line tightens sooner, so lift before crossing the straight.
+  await step(p,180)
   const angle=async()=>parseInt(await p.innerText('#slipRead'))
   const firstAngle=await angle()
-  assert.ok(firstAngle>45 && firstAngle<56,`entry ${firstAngle}°`)
-  await step(p,540)
+  assert.ok(firstAngle>18 && firstAngle<27,`entry ${firstAngle}°`)
+  await step(p,150)
   const beyond=await angle()
-  assert.ok(beyond>firstAngle && beyond<58,`drift ${firstAngle}° to ${beyond}°`)
-  await step(p,730)
+  assert.ok(beyond>firstAngle+10 && beyond<43,`drift ${firstAngle}° to ${beyond}°`)
+  await step(p,145)
   const atApex=await angle()
   const arc=async()=>Number((await p.innerText('#arcRead')).match(/\d+/)?.[0])
   const swept=await arc()
-  assert.ok(atApex>36 && atApex<beyond && swept>55 && swept<120,`apex ${atApex}° path ${swept}°`)
+  assert.ok(atApex>32 && atApex<beyond && swept>26 && swept<35,`apex ${atApex}° path ${swept}°`)
   await shot(p,'pivot-'+suffix)
   // Release just the drift key, keeping the original steering direction.
   if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[points[1]]})
@@ -1185,9 +1206,14 @@ async function training(touch){
     assert.equal(await p.locator('#touch [data-key="ArrowRight"].down').count(),1)
     await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points})
   }else await p.keyboard.down('ShiftRight')
-  await step(p,250)
+  await step(p,165)
   const resumed=await angle()
-  assert.ok(resumed>26 && resumed<atApex && await arc()>swept,`resumed at ${resumed}° from ${atApex}°`)
+  assert.ok(resumed>coastAngle && resumed<44 && await arc()>swept+22,`resumed at ${resumed}° from ${atApex}°`)
+  // After regrip the actual path should keep turning, without a rebound.
+  const regrip=await arc()
+  await step(p,130)
+  const gain=await arc()-regrip
+  assert.ok(gain>=14 && gain<=18,`130 ms gained ${gain}°`)
   await steer(false)
   // Reverse on the same held drift. The touch path moves a single thumb,
   // keeping the other finger down; the keyboard path uses right Shift.
@@ -1243,7 +1269,37 @@ async function training(touch){
   await p.close()
   console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
 }
+async function narrowTrial(touch){
+  const p=await open(touch)
+  await p.goto(url+'?hairpin#drive-frost')
+  await p.locator('#choices button:has-text("开始试驾")').waitFor()
+  assert.match(await p.textContent('#content'),/雪鸮 62.*大角度/s)
+  const activate=selector=>touch?p.tap(selector):p.click(selector)
+  await activate('#choices button:has-text("开始试驾")')
+  await activate('#speedBench button:text-is("200")')
+  await freezeRace(p)
+  assert.equal(Number(await p.textContent('#km')),200)
+  if(touch){
+    const session=await p.context().newCDPSession(p)
+    const touchPoints=[]
+    for(const key of ['ArrowRight','ShiftLeft']){
+      touchPoints.push(await centre(p,'#touch [data-key="'+key+'"]',touchPoints.length+1))
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints})
+    }
+  }else{
+    await p.keyboard.down('ArrowRight')
+    await p.keyboard.down('ShiftRight')
+  }
+  await step(p,1100)
+  const result=await p.innerText('#speedBench')
+  assert.match(result,/掉头 0\.8\d s/)
+  assert.match(result,/最低 15\d km\/h/)
+  assert.doesNotMatch(result,/碰壁|轻擦/)
+  await p.close()
+  console.log((touch?'touch':'desktop')+' 12 m trial verified',result.split('\n').slice(-2))
+}
 async function allTraining(touch){
+  await narrowTrial(touch)
   await training(touch)
   await compactDrill(touch)
   await redDrill(touch)

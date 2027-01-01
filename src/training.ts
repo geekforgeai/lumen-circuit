@@ -8,7 +8,7 @@ import { TrainingReplay, type TrainingFrame, type ReplayRate } from './training-
 const drills=[
   {name:'入弯练习',tag:'90°',s:0,end:340,tip:'沿直道加速，到起漂牌时向右漂。临近出口，提前反打拉回车头。'},
   {name:'连续换向',tag:'S 弯',s:340,end:750,tip:'先左漂，保持漂移键，向右反打约 0.2 秒。入右弯时用短松方向调整线路。'},
-  {name:'发夹弯',tag:'180°',s:750,end:1210,tip:'持续右漂让路线收紧。贴近内侧时短松方向，出弯前向左反打。'},
+  {name:'发夹弯',tag:'180°',s:750,end:1210,tip:'短松方向走宽弧，持续右漂收紧路线。出弯前向左反打。'},
   {name:'出弯双喷',tag:'冲刺',s:1170,end:1698,tip:'左漂蓄满双喷，反打拉正后松漂。回按两次油门，手机点两次小喷。'},
   {name:'紧凑发夹弯',tag:'3.2 m',s:0,end:0,tip:'大角度专练，右进左出。'},
   {name:'红线掉头',tag:'贴墙',s:0,end:0,tip:'左进右出，沿红线贴墙掉头。'}
@@ -95,7 +95,7 @@ export function selectDrill(car:string,handling:string,start:(choice:Drill)=>voi
       ? '倒计时同时按住右转和漂移。'
       : '直穿左侧窄道，看到「右漂」同时按住右转和漂移。')+'看到「松漂」松开两键，轻点左转。全程不刹车。'
     else if(pad)el('lesson').textContent=spot===entries[2]
-      ? '从 90 米外起步，自行选线刹车。橙线穿窄道，蓝线绕岛外侧。'
+      ? '从 90 米外起步，自行选线控速。橙线穿窄道，蓝线绕岛外侧。'
       : '倒计时按住油门、左转和漂移。'+(spot===entries[0]?'贴橙线绕过中墙，短按右转拉正，穿过窄道。':'沿蓝线从岛外绕行，出口前松漂，轻点右转拉正。')
     speeds.forEach((b,i)=>{
       b.hidden=pad&&!options[i]

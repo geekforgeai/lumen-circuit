@@ -7,7 +7,7 @@ import {dispatch} from '../server/directory.mjs'
 import {exchange} from '../server/makers-store.mjs'
 import {handle} from '../server/makers.mjs'
 import {tracks} from '../src/catalog.ts'
-import {createDrive} from '../src/drive.ts'
+import {createDrive,createLegacyDrive} from '../src/drive.ts'
 import {weeklyChallenge} from '../src/rank.ts'
 import {createRankRecorder} from '../src/rank-replay.ts'
 import {getCourse} from '../src/track-layout.ts'
@@ -23,9 +23,10 @@ const rank=(n,action='list',extra={})=>({
   op:'rank',key:key(n),action,course:'bridge',kind:'manual',...extra
 })
 
-function lap(profile='deep',wait=0){
+function lap(profile='deep',wait=0,version='R12'){
   const car=62,track=getCourse('bridge')
-  const drive=createDrive(track,profile,car),next=createLapDriver(track)
+  const drive=version==='R11'?createLegacyDrive(track,profile,car,'R11'):createDrive(track,profile,car)
+  const next=createLapDriver(track)
   const recorder=createRankRecorder()
   for(let tick=0;tick<36000&&drive.lap===1;tick++){
     const input=tick<wait?{throttle:false,brake:false,steer:0,drift:false,nitro:false}:next(drive)
@@ -33,8 +34,10 @@ function lap(profile='deep',wait=0){
     drive.step(input)
   }
   const tape=recorder.finish()
-  assert.ok(tape&&drive.lastLap>0)
-  return {car,profile,tape,time:drive.lastLap}
+  assert.ok(tape?.startsWith('R12')&&drive.lastLap>0)
+  // Both formats use the same commands. Only the simulation selected by
+  // the prefix changes for an older client.
+  return {car,profile,tape:tape.replace(/^R12/,version),time:drive.lastLap}
 }
 const fast=lap(),slow=lap('deep',120)
 function local(count=2){
@@ -163,6 +166,19 @@ function cloud(){
   return {files,ops,store,send:body=>exchange(store,body,courses)}
 }
 
+test('Makers keeps R11 and R12 times and ghost inputs on the same board',async()=>{
+  const {send}=cloud()
+  const a=(await send(social(1))).me.uid
+  const b=(await send(social(2))).me.uid
+  const legacy=lap('deep',0,'R11')
+  assert.equal((await send(rank(1,'submit',{...legacy,time:1}))).me.time,legacy.time)
+  const board=await send(rank(2,'submit',{...fast,time:1}))
+  assert.equal(board.rows.length,2)
+  assert.equal(board.me.time,fast.time)
+  assert.equal((await send(rank(2,'ghost',{target:a}))).tape,legacy.tape)
+  assert.equal((await send(rank(1,'ghost',{target:b}))).tape,fast.tape)
+})
+
 test('invalid uploads use no Blob operations, and replay throttling never disables list or remove',async()=>{
   const {ops,send}=cloud()
   for(const change of [{key:null},{kind:'assist'},{profile:'assist'},{car:0},{course:'../other'},
@@ -212,6 +228,7 @@ test('only rank submissions receive the larger byte budget on Node and Makers',a
   const origin='https://race.example.com'
   for(const body of [social(1),rank(1),rank(1,'remove'),rank(1,'submit',{...fast,tape:'R1'+'A'.repeat(11997)}),
     rank(1,'submit',{...fast,tape:'R10'+'A'.repeat(11997)}),rank(1,'submit',{...fast,tape:'R11'+'A'.repeat(11997)}),
+    rank(1,'submit',{...fast,tape:'R12'+'A'.repeat(11997)}),
     rank(1,'submit',{...fast,tape:'R1'+'A'.repeat(13000)})]){
     const input={method:'POST',body:JSON.stringify({...body,padding:'x'.repeat(body.action==='submit'?0:2048)}),headers:{Origin:origin}}
     const status=body.action==='submit'&&body.tape.length<=12000?200:413

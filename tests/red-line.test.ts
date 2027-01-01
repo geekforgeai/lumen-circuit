@@ -12,8 +12,8 @@ const right={...gas,steer:1,drift:true}
 const plane:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
 const deg=180/Math.PI
 
-function arc(speed:number,steer=1,previous=false){
-  const d=previous ? createLegacyDrive(plane,'deep',62,'R7') : createDrive(plane,'deep',62)
+function arc(speed:number,steer=1,physics:'R7'|'R8'='R8'){
+  const d=createLegacyDrive(plane,'deep',62,physics)
   d.practiceGrid(2000,speed)
   let peak=0,ticks=0,forward=0
   while(d.travelYaw*steer*deg<179.95 && ticks<200){
@@ -28,16 +28,16 @@ function arc(speed:number,steer=1,previous=false){
   return {width:d.offset*steer,peak,ticks,forward}
 }
 
-test('the 60 km/h pivot bends travel earlier on an empty plane with less body lead, in either direction',()=>{
+test('R8 bends a 60 km/h pivot earlier than R7 with less body lead in either direction',()=>{
   for(const dir of [-1,1]){
-    const old=arc(60,dir,true),now=arc(60,dir)
+    const old=arc(60,dir,'R7'),now=arc(60,dir,'R8')
     assert.ok(now.width>4 && now.width<4.6 && old.width>11)
     assert.ok(now.peak>24 && now.peak<30 && old.peak>50)
     assert.ok(now.forward>4 && now.ticks>45 && now.ticks<old.ticks*.55)
   }
 })
 
-test('the turn gradually opens with entry speed through the transition to normal grip',()=>{
+test('R8 gradually opens the turn with entry speed through the transition to normal grip',()=>{
   let width=arc(60).width
   for(let k=61;k<=90;k++){
     const next=arc(k).width
@@ -61,9 +61,9 @@ test('R8 leaves high-speed entries and the other handling profiles unchanged',()
   }
 })
 
-test('lifting Shift retains momentum, neutral unwinds gently, countersteer trims it without snapping',()=>{
+test('R8 retains momentum on a Shift lift and trims it on countersteer at 60 km/h',()=>{
   const drive=(steer:number)=>{
-    const d=createDrive(plane,'deep',62)
+    const d=createLegacyDrive(plane,'deep',62,'R8')
     d.practiceGrid(2000,60)
     for(let i=0;i<18;i++)d.step(right)
     assert.ok(d.travelYaw*deg>83 && d.travelYaw*deg<91)

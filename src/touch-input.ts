@@ -55,10 +55,10 @@ export function createTouchInput(race:HTMLElement, enabled:()=>boolean, press:(a
   race.addEventListener('touchstart',e=>{
     // Prevent a fast slide from becoming a native fling, which can consume
     // the next tap on Pause. Driving input itself uses pointer events.
-    if(enabled() && !(e.target as Element).closest('#centerControls'))e.preventDefault()
+    if(enabled() && !(e.target as Element).closest('#centerControls, #speedBench'))e.preventDefault()
   },{passive:false})
   race.addEventListener('pointerdown',e=>{
-    if(!enabled() || e.button!==0 || (e.target as Element).closest('#centerControls'))return
+    if(!enabled() || e.button!==0 || (e.target as Element).closest('#centerControls, #speedBench'))return
     if(e.pointerType!=='touch' && !(e.target as Element).closest('#touch'))return
     e.preventDefault()
     // Some WebViews recycle a contact after suppressing the final up.

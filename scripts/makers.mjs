@@ -74,7 +74,7 @@ if(process.env.LUMEN_GOBE_ZIP){
   const matches=Object.keys(assets).filter(k=>/(^|\/)GOBE\.js$/.test(k)&&!k.startsWith('__MACOSX/'))
   assert.equal(matches.length,1,'Expected a single GOBE.js')
   // The simulator cannot catch differences such as synchronous SDK sends.
-  // Type-check the adapter against the exact archive without extracting it.
+  // Only the declarations are staged for the temporary type check.
   const declarations=assets[matches[0].replace(/\.js$/,'.d.ts')]
   assert.ok(declarations,'Missing GOBE type declarations')
   await verifySDK(new TextDecoder().decode(declarations))
@@ -99,20 +99,26 @@ console.log('Makers · '+files['index.html'].length+' B index · '+textures+' te
   Object.keys(files).filter(k=>!media[k]).join(', ')+' · '+(bytes.length/1048576).toFixed(2)+' MB')
 
 async function verifySDK(declarations){
-  const {default:ts}=await import('typescript')
+  const {execFileSync}=await import('node:child_process')
+  const {mkdir,mkdtemp,rm,rmdir}=await import('node:fs/promises')
   const {resolve}=await import('node:path')
-  const adapter=resolve('src/gobe-link.ts'),sdk=resolve('src/GOBE.d.ts')
-  const config=ts.readConfigFile('tsconfig.json',ts.sys.readFile)
-  const {options}=ts.parseJsonConfigFileContent(config.config,ts.sys,process.cwd())
-  const host=ts.createCompilerHost(options)
-  const {readFile,fileExists}=host
-  host.fileExists=file=>resolve(file)===sdk||fileExists(file)
-  host.readFile=file=>{
-    if(resolve(file)===sdk)return declarations
-    const source=readFile(file)
-    return resolve(file)===adapter?source+'\nimport * as vendor from "./GOBE"\nconst sdkContract: SDK = vendor\n':source
+  const {fileURLToPath}=await import('node:url')
+  const tsc=fileURLToPath(new URL('./bin/tsc',import.meta.resolve('typescript/package.json')))
+  const source=await readFile('src/gobe-link.ts','utf8')
+  await mkdir('.review',{recursive:true})
+  const dir=await mkdtemp(resolve('.review/gobe-check-'))
+  const adapter=resolve(dir,'gobe-link.ts'),sdk=resolve(dir,'GOBE.d.ts'),config=resolve(dir,'tsconfig.json')
+  try{
+    // rootDirs lets the isolated adapter resolve its usual source imports.
+    await writeFile(sdk,declarations)
+    await writeFile(adapter,source+'\nimport * as vendor from "./GOBE"\nconst sdkContract: SDK = vendor\n')
+    await writeFile(config,JSON.stringify({
+      extends:resolve('tsconfig.json'),include:[],files:[adapter,sdk],
+      compilerOptions:{rootDir:resolve('.'),rootDirs:[dir,resolve('src')]}
+    }))
+    execFileSync(process.execPath,[tsc,'--project',config,'--noEmit'],{stdio:'inherit',windowsHide:true})
+  }finally{
+    for(const file of [config,adapter,sdk])await rm(file,{force:true})
+    await rmdir(dir)
   }
-  const program=ts.createProgram([adapter,sdk],options,host)
-  const issues=ts.getPreEmitDiagnostics(program)
-  if(issues.length)throw Error(ts.formatDiagnostics(issues,host))
 }

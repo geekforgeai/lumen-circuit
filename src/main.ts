@@ -45,6 +45,8 @@ import {createRaceFilm} from './race-film'
 import { insidePassage } from './course-aurora'
 import { impactStrength } from './chase-motion'
 import { RenderBudget } from './render-budget'
+import {createSpeedBench,trialTip} from './speed-bench'
+import type {TrialPad} from './training-course'
 import { steppingPad } from './test-drive'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish' | 'replay'
@@ -68,6 +70,8 @@ let race:ReturnType<typeof createRace>|undefined
 // write trial scores or ghosts. The production build excludes this import.
 let roadTest:ReturnType<typeof import('../tests/roadTest').roadTest>|undefined
 let localDrive:'live'|'step'|undefined
+let benchOn:TrialPad=false,benchWaiting=false,chosenSpeed=240
+let bench:ReturnType<typeof createSpeedBench>|undefined
 let stepPad:ReturnType<typeof steppingPad>|undefined
 let recording:ReturnType<typeof createRecorder>|undefined
 let ghost:GhostRun|null=null
@@ -663,6 +667,8 @@ function garage(){showGarage('garage')}
 function showGarage(screen:'garage'|'other'){
   if(localDrive)hud?.controls()
   localDrive=undefined
+  clearBench()
+  benchOn=false
   stepPad?.close();stepPad=undefined
   resetSpectator()
   film.skip()
@@ -806,12 +812,13 @@ async function prepareWorld(course:CourseId|'practice',online=false,compact:bool
   const kit=challenge?.mode==='rank'&&challenge.initial.kind==='weekly'?stock:currentKit()
   // Traffic caches the mesh for each seat. Reuse the one current scene only
   // on an identical grid. Never carry a ranked ghost or online fleet offline.
-  const grid=online?JSON.stringify(rooms.roster.map(p=>[p.id,p.car,p.paint,kitId(p.kit)])):''
+  const training=course==='practice' && localDrive==='live' && benchOn
+  const grid=online?JSON.stringify(rooms.roster.map(p=>[p.id,p.car,p.paint,kitId(p.kit)])):training?'bench-'+training:''
   if(challenge || grid!==worldGrid || !world || world.course!==course || world.compact!==compact || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
     (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,car.id,paint,kit,display.rain,!online,compact)
+    world=await createWorld(canvas,course,car.id,paint,kit,display.rain,!online,compact,training)
     worldGrid=challenge?'challenge':grid
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(challenge?.choice??chosen).course)
   }else world.resize()
@@ -852,6 +859,7 @@ function review(){
   hide()
   audio.silence()
   countText.textContent=''
+  bench?.show(false)
   studio.open()
   last=performance.now()
   drawReview(0)
@@ -862,6 +870,8 @@ function drawReview(dt:number,resized=false){
   const prev=reel.time
   reel.update(dt)
   const {frame,overhead,reset}=studio!.render()
+  if(benchOn==='hairpin')el('gapRead').textContent='偏移 '+frame.offset.toFixed(1)+'m'
+  else if(benchOn)el('gapRead').textContent='横移 '+Math.abs(frame.offset).toFixed(1)+'m'+(overhead?' · 10m/格':'')
   if(!resized&&!reset&&prev===reel.time)return
   if(reset)world!.resetView()
   hud!.playback(frame)
@@ -871,6 +881,7 @@ function drawReview(dt:number,resized=false){
 
 function exitReview(){
   if(mode!=='replay' || !world || !studio)return
+  bench?.show(true)
   studio.close()
   studio.reel.seek(studio.reel.duration)
   clear()
@@ -893,7 +904,7 @@ async function start(drill?:Drill){
   preview.stop()
   social.screen('racing')
   mode='loading';clear();hide();unlockAudio();audio.silence()
-  el('loadingCourse').textContent=drill?'漂移训练场':(challenge?.choice??chosen).course.name
+  el('loadingCourse').textContent=benchOn==='hairpin'?'极限窄弯':benchOn?'开阔试驾场':drill?'漂移训练场':(challenge?.choice??chosen).course.name
   el('wait').classList.remove('racers')
   el('loadingStatus').textContent='正在准备赛道…'
   el('wait').hidden=false
@@ -928,7 +939,7 @@ async function start(drill?:Drill){
       if(document.hidden||portrait.matches)pause()
       return
     }
-    const {track,drive}=await prepareWorld(chosen.course.id)
+    const {track,drive}=await prepareWorld(benchOn?'practice':chosen.course.id)
     race=sprint?createRace(track,drive,selected,Math.floor(Math.random()*1000)):undefined
     roadTest=undefined
     if(import.meta.env.DEV && !sprint && !chosen.scope && profile==='sport'){
@@ -938,7 +949,7 @@ async function start(drill?:Drill){
     const slot=profile==='deep'?'deep':profile==='sport'?'tech':'techAssist'
     recording=sprint||roadTest||localDrive?undefined:createRecorder(track,slot)
     if(!sprint && !roadTest){
-      const reel=previous&&!previous.drill?previous.reel:new TrainingReplay(track.length)
+      const reel=!localDrive&&previous&&!previous.drill?previous.reel:new TrainingReplay(track.length)
       reel.restart()
       reel.record(drive,resting)
       studio=createStudio(reel,undefined,exitReview,track.shortcut)
@@ -961,6 +972,7 @@ async function start(drill?:Drill){
     recording?.capture(drive)
     el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
     beginCountdown(3)
+    if(benchOn)armBench(chosenSpeed)
     if(race&&display.film&&!display.economy&&!portrait.matches)film.begin()
     if(document.hidden || matchMedia('(orientation:portrait)').matches)pause()
   }catch(error){
@@ -1037,7 +1049,8 @@ function drawPaused(){
     el('panel').className='pausing'
     return
   }
-  const title=race?'竞速 · '+levels[selected]+'　第 '+d.lap+' / 3 圈':chosen.course.name+'　/　单圈计时'
+  const title=race?'竞速 · '+levels[selected]+'　第 '+d.lap+' / 3 圈':
+    localDrive?trialName()+'　/　试驾':chosen.course.name+'　/　单圈计时'
   const rank=race?race.standings().findIndex(r=>!r.id)+1:0
   const info=rank?'当前第 '+rank+' 名':'本圈进度'
   const choices:Choice[]=[['继续比赛',resume],['重新开始',start],['回大厅',garage],
@@ -1046,7 +1059,7 @@ function drawPaused(){
   if(studio?.reel.ready)choices.push(['慢动作回放',review])
   panel('暂停比赛',row(title,clock((race?.racers[0].total||0)+d.elapsed))+
     row('驾驶手感',handlingLabel()+'　·　'+(autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷 '+keyLabel('throttle',true)))+
-    row(info,Math.floor(100*d.progress)+'%')+
+    (benchOn?row('起步速度',chosenSpeed+' km/h'):row(info,Math.floor(100*d.progress)+'%'))+
     '<p>'+(localDrive?'试驾自动油门，不计成绩。':race?'复位保留计时和已通过的检查点。':ghost?'最佳幽灵　'+clock(ghost.time)+'　·　幽灵不会碰撞':'跑完首个计时圈后，即可挑战自己的幽灵车。')+'</p>',
     choices,resume)
   el('panel').className='pausing'
@@ -1137,7 +1150,7 @@ function finish(){
   if(challenge){void finishRank(challenge,d.lastLap);return}
   if(localDrive){
     stepPad?.close()
-    panel('试驾完成 · 不计成绩',row(chosen.course.name,chosen.label+' · '+handlingLabel())+
+    panel('试驾完成 · 不计成绩',row(trialName(),chosen.label+' · '+handlingLabel())+
       row('单圈用时',clock(d.lastLap))+(stepPad?.report()??''),
       [['再跑一圈',start],['返回大厅',garage],['慢动作回放',review]],garage)
     return
@@ -1188,7 +1201,69 @@ function finish(){
   startShot(d.lastLap,previous)
   if(shotTime===undefined)holdFinish()
 }
+function clearBench(){
+  benchWaiting=false
+  bench?.dispose()
+  bench=undefined
+}
+function trialName(){
+  return benchOn==='hairpin'?'极限窄弯 · 12 米':benchOn?'开阔试驾场':chosen.course.name
+}
+function armBench(v:number){
+  if(!benchOn||localDrive!=='live'||!world||!['drive','count'].includes(mode))return
+  if(v!==chosenSpeed)studio?.reel.clear()
+  else studio?.reel.restart()
+  chosenSpeed=v
+  benchWaiting=true
+  clear()
+  world.reset(()=>world!.drive.practiceGrid(160,v))
+  studio?.reel.record(world.drive,resting)
+  remaining=0
+  count=-1
+  mode='drive';syncMusic()
+  last=performance.now()
+  countText.textContent=''
+  bench??=createSpeedBench(el('race'),benchOn,touch,armBench,switchTrial)
+  bench.reset(v)
+  syncRace(true)
+  world.render(0)
+}
+function switchTrial(key:string){
+  if(!world||localDrive!=='live'||(mode!=='drive'&&mode!=='count'))return
+  const wide=key==='4'?'hairpin':key==='2'
+  const course=wide===true?chosen.course.id:key==='3'?'neon':'frost'
+  if(benchOn!==wide || course!==chosen.course.id){
+    benchOn=wide
+    clearBench()
+    chosenSpeed=240
+    if(course!==chosen.course.id){
+      chosen=selection({course,car:62,paint:builds[62]?.paint})
+      updateLobby()
+    }
+    // Retain the proper route on refresh without loading the whole bundle again.
+    const url=new URL(location.href)
+    url.searchParams.delete('hairpin')
+    url.searchParams.delete('speeds')
+    if(wide)url.searchParams.set(wide==='hairpin'?'hairpin':'speeds','1')
+    url.hash='drive-'+course
+    history.replaceState(history.state,'',url)
+    void start()
+  }else if(wide)armBench(chosenSpeed)
+  else if(mode==='drive'){
+    clear()
+    world.reset()
+    studio?.reel.restart()
+    studio?.reel.record(world.drive,resting)
+    remaining=0
+    count=-1
+    countText.textContent=''
+    last=performance.now()
+    syncRace(true)
+  }
+}
+
 function respawn(){
+  if(bench && mode==='drive'){armBench(chosenSpeed);return}
   if(mode==='drive'&&!challenge&&!stepPad){
     if(world?.drive.compact){retryDrill();return}
     if(!rooms.race)take?.reset()
@@ -1239,6 +1314,11 @@ window.addEventListener('keydown',e=>{
   if(mode==='garage'&&e.code==='KeyT'&&!e.repeat){e.preventDefault();trial();return}
   if(mode!=='drive'&&mode!=='count')return
   if(watching!==undefined&&action!=='pause')return
+  if(!action && localDrive==='live' && /^Digit[1234]$/.test(code)){
+    if(!e.repeat)switchTrial(code.slice(-1))
+    e.preventDefault()
+    return
+  }
   // A host that only reports the modifier on steering events may omit
   // Shift keyup too. A repeat with no modifier ends that inferred hold.
   if(!e.shiftKey && !code.startsWith('Shift'))keys.delete('Shift')
@@ -1417,10 +1497,15 @@ function frame(now:number){
     while(!live && remaining>=1/60){
       remaining-=1/60
       const current=readInput()
+      if(benchWaiting){
+        if(!current.steer||!current.drift)continue
+        benchWaiting=false
+      }
       if(race)race.step(current)
       else {
         if(challenge?.mode==='rank')challenge.recorder.capture(current)
         d.step(roadTest?.input(d,current)??current)
+        bench?.sample(d,world.track,current)
         roadTest?.sample(d)
         recording?.capture(d)
         if(studio){
@@ -1461,6 +1546,8 @@ function openInvitation(){
   // Public shortcuts only start a real-time, unranked trial. Keep the
   // stop-between-inputs instrument panel local to offline testing.
   if(drive && (!drive[2]||location.protocol==='file:'||['127.0.0.1','localhost','[::1]'].includes(location.hostname))){
+    const params=new URLSearchParams(location.search)
+    benchOn=!drive[2] && (params.has('hairpin')?'hairpin':params.has('speeds'))
     const course=drive[1]==='neon'?'neon':'frost'
     chosen=selection({course,car:62,paint:builds[62]?.paint})
     sprint=false
@@ -1469,8 +1556,8 @@ function openInvitation(){
     if(drive[2]){
       localDrive='step'
       void start()
-    }else panel('单圈试驾',row(chosen.course.name,chosen.label+' · '+handlingLabel())+
-      '<p>自动油门已开启，试驾不计成绩。</p>',
+    }else panel(benchOn?'连续漂移 · 不计成绩':'单圈试驾',row(trialName(),chosen.label+' · '+handlingLabel())+
+      trialTip(benchOn,touch),
       [['开始试驾',()=>{localDrive='live';void start()}],['返回大厅',garage]],garage)
   }
   else if(location.hash==='#compact'||location.hash==='#redline'){

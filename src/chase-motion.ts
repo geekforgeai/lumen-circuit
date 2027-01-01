@@ -49,7 +49,7 @@ export class ChaseMotion {
   boost=0
 
   reset(){this.started=false}
-  update(dt:number,q:Input,tangent:number,slip:number,reduced:boolean,deep=q.profile==='deep'){
+  update(dt:number,q:Input,tangent:number,slip:number,reduced:boolean,deep=q.profile==='deep',holdTrial=false){
     // A paused redraw must not behave like a seek. Discontinuous moves
     // explicitly reset the camera before the next update.
     if(!dt&&this.started)return
@@ -76,10 +76,13 @@ export class ChaseMotion {
       // heading and travel may have wrapped independently across ±π.
       const body=tangent-q.heading
       const slipToPath=angleGap(body,direct)
-      // Leave 86% of a normal slide visible. A soft knee lets the eye
-      // catch up with an extreme slide before it can reveal the grille.
-      const side=.86*Math.abs(slipToPath)
-      const visible=side<=.50?side:.50+.075*Math.tanh((side-.50)/.075)
+      // In the hold trial, let the eye follow more of the nose from
+      // turn-in. Normal slides stay below the knee, avoiding a second
+      // sudden camera rotation just as the path starts to tighten.
+      const side=(holdTrial ? .57 : .86)*Math.abs(slipToPath)
+      const knee=holdTrial ? .46 : .50
+      const tail=holdTrial ? .115 : .075
+      const visible=side<=knee?side:knee+tail*Math.tanh((side-knee)/tail)
       const orbit=body+Math.sign(slipToPath)*Math.min(visible,Math.PI-Math.abs(slipToPath))
       // Damp small corrections without accumulating a whole corner of
       // tracking delay. Even at 30 Hz, lag stays below two degrees.

@@ -32,7 +32,7 @@ for(const id of ['cape','port','bridge','sakura','citrus','bazaar','frost','neon
 
   test(id+' keeps clear of nonadjacent sections and wraps its height profile',()=>{
     const {length,height,sample,halfWidth}=track
-    const path=[]
+    const path:{x:number,z:number,s:number}[]=[]
     let low=Infinity, high=-Infinity
     for(let s=0;s<length;s+=7){
       const p=sample(s)

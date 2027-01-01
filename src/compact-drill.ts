@@ -7,8 +7,8 @@ import type { TrainingFrame } from './training-replay.ts'
 export const COMPACT_DRILL=4
 export const RED_DRILL=5
 export const entries=[
-  {name:'内线',speed:95,x:12.1,f:-6},
-  {name:'外线',speed:110,x:14.5,f:7},
+  {name:'内线',speed:160,x:8.8,f:-16.2},
+  {name:'外线',speed:140,x:14.5,f:-3.9},
   {name:'自由',speed:180,x:COMPACT.startX,f:COMPACT.startF}
 ]
 export const redEntries=[
@@ -45,6 +45,29 @@ export function redRunSummary(frames:readonly RedSample[]){
 
 // Shared by the diagram and road paint only. The car is never steered
 // towards the guide. Positive canvas Y points back along the exit.
+// Each pair of curves follows a measured Snow Owl run from the marker
+// through the apex to the straight. The two curves meet horizontally.
+type Cubic=readonly [number,number,number,number,number,number]
+type GuideBend={start:typeof entries[number],into:Cubic,out:Cubic}
+export const compactBends:readonly GuideBend[]=[
+  {
+    start:entries[0],
+    into:[8.8,6.46,7.88,-6.96,2.11,-6.96],
+    out:[-2.38,-6.96,-2.1,.89,-2.1,3.95]
+  },{
+    start:entries[1],
+    into:[14.5,-14.53,9.37,-27.84,-2.4,-27.84],
+    out:[-10.11,-27.84,-13.33,-21.37,-13.33,-14.88]
+  }
+]
+
+export function guidePath({start,into,out}:GuideBend,approach=34,finish=34,
+  project=(x:number,y:number)=>[x,y]){
+  const p=(x:number,y:number)=>project(x,y).join(' ')
+  const curve=([a,b,c,d,e,f]:Cubic)=>`C${p(a,b)} ${p(c,d)} ${p(e,f)}`
+  return `M${p(start.x,approach)}L${p(start.x,-start.f)}${curve(into)}${curve(out)}L${p(out[4],finish)}`
+}
+
 const startX=redEntries[0].x
 const exitX=(COMPACT.dividerRadius+COMPACT.halfCar+COMPACT.redMaxX)/2
 export const redBend={
@@ -61,10 +84,10 @@ export const padMap=`
     <path d="M0 0V35" stroke="#cde9ff" stroke-width="1"/>
     <path d="M-4.35 4V24" stroke="#ffb65c" stroke-width="1.3"/>
     <g id="classicPaths">
-    <path d="M14.5 34V-11.2C14.5-21.2 8-27.82 0-27.82C-7.55-27.82-13.26-22.2-13.26-14.2V34" stroke="#48eeff" stroke-width="1.15"/>
-    <path d="M12.1 34V2.2C12.1-3.55 9.05-6.98 5.09-6.98C.9-6.98-2.1-4-2.1 3V34" stroke="#ffb34b" stroke-width="1" stroke-dasharray="1.8 1.3"/>
-    <path d="M-17 26l2 3 2-3M13 5l2-3 2 3" stroke="#48eeff" stroke-width="1.15"/>
-    <path d="M-3.7 27l1.6 2.5 1.6-2.5M10 8l1.5-2.5L13 8" stroke="#ffb34b" stroke-width="1"/>
+    <path d="${guidePath(compactBends[1])}" stroke="#48eeff" stroke-width="1.15"/>
+    <path d="${guidePath(compactBends[0])}" stroke="#ffb34b" stroke-width="1" stroke-dasharray="1.8 1.3"/>
+    <path d="M-15.33 26l2 3 2-3M12.5 15l2-3 2 3" stroke="#48eeff" stroke-width="1.15"/>
+    <path d="M-3.7 27l1.6 2.5 1.6-2.5M7 8l1.5-2.5L10 8" stroke="#ffb34b" stroke-width="1"/>
     </g>
     <g id="redPaths">
       <path d="M1.6 4H3.5V24H1.6Z" fill="#ff526d" opacity=".32"/>

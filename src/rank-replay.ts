@@ -7,10 +7,10 @@ import { getCourse } from './track-layout.ts'
 // Change the version when ranked physics or the input layout changes. Each
 // three-character group holds a repeat count minus one and the 11 digital
 // input bits used by multiplayer. No respawn bit, poses or time from the user.
-// R1 through R11 share the command layout. The prefix selects the physics used
+// R1 through R12 share the command layout. The prefix selects the physics used
 // to drive the recorded lap, including old leaderboard and medal ghosts.
-const VERSION = 'R11'
-const VERSIONS = [VERSION, 'R10', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'] as const
+const VERSION = 'R12'
+const VERSIONS = [VERSION, 'R11', 'R10', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'] as const
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const MAX_BYTES = 12_000
 const MAX_TICKS = 10 * 60 * 60
@@ -46,8 +46,8 @@ export function createRankRecorder() {
   return { capture, finish }
 }
 
-// R1 commands can start with '0' or '1'. Match the complete three-character
-// groups as well as the prefix to distinguish those laps from R10 and R11.
+// An R1 command may start with a digit. Match complete three-character
+// groups as well as the prefix to distinguish those laps from R10 onwards.
 function tapeVersion(tape:unknown) {
   if (typeof tape !== 'string' || tape.length > MAX_BYTES || /[^A-Za-z0-9_-]/.test(tape)) return
   return VERSIONS.find(v => tape.startsWith(v) && tape.length > v.length && (tape.length - v.length) % 3 === 0)

@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {getCourse} from '../src/track-layout.ts'
 import {createDrive,createLegacyDrive,type Handling,type Track} from '../src/drive.ts'
 
 const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
@@ -27,9 +26,10 @@ test('Snow Owl keeps more speed across three light taps without banking a free j
 })
 
 function exitSpeed(d:Drive,cut:boolean,double=true){
-  d.practiceGrid(getCourse('harbor').segments.find(seg=>seg.k)!.s+8,204)
-  // Compare the exit boost on the same broad turn instead of a full U-turn.
-  for(let i=0;i<60;i++)d.step({...gas,steer:1,drift:true})
+  d.practiceGrid(2000,204)
+  // Feather the wheel on open ground so neither a full U-turn nor an
+  // outside wall can spend speed during the comparison.
+  for(let i=0;i<60;i++)d.step({...gas,steer:i%18<12?1:0,drift:true})
   for(let i=0;i<4;i++)d.step({...gas,steer:-1})
   d.step({...gas,drift:cut})
   assert.equal(d.cutFlash>0,cut)
@@ -45,10 +45,9 @@ function exitSpeed(d:Drive,cut:boolean,double=true){
 }
 
 test('a deliberate cut accelerates the double earlier without raising its ceiling or duplicating a tap',()=>{
-  const road=getCourse('harbor')
-  const [prior,cut]=[createLegacyDrive(road,'deep',62,'R2'),createDrive(road,'deep',62)].map(d=>exitSpeed(d,true))
-  const normal=exitSpeed(createDrive(road,'deep',62),false)
-  const single=exitSpeed(createDrive(road,'deep',62),true,false)
+  const [prior,cut]=[createLegacyDrive(line,'deep',62,'R2'),createDrive(line,'deep',62)].map(d=>exitSpeed(d,true))
+  const normal=exitSpeed(createDrive(line,'deep',62),false)
+  const single=exitSpeed(createDrive(line,'deep',62),true,false)
   assert.ok(cut.exit>normal.exit && cut.exit>prior.exit)
   assert.equal(cut.top,normal.top)
   assert.equal(cut.top,prior.top)
