@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { buildCourse } from './courses'
 import {courseVisibility} from './course-visibility'
+import { createCompactTrack } from './compact-track'
+import { buildCompactScene } from './compact-scene'
 import { createTrainingCourse, trainingScenery } from './training-course'
 import { createTraces } from './training-traces'
 import type { TrainingFrame } from './training-replay'
@@ -14,7 +16,7 @@ import { createEffects } from './effects'
 import { createTraffic, type Traffic } from './traffic'
 import { createBridgeRain } from './bridge-rain'
 import { MobileFrames } from './render-budget'
-import { angleGap,ChaseMotion } from './chase-motion'
+import { angleGap,ChaseMotion,cornerLift } from './chase-motion'
 import type { FinishFrame } from './finish-take'
 import { gridCamera,finishCamera } from './race-film'
 import skyURL from './assets/sky.webp'
@@ -179,7 +181,7 @@ function lightScene(scene:T.Scene, texture:T.Texture,course:CourseId) {
   return sky
 }
 
-export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true,waitForSky=true) {
+export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'practice'='harbor',model=7,paint?:number,kit:Kit=stock,rain=true,waitForSky=true,compact:boolean|'red'=false) {
   // A multiplayer grid should never wait for a cosmetic download.
   if(!loadingSky)warmSky()
   if(waitForSky)await loadingSky
@@ -190,8 +192,9 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
   const camera=new T.PerspectiveCamera(48,1,.12,1350)
   const sky=lightScene(scene,skyTexture(),course==='practice'?'harbor':course)
   const circuit=course==='practice'?undefined:buildCourse(scene,course)
-  const track=circuit??{...createTrainingCourse(),update:()=>{}}
-  if(course==='practice')trainingScenery(scene,track)
+  const track=circuit??{...(compact?createCompactTrack(compact==='red'):createTrainingCourse()),update:()=>{}}
+  if(compact)buildCompactScene(scene,compact==='red')
+  else if(course==='practice')trainingScenery(scene,track)
   const selectScenery=courseVisibility(scene)
   const traces=createTraces(scene,track)
   const d=createDrive(track,'assist',model)
@@ -264,19 +267,23 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     car.root.updateMatrix()
     if(!focus)fx.update(dt,frame??d)
     track.update(visualTime)
-    chase.update(dt,state,yaw,slip,reduce.matches)
-    const {load,fov,back,kick,roll}=chase
+    // Replays only carry the free-driving flag, not the selected profile.
+    const deep=state.free && d.profile==='deep'
+    chase.update(dt,state,yaw,slip,reduce.matches,deep)
+    const {load,fov,kick,roll}=chase
     const flight=Math.min(1,altitude*.3)
-    // Keep both the inside kerb and the exit visible during loaded hairpins.
-    // Elevation only: the view still follows travel, never the road heading.
-    let rise=0
+    // Derive deep-mode height, arm and pitch from the same tire load on
+    // every course, including slow-motion playback of the training pad.
+    let rise=deep ? cornerLift(slip,drift,(frame??d).pivotLoad,reduce.matches) : 0
     if(!reduce.matches&&speed>10&&course!=='practice'&&!overhead){
       const ahead=track.sample(s+Math.min(38,speed*.78),offset)
       const bend=Math.abs(angleGap(yaw,Math.atan2(-ahead.tx,-ahead.tz)))
-      rise=T.MathUtils.smoothstep(bend,.24,1.2)*(.35+.92*Math.max(load,Math.abs(drift)))
+      rise=Math.max(rise,T.MathUtils.smoothstep(bend,.24,1.2)*(.35+.92*Math.max(load,Math.abs(drift))))
     }
     if(apexLift===undefined)apexLift=rise
     else apexLift+=(rise-apexLift)*(1-Math.exp(-dt*(rise>apexLift?4.7:2.9)))
+    const framing=deep?T.MathUtils.smoothstep(apexLift,0,1.8):0
+    const back=chase.back+framing*(1+.32*apexLift)
     let a=chase.yaw
     camera.fov=(overhead?51:fov)/Math.min(1,Math.max(.76,camera.aspect/1.55))
     camera.updateProjectionMatrix()
@@ -292,12 +299,16 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
       const lane=offset>(fork.left+fork.right)/2
       const centre=lane?fork.right+.45:fork.left-.45
       const safe=lane?Math.max(centre,Math.min(9.4,side+offset)):Math.min(centre,Math.max(-9.4,side+offset))
-      const shift=safe-offset-side
+      // At extreme angles a full divider correction can put the camera
+      // beside or in front of the hood. Preserve at least half the arm.
+      const limit=deep?back*.5:Infinity
+      const shift=T.MathUtils.clamp(safe-offset-side,-limit,limit)
       camera.position.x-=p.tz*shift;camera.position.z+=p.tx*shift
       a=Math.atan2(camera.position.x-x,camera.position.z-z)
     }
     const tilt=reduce.matches?0:chase.boost*.014-.023*load
-    camera.rotation.set(grade-.163-flight*.09-lift*.066+tilt,a-chase.pan,roll+kick*.14,'YXZ')
+    const pitch=T.MathUtils.lerp(.163+lift*.066,Math.atan2(height-kick,back+3.4),framing)
+    camera.rotation.set(grade-pitch-flight*.09+tilt,a-chase.pan,roll+kick*.14,'YXZ')
     if(overhead){
       camera.position.set(x+Math.sin(yaw)*5,ground+altitude+32,z+Math.cos(yaw)*5)
       camera.rotation.set(-1.40,yaw,0,'YXZ')
@@ -374,5 +385,5 @@ export async function createWorld(canvas:HTMLCanvasElement,course:CourseId|'prac
     renderer.resetState()
     renderer.dispose()
   }
-  return {drive:d,track,render,photo,resize,setScale,reset,resetView,traces,traffic,course,model,paint,kit:kitId(kit),rain,dispose}
+  return {drive:d,track,render,photo,resize,setScale,reset,resetView,traces,traffic,course,compact,model,paint,kit:kitId(kit),rain,dispose}
 }

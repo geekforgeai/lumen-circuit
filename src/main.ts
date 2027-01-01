@@ -37,13 +37,15 @@ import { createRecorder, loadGhost, saveGhost, sampleGhost, ghostDelta, type Gho
 import { teamColors, type Traffic } from './traffic'
 import type { DriveInput, Handling } from './drive'
 import { createTouchInput } from './touch-input'
-import { createStudio, selectDrill, spawnAt, type Drill } from './training'
+import { COMPACT_DRILL,compactEntry,entries,RED_DRILL,redEntries,redRunSummary } from './compact-drill'
+import { createStudio, isPad, isRed, selectDrill, spawnAt, type Drill } from './training'
 import { TrainingReplay } from './training-replay'
 import { FinishTake,finishDuration } from './finish-take'
 import {createRaceFilm} from './race-film'
 import { insidePassage } from './course-aurora'
 import { impactStrength } from './chase-motion'
 import { RenderBudget } from './render-budget'
+import { steppingPad } from './test-drive'
 
 type Mode = 'garage' | 'loading' | 'count' | 'drive' | 'pause' | 'finish' | 'replay'
 type Control = Action | 'spray' // Touch has a separate spray button and automatic throttle.
@@ -65,6 +67,8 @@ let race:ReturnType<typeof createRace>|undefined
 // Development laps share the normal 60 Hz physics and rendering, but never
 // write trial scores or ghosts. The production build excludes this import.
 let roadTest:ReturnType<typeof import('../tests/roadTest').roadTest>|undefined
+let localDrive:'live'|'step'|undefined
+let stepPad:ReturnType<typeof steppingPad>|undefined
 let recording:ReturnType<typeof createRecorder>|undefined
 let ghost:GhostRun|null=null
 let queuedSprays=0
@@ -239,7 +243,7 @@ function queuePress(action:Control){
 }
 function settings(){
   clear()
-  editBindings(()=>{clear();pads.resize();hud?.controls();if(mode==='pause')drawPaused()},touch)
+  editBindings(()=>{clear();pads.resize();hud?.controls(!!localDrive||studio?.drill?.autoThrottle);if(mode==='pause')drawPaused()},touch)
 }
 function cycleCar(direction:number){
   const pos=vehicles.indexOf(chosen.car)
@@ -345,9 +349,10 @@ function guide(){
     (profile!=='assist'?'高速入漂时轻点'+out+'转，再按回'+into+'转可侧身。松开 '+slide+' 后车尾会继续滑，'+(profile==='deep'?'反打逐渐回正，按回原方向和 '+slide+' 可续漂。':'轻点'+out+'转可快速拉正。')+'蓄好小喷后，按住 '+slide+' 持续'+out+'转可换'+out+'漂。'+
       (autoSpray()?'换向时自动接喷。':'换向时点 '+jet+' 接喷。'):'出弯轻点'+out+'转反打，松开 '+slide+'。辅助模式会帮你修正弯道方向。')+
     (!autoSpray() && !touch && second?'也可一直按住 '+second+'，出弯点两次 '+first+' 双喷。':'')
+  if(profile==='deep')data.push(['极限掉头','直行先按住 '+slide+' 半秒，再按方向。普通弯同时按方向和 '+slide])
   if(profile!=='assist')data.push(
     ['点漂','短按方向和 '+slide+'，松手后轻点反向拉正'],
-    ['弯中控角',profile==='deep'?'按住方向和 '+slide+'，侧滑可接近 180°，松方向收角':'按住 '+slide+'，松方向收角，补方向贴弯'],
+    ['弯中控角',profile==='deep'?'按住方向和 '+slide+'，沿弧线转弯，短松方向收角':'按住 '+slide+'，松方向收角，补方向贴弯'],
     ['同向连漂','蓄好小喷后松漂，0.35 秒内同向再漂'+(autoSpray()?'':'，可同时按 '+jet)])
   data.push(
     [autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷',autoSpray()?'松漂自动喷射，可在按键设置切换':touch?'松漂后点小喷，蓄好双喷可连点两次':'出弯松开再按加速键，双喷再松按一次'],
@@ -656,6 +661,9 @@ window.setInterval(()=>{if(mode==='garage'&&!document.hidden)updateWeekly()},600
 
 function garage(){showGarage('garage')}
 function showGarage(screen:'garage'|'other'){
+  if(localDrive)hud?.controls()
+  localDrive=undefined
+  stepPad?.close();stepPad=undefined
   resetSpectator()
   film.skip()
   endShot()
@@ -681,6 +689,15 @@ function showGarage(screen:'garage'|'other'){
 function beginCountdown(seconds:number){
   // The race surface was hidden while joining the room or rotating the phone.
   pads.resize()
+  if(stepPad){
+    mode='drive'
+    hide()
+    countText.textContent=''
+    stepPad.show(true)
+    syncRace(true)
+    world!.render(0)
+    return
+  }
   scheduleFrame()
   budget.resetWindow()
   count=seconds;seenCount=0;mode='count';last=performance.now();remaining=0
@@ -764,7 +781,7 @@ function syncRace(active:boolean){
     }
   }else if(pack){
     pack.forEach((r,i)=>{if(r.id && !r.finish)contenders.push({id:r.id,name:r.name,state:r.d,place:i+1})})
-  }else if(!studio?.drill && !roadTest && ghost && showGhost && d.lap===1){
+  }else if(!studio?.drill && !roadTest && !localDrive && ghost && showGhost && d.lap===1){
     const state=sampleGhost(ghost,d.elapsed)
     if(state)contenders.push({id:0,name:'个人幽灵',state})
     delta=ghostDelta(ghost,d)
@@ -772,7 +789,7 @@ function syncRace(active:boolean){
   world!.traffic(contenders)
   take?.capture(d.raceDistance-world!.track.length*(race?3:1),d,contenders,
     ()=>pack?.filter(r=>r.id&&r.finish).map(r=>({id:r.id,name:r.name,state:r.d}))??[])
-  const target=challenge?challenge.target?.time:showGhost&&!roadTest?ghost?.time:undefined
+  const target=challenge?challenge.target?.time:showGhost&&!roadTest&&!localDrive?ghost?.time:undefined
   const kind=challenge?.mode==='rank'?challenge.initial.kind:challenge?.kind
   const medal=challenge?.mode==='medal'&&!challenge.rival?medalLabels[challenge.tier]:undefined
   hud!.display(active,{touch,driftHeld:isDown('drift'),throttleKey,sprayKey,keys},contenders,pack,target,delta,undefined,kind,medal)
@@ -783,25 +800,25 @@ function syncRace(active:boolean){
   }
 }
 let worldGrid=''
-async function prepareWorld(course:CourseId|'practice',online=false){
+async function prepareWorld(course:CourseId|'practice',online=false,compact:boolean|'red'=false){
   canvas.hidden=false
   const {car,paint}=challenge?.choice??chosen
   const kit=challenge?.mode==='rank'&&challenge.initial.kind==='weekly'?stock:currentKit()
   // Traffic caches the mesh for each seat. Reuse the one current scene only
   // on an identical grid. Never carry a ranked ghost or online fleet offline.
   const grid=online?JSON.stringify(rooms.roster.map(p=>[p.id,p.car,p.paint,kitId(p.kit)])):''
-  if(challenge || grid!==worldGrid || !world || world.course!==course || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
+  if(challenge || grid!==worldGrid || !world || world.course!==course || world.compact!==compact || world.model!==car.id || world.paint!==paint || world.kit!==kitId(kit)||
     (course==='bridge'&&world.rain!==display.rain)){
     world?.dispose()
     world=undefined
-    world=await createWorld(canvas,course,car.id,paint,kit,display.rain,!online)
+    world=await createWorld(canvas,course,car.id,paint,kit,display.rain,!online,compact)
     worldGrid=challenge?'challenge':grid
     if(!online)hud=createHud(world.track,world.drive,course==='practice'?{id:course,name:'漂移训练场'}:(challenge?.choice??chosen).course)
   }else world.resize()
   world.setScale(budget.effectiveScale(display.economy))
   take=course!=='practice'&&display.film?new FinishTake(world.track.length):undefined
   world.traffic([])
-  world.drive.profile=drivingProfile()
+  world.drive.profile=compact?'deep':drivingProfile()
   world.reset()
   return world
 }
@@ -811,7 +828,8 @@ function trainingMenu(){
 
 function seedDrill(drill:Drill){
   const {drive}=world!
-  world!.reset(()=>drive.practiceGrid(spawnAt(drill),drill.speed))
+  hud!.controls(drill.autoThrottle)
+  world!.reset(()=>drive.practiceGrid(spawnAt(drill),drill.speed,isPad(drill)?compactEntry(drill.speed,isRed(drill)).x:0,isRed(drill)))
   studio!.reel.record(drive,resting)
   beginCountdown(2)
 }
@@ -827,6 +845,7 @@ function retryDrill(){
 function review(){
   if(!studio?.reel.ready || !world || (mode!=='drive'&&mode!=='pause'&&mode!=='finish'))return
   returnTo=mode
+  stepPad?.show(false)
   mode='replay'
   scheduleFrame()
   clear()
@@ -881,6 +900,7 @@ async function start(drill?:Drill){
   warmSky()
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   try{
+    stepPad?.close();stepPad=undefined
     const previous=studio
     previous?.dispose()
     studio=undefined
@@ -900,7 +920,7 @@ async function start(drill?:Drill){
       return
     }
     if(drill){
-      const {track}=await prepareWorld('practice')
+      const {track}=await prepareWorld('practice',false,isRed(drill)?'red':isPad(drill))
       race=recording=roadTest=undefined
       studio=createStudio(new TrainingReplay(track.length),drill,exitReview)
       el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
@@ -916,15 +936,27 @@ async function start(drill?:Drill){
       if(kind==='lap'||kind==='keys'||kind==='rhythm'||kind==='switch'||kind==='side')roadTest=(await import('../tests/roadTest')).roadTest(track,kind)
     }
     const slot=profile==='deep'?'deep':profile==='sport'?'tech':'techAssist'
-    recording=sprint||roadTest?undefined:createRecorder(track,slot)
+    recording=sprint||roadTest||localDrive?undefined:createRecorder(track,slot)
     if(!sprint && !roadTest){
       const reel=previous&&!previous.drill?previous.reel:new TrainingReplay(track.length)
       reel.restart()
       reel.record(drive,resting)
       studio=createStudio(reel,undefined,exitReview,track.shortcut)
-      // Keep the earlier best lap as the target until a faster run replaces it.
-      const best=await loadGhost(track,slot,chosen.scope) ?? (chosen.scope||slot==='deep'?null:await loadGhost(track,profile))
-      if(best&&(!ghost||best.time<ghost.time))ghost=best
+      if(localDrive){
+        hud!.controls(true)
+        if(localDrive==='step'){
+          el('resetCar').hidden=true
+          stepPad=steppingPad(track,drive,input=>reel.record(drive,input),seconds=>{
+            syncRace(true)
+            world!.render(Math.min(.12,seconds),reel.frames.at(-1))
+            if(drive.lap>1)finish()
+          })
+        }
+      }else{
+        // Keep the earlier best lap as the target until a faster run replaces it.
+        const best=await loadGhost(track,slot,chosen.scope) ?? (chosen.scope||slot==='deep'?null:await loadGhost(track,profile))
+        if(best&&(!ghost||best.time<ghost.time))ghost=best
+      }
     }
     recording?.capture(drive)
     el('garage').hidden=true;el('race').hidden=false;el('wait').hidden=true
@@ -952,6 +984,8 @@ function pause(manual=false){
   film.skip()
   if(mode==='replay'){studio?.reel.pause();return}
   if(mode!=='count'&&mode!=='drive')return
+  if(stepPad&&!manual)return
+  stepPad?.show(false)
   if(rooms.race){
     clear()
     if(!manual || !overlay.hidden)return
@@ -988,6 +1022,13 @@ function drawPaused(){
       ['按键设置',settings],['更换练习',trainingMenu]]
     if(reel.ready)choices.push(['慢动作回放',review])
     choices.push(['声音设置',openMixer])
+    if(d.compact){
+      panel('暂停训练',row(chosen.label+'　/　大角度',clock(d.elapsed))+
+        row(d.compact.red?'红线掉头':'紧凑发夹弯',compactEntry(studio.drill.speed,d.compact.red).name+'起步　'+studio.drill.speed+' km/h')+
+        row('实际转向',Math.round(Math.abs(d.travelYaw)*180/Math.PI)+'°')+
+        row('碰壁',d.compact.hits+' 次'),choices,resume)
+      return
+    }
     const distance=Math.max(0,reel.frames.at(-1)!.distance-spawnAt(studio.drill))
     panel('暂停训练',row(chosen.label+'　/　'+handlingLabel(),clock(reel.frames.at(-1)!.time))+
       row('训练距离',Math.floor(distance)+' m　/　完成 '+Math.floor(distance/reel.length)+' 圈')+
@@ -1001,12 +1042,12 @@ function drawPaused(){
   const info=rank?'当前第 '+rank+' 名':'本圈进度'
   const choices:Choice[]=[['继续比赛',resume],['重新开始',start],['回大厅',garage],
     ['按键设置',settings],['声音设置',openMixer]]
-  if(!race)choices.push(['幽灵 · '+(showGhost?'开':'关'),()=>{showGhost=!showGhost;save();drawPaused()}])
+  if(!race&&!localDrive)choices.push(['幽灵 · '+(showGhost?'开':'关'),()=>{showGhost=!showGhost;save();drawPaused()}])
   if(studio?.reel.ready)choices.push(['慢动作回放',review])
   panel('暂停比赛',row(title,clock((race?.racers[0].total||0)+d.elapsed))+
     row('驾驶手感',handlingLabel()+'　·　'+(autoSpray()?'自动小喷':touch?'手动小喷':'油门小喷 '+keyLabel('throttle',true)))+
     row(info,Math.floor(100*d.progress)+'%')+
-    '<p>'+(race?'复位保留计时和已通过的检查点。':ghost?'最佳幽灵　'+clock(ghost.time)+'　·　幽灵不会碰撞':'跑完首个计时圈后，即可挑战自己的幽灵车。')+'</p>',
+    '<p>'+(localDrive?'试驾自动油门，不计成绩。':race?'复位保留计时和已通过的检查点。':ghost?'最佳幽灵　'+clock(ghost.time)+'　·　幽灵不会碰撞':'跑完首个计时圈后，即可挑战自己的幽灵车。')+'</p>',
     choices,resume)
   el('panel').className='pausing'
 }
@@ -1057,12 +1098,50 @@ function raceResult(){
   el('panel').className='results'
   startShot(me.finish,previous)
 }
+function padDone(){
+  const run=world?.drive.compact
+  return run && (run.finished || run.state==='missed' || run.state==='wrong' || run.state==='wide')
+}
+
+function finishPad(){
+  const d=world!.drive,run=d.compact!
+  mode='finish'
+  clear();audio.silence()
+  if(run.finished)audio.cue('finish')
+  const route=run.red?'红线 · '+compactEntry(studio!.drill!.speed,true).name+'起步' : run.route==='inner'?'内线 · 3.2 米窄道':'外线 · 绕岛'
+  const title=run.finished?(run.clean?'无碰撞通过':'完成练习'):
+    run.state==='wide'?'出弯偏宽':run.state==='missed'?'错过窄道':'偏离路线'
+  const detail=run.finished?row(route,clock(d.elapsed)):
+    run.red?'<p>'+(run.state==='wide'
+      ? '下次稍晚松漂，轻点左转拉正车头，沿红线贴墙驶出。'
+      : '从左侧窄道向前开，右漂绕过中墙顶端，贴着墙的右侧驶出。')+'</p>':
+    '<p>'+(run.state==='missed'?'沿橙色虚线从两道护栏之间穿过，出弯前短按右方向修正。':'从右侧出发，向左漂过弯顶，再沿左侧直道驶过终点。')+'</p>'
+  const choices:Choice[]=[['再练一次',retryDrill],['更换练习',trainingMenu]]
+  if(studio?.reel.ready)choices.push(['慢动作回放',review])
+  choices.push(['回大厅',garage])
+  let report=row('当前速度',Math.round(d.speed*3.6)+' km/h')
+  if(run.red && studio){
+    const {entry,apex,pedals}=redRunSummary(studio.reel.frames)
+    if(entry!==undefined)report=apex===undefined?row('起漂',entry+' km/h'):row('起漂 → 弯顶',entry+' → '+apex+' km/h')
+    report+=row('踏板',pedals)
+  }
+  panel(title,detail+row('碰壁',run.hits+' 次')+row('实际转向',Math.round(Math.abs(d.travelYaw)*180/Math.PI)+'°')+
+    report,choices,garage)
+}
+
 function finish(){
   const d=world!.drive
   mode='finish';clear();audio.silence();audio.cue('finish')
   syncMusic()
   if(challenge?.mode==='medal'){void finishMedal(challenge,d.lastLap);return}
   if(challenge){void finishRank(challenge,d.lastLap);return}
+  if(localDrive){
+    stepPad?.close()
+    panel('试驾完成 · 不计成绩',row(chosen.course.name,chosen.label+' · '+handlingLabel())+
+      row('单圈用时',clock(d.lastLap))+(stepPad?.report()??''),
+      [['再跑一圈',start],['返回大厅',garage],['慢动作回放',review]],garage)
+    return
+  }
   if(roadTest){
     panel('试车完成 · 不计纪录',roadTest.report(d),[['再跑一圈',start],['返回大厅',garage]],garage)
     return
@@ -1110,7 +1189,8 @@ function finish(){
   if(shotTime===undefined)holdFinish()
 }
 function respawn(){
-  if(mode==='drive'&&!challenge){
+  if(mode==='drive'&&!challenge&&!stepPad){
+    if(world?.drive.compact){retryDrill();return}
     if(!rooms.race)take?.reset()
     audio.silence()
     taps.clear();tappedKeys.clear();queuedSprays=0
@@ -1269,15 +1349,18 @@ window.addEventListener('pageshow',()=>{music.background(document.hidden);syncPa
 window.addEventListener('online',()=>music.retry())
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
 
+function gasDown(){
+  return touch || !!localDrive || studio?.drill?.autoThrottle || isDown('throttle')
+}
 function readInput():DriveInput{
   if(watching!==undefined||rooms.race&&(!overlay.hidden||document.hidden||portrait.matches))return resting
   const brake=isDown('brake')||taps.has('brake')
   const left=isDown('left'),right=isDown('right')
   const tapped=taps.has('left')||taps.has('right')
   const current={
-    throttle:!brake&&(touch||isDown('throttle')),
+    throttle:!brake&&gasDown(),
     brake,
-    steer:drivingProfile()!=='assist'?steeringAxis(left,right,lastDirection,tapped)
+    steer:world?.drive.compact || drivingProfile()!=='assist'?steeringAxis(left,right,lastDirection,tapped)
       :left||right?Number(right)-Number(left):tapped?lastDirection:0,
     drift:isDown('drift')||taps.has('drift'),driftTap:taps.has('drift'),
     nitro:isDown('nitro'),nitroTap:taps.has('nitro'),
@@ -1298,6 +1381,7 @@ function scheduleFrame(){
 }
 function frame(now:number){
   queuedFrame=false
+  if(stepPad&&mode==='drive')return
   if(shotTime===undefined&&mode!=='count'&&mode!=='drive'&&mode!=='replay')return
   scheduleFrame()
   if(shotTime!==undefined){
@@ -1326,7 +1410,7 @@ function frame(now:number){
     if(count<=0){mode='drive';syncMusic()}
   }else{
     count-=dt
-    if(count<-.54) countText.textContent=''
+    if(count < (d.compact?.red ? -.17 : -.54)) countText.textContent=''
     const {speed,nitro,miniCount,glow,hit,contact,cutFlash,airFlash,landFlash}=d
     if(live)live.tick(rooms.elapsed,readInput)
     else remaining+=Math.min(.25,dt)
@@ -1346,6 +1430,7 @@ function frame(now:number){
           tappedKeys.clear()
         }
       }
+      if(d.compact && padDone())break
       if(!studio?.drill && d.lap>(race?3:1))break
     }
     if(watching===undefined&&overlay.hidden&&!document.hidden&&mode==='drive'){
@@ -1359,7 +1444,7 @@ function frame(now:number){
       music.driving(!d.airborne&&(d.sliding||Math.abs(d.slipAngle)>.19),d.nitro>0||d.mini>0)
       audio.update(d.speed,d.drift,d.boost,d.airborne?0:d.slipAngle,
         world.course==='bridge'&&world.rain,world.course==='aurora'&&insidePassage(d.s),
-        !isDown('brake')&&(touch||isDown('throttle')),d.airborne,d.nitro)
+        !isDown('brake')&&gasDown(),d.airborne,d.nitro)
     }
   }
   if(!document.hidden&&(!display.economy||touch)&&budget.sample(dt,touch)){
@@ -1367,11 +1452,35 @@ function frame(now:number){
   }
   syncRace(mode==='drive')
   world.render(Math.min(dt,.12),undefined,false,film.progress(count))
-  if(!live && !studio?.drill && d.lap>(race?3:1))finish()
+  if(d.compact && padDone())finishPad()
+  else if(!live && !studio?.drill && d.lap>(race?3:1))finish()
 }
 function openInvitation(){
   if(mode!=='garage'||!overlay.hidden||document.querySelector('dialog[open]'))return
-  if(location.hash==='#mahjong')mahjong()
+  const drive=/^#drive-(frost|neon)(-step)?$/.exec(location.hash)
+  // Public shortcuts only start a real-time, unranked trial. Keep the
+  // stop-between-inputs instrument panel local to offline testing.
+  if(drive && (!drive[2]||location.protocol==='file:'||['127.0.0.1','localhost','[::1]'].includes(location.hostname))){
+    const course=drive[1]==='neon'?'neon':'frost'
+    chosen=selection({course,car:62,paint:builds[62]?.paint})
+    sprint=false
+    selectHandling('deep')
+    updateLobby()
+    if(drive[2]){
+      localDrive='step'
+      void start()
+    }else panel('单圈试驾',row(chosen.course.name,chosen.label+' · '+handlingLabel())+
+      '<p>自动油门已开启，试驾不计成绩。</p>',
+      [['开始试驾',()=>{localDrive='live';void start()}],['返回大厅',garage]],garage)
+  }
+  else if(location.hash==='#compact'||location.hash==='#redline'){
+    const red=location.hash==='#redline'
+    chosen=selection({course:chosen.course.id,car:62,paint:builds[62]?.paint})
+    selectHandling('deep')
+    updateLobby()
+    selectDrill(chosen.label,handlingLabel(),drill=>start(drill),{section:red?RED_DRILL:COMPACT_DRILL,speed:red?redEntries[0].speed:entries[0].speed})
+  }
+  else if(location.hash==='#mahjong')mahjong()
   else if(location.hash==='#practice')practice()
   else if(location.hash==='#park')rooms.park()
   else if(invite(location.hash)||location.hash==='#lobby')rooms.open()

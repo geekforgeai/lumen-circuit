@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createDrive } from '../src/drive.ts'
+import { createDrive, createLegacyDrive } from '../src/drive.ts'
+import { createLapDriver } from './lapDriver.ts'
 import { createCourse } from '../src/harbor.ts'
 import { createRecorder, sampleGhost, ghostDelta, loadGhost, saveGhost } from '../src/ghost.ts'
 
@@ -235,6 +236,33 @@ test('both tech profiles can record and replay 96 m/s while legacy limits stay a
   }
 })
 
+test('R5 through R10 deep runs share the existing Snow Owl best-lap slot',async t=>{
+  const values=localSlots(t),scope='harbor-62'
+  function record(d:ReturnType<typeof createDrive>){
+    const next=createLapDriver(track),recorder=createRecorder(track,'deep')
+    recorder.capture(d)
+    for(let i=0;i<6000&&d.lap===1;i++){d.step(next(d));recorder.capture(d)}
+    assert.equal(d.lap,2)
+    const run=recorder.finish(d.lastLap)
+    assert.ok(run)
+    return run
+  }
+  const prior=record(createLegacyDrive(track,'deep',62,'R5'))
+  assert.equal(prior.version,'harbor-1/07/deep-1/pose-1')
+  assert.ok(await saveGhost(prior,scope))
+  assert.ok(values.has('lumen.harbor.ghost.deep.harbor-62'))
+  assert.deepEqual(await loadGhost(track,'deep',scope),prior)
+
+  let best=prior
+  for(const car of [createLegacyDrive(track,'deep',62,'R6'),createLegacyDrive(track,'deep',62,'R7'),createLegacyDrive(track,'deep',62,'R8'),createLegacyDrive(track,'deep',62,'R9'),createDrive(track,'deep',62)]){
+    const run=record(car)
+    assert.equal(run.version,prior.version)
+    assert.ok(await saveGhost(run,scope))
+    if(run.time<best.time)best=run
+    assert.deepEqual(await loadGhost(track,'deep',scope),best)
+  }
+})
+
 test('deep ghosts preserve continuous headings across pi in a scoped save',async t=>{
   localSlots(t)
   for(const side of [-1,1]){
@@ -247,6 +275,23 @@ test('deep ghosts preserve continuous headings across pi in a scoped save',async
     assert.ok(saved)
     assert.ok(Math.abs(sampleGhost(saved,1.5/60)!.heading-side*Math.PI)<1e-5)
     run.frames[14+2]=side*7
+    assert.equal(await saveGhost(run,scope),false)
+  }
+})
+
+test('legacy unwrapped deep poses retain a full turn at Float32 precision',async t=>{
+  localSlots(t)
+  for(const side of [-1,1]){
+    const {run}=recordLap(false,'deep')
+    const scope='legacy-turn.'+side
+    // Same initial orientation as zero, stored by an unwrapped recorder.
+    run.frames[2]=side*2*Math.PI
+    assert.ok(await saveGhost(run,scope))
+    const saved=await loadGhost(track,'deep',scope)
+    assert.ok(saved)
+    assert.equal(sampleGhost(saved,0)!.heading,Math.fround(side*2*Math.PI))
+    assert.ok(Math.cos(sampleGhost(saved,.5/60)!.heading)>1-1e-9)
+    run.frames[2]=side*(2*Math.PI+.000001)
     assert.equal(await saveGhost(run,scope),false)
   }
 })

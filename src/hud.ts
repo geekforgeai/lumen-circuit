@@ -1,3 +1,5 @@
+import { PLANE_ORIGIN } from './compact-track'
+import { COMPACT } from './compact-road'
 import type {createDrive} from './drive'
 import type {Circuit} from './courses'
 import {onShortcut} from './tour'
@@ -21,7 +23,7 @@ export function clock(seconds:number){
 export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, course:{name:string,id:CourseId|'practice'}=tracks[0]){
   const practice=course.id==='practice'
   const harbor=course.id==='harbor'
-  const first=track.segments.find(seg=>seg.k)!
+  const first=track.segments.find(seg=>seg.k)??{k:-1,s:0,distance:0}
   const firstSide=first.k>0?'右':'左'
   const lapLength='单圈 · '+(track.length/1000).toFixed(2)+' km'
   el('map').querySelectorAll('[data-racer]').forEach(node=>node.remove())
@@ -30,14 +32,27 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
   const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
   const scale=Math.min(214/w,132/h)
   function point(p:{x:number,z:number}) {
+    if(d.compact?.red)return [120+p.z*6,36-p.x*2.35]
+    if(d.compact)return [120+p.z*1.55,49-p.x*1.13]
     return [120+(p.x-x0-w/2)*scale,78+(p.z-z0-h/2)*scale]
   }
   function move(id:string,xy:number[]) {
     el(id).setAttribute('cx',String(xy[0]))
     el(id).setAttribute('cy',String(xy[1]))
   }
-  for(const id of ['mapRoute','mapped']) el(id).setAttribute('d','M'+route.map(p=>point(p).join(',')).join('L')+'Z')
-  move('flag',point(route[0]))
+  el('mapped').style.stroke=d.compact?.red?'#ff536e':''
+  if(d.compact?.red){
+    el('mapRoute').setAttribute('d','M120 142V36 M94 45V92')
+    el('mapped').setAttribute('d','M107.4 107V26C107.4 13 132.6 13 132.6 26V142')
+    move('flag',[132.6,142])
+  }else if(d.compact){
+    el('mapRoute').setAttribute('d','M143 151V39C143 10 100 10 100 39V100')
+    el('mapped').setAttribute('d','M138 151V50C138 37 117 37 117 49V100')
+    move('flag',[109,100])
+  }else{
+    for(const id of ['mapRoute','mapped']) el(id).setAttribute('d','M'+route.map(p=>point(p).join(',')).join('L')+'Z')
+    move('flag',point(route[0]))
+  }
   const c=track.shortcut
   el('map').querySelector('[data-shortcut]')?.remove()
   if(c){
@@ -88,8 +103,8 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     return mark
   })
   const actionsShown=['throttle','brake','left','right','drift','nitro'] as const
-  function controls(){
-    const gas='<kbd id="throttleKey">'+keyLabel('throttle',true)+'</kbd> 加速'+(autoSpray()?' · 自动小喷':' · 回按小喷')
+  function controls(autoThrottle=false){
+    const gas='<kbd id="throttleKey">'+keyLabel('throttle',true)+'</kbd> '+(autoThrottle?'自动油门':'加速')+(autoSpray()?' · 自动小喷':' · 回按小喷')
     const actions=[gas,'<kbd id="leftKey"></kbd><kbd id="rightKey"></kbd> 转向',
       '<kbd id="driftKey"></kbd> 漂移','<kbd id="nitroKey"></kbd> 氮气','<kbd id="brakeKey"></kbd> 刹车']
     el('keys').innerHTML=actions.map(label=>'<span>'+label+'</span>').join('')
@@ -128,8 +143,9 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
       lastWake=wake
     }
     if(!compact()){
-      move('dot',point(track.sample(state.s,state.offset)))
-      el('mapped').setAttribute('stroke-dashoffset',String(1-progress))
+      const p=track.sample(state.s,state.offset)
+      move('dot',point(d.compact?{x:p.x,z:state.offset}:p))
+      el('mapped').setAttribute('stroke-dashoffset',d.compact?'0':String(1-progress))
     }
     race.classList.toggle('hit',state.hit>.69)
     tanks.forEach((e,i)=>{
@@ -212,6 +228,38 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     pop.classList.toggle('timed',ready)
     if(ready)pop.style.setProperty('--window',String(d.landReady?d.landWindow:d.airReady?1:d.linkReady && !autoSpray()?d.linkWindow:d.sprayWindow))
     if(!active){notice(live);set(pop,'');return}
+    if(d.compact){
+      const run=d.compact
+      const angle=Math.abs(d.travelYaw)*180/Math.PI
+      // The inside pivot is already unloading at 145°. A driver following
+      // the outer cue there would pull straight into the centre barrier.
+      const release=run.route==='inner'?174:145
+      let hint=d.hit>.2?'碰壁 · '+run.hits+' 次':
+        run.state==='narrow'?'窄道 3.2 m　·　保持直行':
+        run.state==='exit'?'冲过终点':
+        angle>=release?(driftHeld?'松漂　·　轻点右转':'对准出口'):
+        angle>45?'沿标线控角':
+        speed>130?'入弯前刹车　·　内 95 / 外 110':
+        touch?'左转 + 漂移':left+' + '+keyLabel('drift')+' 起漂'
+      if(run.red&&d.hit<=.2){
+        const f=d.s-PLANE_ORIGIN
+        const drift=touch?'右转 + 漂移':right+' + '+keyLabel('drift')
+        // Show the release cue before the exit to allow for reaction time.
+        // Use travel, not the car's nose or the early crossing of the median.
+        if(driftHeld && angle>=135)hint='松漂　·　轻点左转'
+        else if(angle>=172){
+          if(f<COMPACT.gateEnd)hint='冲过终点'
+          else if(angle>181)hint='向左轻修　·　对准红线'
+          else if(angle<178)hint='对准红线'
+          else hint='贴红线直行'
+        }else if(angle>8||d.sliding)hint=driftHeld?'保持右漂':'继续右转　·　对准出口'
+        else if(f>=-.23*d.speed)hint='右漂　·　'+drift
+        else hint='保持油门　·　准备右转'
+      }
+      notice(live,hint)
+      set(pop,ready?(d.doubleReady?'双喷就绪':'小喷就绪'):'')
+      return
+    }
     let hint=''
     // At cruise, allow about 8 m for reacting to each deep-mode cue.
     const deepHarbor=harbor && d.profile==='deep'
@@ -278,6 +326,8 @@ export function createHud(track:Circuit, d:ReturnType<typeof createDrive>, cours
     if(d.airborne)hint=d.airReady?tap+' 触发腾空喷':auto?'落地自动接喷':'落地再'+tap
     else if(d.landReady)hint=tap+' 触发落地喷'
     else if(d.landFlash)hint='准备入弯'
+    if(d.preload>0 && !flight && !d.hit && !d.sliding)
+      hint=d.preload===1?'极限掉头就绪　·　按方向入弯':'预压漂移　·　'+Math.max(1,Math.round(d.preload*100))+'%'
     if(d.wrongWay)hint=rankKind?'正在逆行　·　请调转方向':'正在逆行　·　'+(touch?'点复位返回':'按 '+keyLabel('reset')+' 复位')
     notice(live,hint)
     const earned=d.doubleReady?'双喷':'小喷'

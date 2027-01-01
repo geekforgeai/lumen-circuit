@@ -23,7 +23,7 @@ test('the chase opens the exit side under load without pointing along the course
   assert.ok(view.pan>0&&view.pan<.03)
   for(let i=0;i<60;i++)view.update(1/60,slide,0,slide.slipAngle,false)
   const loaded=view.pan
-  assert.ok(loaded>.12&&loaded<.14)
+  assert.ok(loaded>.04&&loaded<.05)
   view.update(0,ride,0,0,false)
   assert.equal(view.pan,loaded)
   view.update(1/60,slide,0,-slide.slipAngle,false)
@@ -108,7 +108,7 @@ test('the chase stays on the exit line at either sign of 180 degree slip',()=>{
     const tangent=1.9, travelYaw=.1
     view.update(0,{...slide,travelYaw,heading:travelYaw+side*Math.PI},tangent,side*Math.PI,false)
     const bias=(tangent-travelYaw-view.yaw)*side
-    assert.ok(bias>.2 && bias<.31)
-    assert.ok(view.pan*side>.12)
+    assert.ok(bias>.10 && bias<.12)
+    assert.ok(view.pan*side>.05 && (bias+view.pan*side)<.18)
   }
 })

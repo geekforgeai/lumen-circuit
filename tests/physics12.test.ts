@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createDrive,type Track,type DriveInput} from '../src/drive.ts'
+import {createDrive,createLegacyDrive,type Track,type DriveInput} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
 import {vehicles} from '../src/catalog.ts'
 
@@ -146,24 +146,28 @@ test('a low-speed launch clears the lip even after a contact, and reversing stop
   assert.ok(!d.airborne && d.s>=ramp.end+2.3 && d.s<ramp.end+2.6)
 })
 
-test('a brief direction lift lets a loaded drift tighten again before the counter and double',()=>{
+for(const model of ['R5','R6','R7'] as const)test(`${model} tightens a loaded drift after a direction lift before the counter and double`,()=>{
   const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
   for(const side of [-1,1]){
-    const d=createDrive(line,'deep',62)
+    const d=model==='R7'?createDrive(line,'deep',62):createLegacyDrive(line,'deep',62,model)
     d.speed=83
     d.nitro=3
     const turn={...gas,drift:true,steer:side}
-    // Compare the same near-80° slide even as the time to load it changes.
-    for(let i=0;i<40 && side*d.slipAngle<78*Math.PI/180;i++)d.step(turn)
+    // Start close to the loaded angle at nearly 300 km/h for each model.
+    const target={R5:78,R6:62,R7:46}[model]
+    for(let i=0;i<40 && side*d.slipAngle<target*Math.PI/180;i++)d.step(turn)
     const peak=side*d.slipAngle
-    assert.ok(peak>=78*Math.PI/180 && peak<82*Math.PI/180)
-    // A 133 ms trim at nearly 300 km/h should preserve the existing load.
+    assert.ok(peak>=target*Math.PI/180 && peak<(target+4)*Math.PI/180)
     run(d,8,{...turn,steer:0})
-    assert.ok(side*d.slipAngle>.68*peak && side*d.slipAngle<.8*peak)
-    run(d,7,turn)
-    assert.ok(side*d.slipAngle>.91*peak && side*d.slipAngle<peak)
+    const trimmed=side*d.slipAngle/peak
+    assert.ok(model==='R5'?trimmed>.68 && trimmed<.8:trimmed>.8 && trimmed<.92)
+    // Near the forward limit the rear reloads progressively.
+    run(d,11,turn)
+    const recovered=side*d.slipAngle/peak
+    assert.ok(recovered>.91 && recovered<1 && recovered>trimmed)
     run(d,8,{...turn,steer:-side})
-    assert.ok(side*d.slipAngle>.68*peak && side*d.slipAngle<.8*peak)
+    const remaining=side*d.slipAngle/peak
+    assert.ok(model==='R7'?remaining>.55 && remaining<.67:remaining>.68 && remaining<.8)
     d.step(gas)
     d.step(tap)
     run(d,10)

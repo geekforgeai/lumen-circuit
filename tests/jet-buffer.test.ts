@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createDrive,type DriveInput,type Handling,type Track} from '../src/drive.ts'
+import {createDrive,createLegacyDrive,type DriveInput,type Handling,type Track} from '../src/drive.ts'
 
 // Isolate the controls from walls and the course curvature.
 const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
@@ -62,15 +62,16 @@ test('a manual double straddles a deep reversal without earning an extra Link bo
   }
 })
 
-test('a queued second pulse never spends the next corner’s earned single',()=>{
-  for(const boost of [false,true])for(const hold of [30,64])for(const release of boost?[22,23,24,25,26]:[25,26]){
-    const d=createDrive(line,'deep',62)
+for(const legacy of [true,false])test(`${legacy?'R4':'R5'}: a queued second pulse never spends the next corner’s earned single`,()=>{
+  for(const boost of [false,true])for(const hold of [30,64])for(let release=21;release<=26;release++){
+    const d=legacy?createLegacyDrive(line,'deep',62,'R4'):createDrive(line,'deep',62)
     d.speed=boost?280/3.6:50
     if(boost)d.nitro=2
     run(d,hold,turn(1))
-    // A rear-first switch has to cross 90° before the next charge starts.
-    // The previous second shot must still fire during that interval.
-    const earned=hold===30 || release>=(boost?24:26)
+    // Only a rear-first R4 entry must cross 90° before the next charge starts.
+    const rearFirst=legacy && hold===64
+    assert.equal(d.slipAngle>Math.PI/2,rearFirst)
+    const earned=release>=(rearFirst ? (boost?24:26) : (boost?22:23))
     for(let i=1;i<=26;i++){
       d.step({...i<release?turn(-1):gas,sprayTap:i===18 || i===20})
       if(i>=20 && i<25)assert.ok(d.secondQueued)

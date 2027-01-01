@@ -50,6 +50,8 @@
 .slipScale i{display:block;height:100%;width:50%;margin-left:50%;background:#18f8ff;transform-origin:left;box-shadow:0 0 .6rem #00d7ff}
 .lines{justify-content:space-between;color:#36f4ff}
 #prior{color:#ffc54c}
+#arcRead{color:#fff;font-weight:800;white-space:nowrap}
+.lines:has(#arcRead:not([hidden])){gap:.2em;font-size:.95em}
 #pressedRead{letter-spacing:.04em;color:#f6fffe;background:#0c1b39a3;line-height:1.65;text-align:center;border-radius:.3em;margin-top:.25em}
 #gapRead{font:800 1em/1.5 Arial,sans-serif;white-space:nowrap}
 #reviewBar{position:absolute;z-index:3;bottom:max(3%,var(--safe-bottom));left:50%;transform:translateX(-50%);width:min(90vw,76rem);
@@ -92,3 +94,35 @@
   #school footer{padding-top:.5rem}
   #telemetry{line-height:1.3;font-size:9px}
 }
+
+#school:not(.padDrill) #padMap,#school.padDrill #schoolMap svg:not(#padMap){display:none}
+#school.padDrill #routeLegend{color:#ffc56c}
+#school.padDrill #padMap{height:78%}
+#school.redDrill #classicPaths,#school:not(.redDrill) #redPaths{display:none}
+#school.redDrill #routeLegend{color:#ff8495}
+#school.redDrill #routeLegend span{color:#ffe34c}
+#school.redDrill #padMap{height:75%}
+#school [data-section="5"]:not([aria-pressed=true]) small{color:#ff98a7}
+#school.redDrill [data-section="5"]{background:linear-gradient(105deg,#ff566f,#ffac96);color:#210c1a}
+#school.redDrill [data-section="5"] :is(i,small){color:#3c0d19}
+@media(min-height:461px){
+  .exerciseList button{height:4rem}
+  .exerciseList{gap:.48rem}
+}
+@media (max-height:460px){
+  #school{padding:1rem 1.6rem}
+  .exerciseList{grid-template-columns:1fr 1fr;gap:5px .75rem}
+  .exerciseList button{height:max(30px,4rem);font-size:max(12px,1.5rem)}
+  .exerciseList i{margin:0 .55em}
+  .exerciseList small{padding-right:.55em}
+  .exerciseList button:last-child{border-color:#ff91a2}
+  #schoolMap b,#schoolMap em{left:.7rem;font-size:10px}
+  #school footer div{font-size:10px}
+}
+@media (max-height:460px) and (max-width:700px){
+  .exerciseList button:not(:last-child) small{display:none}
+  .drills{grid-template-columns:31% 1fr}
+  #school.padDrill #routeTitle{letter-spacing:0;font-size:9px}
+}
+
+#race.redPractice #count{top:28%;font-size:6rem;-webkit-text-stroke-width:.16rem}

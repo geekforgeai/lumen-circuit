@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDrive, type Track } from '../src/drive.ts'
+import { createDrive, createLegacyDrive, type Track } from '../src/drive.ts'
 import { TrainingReplay } from '../src/training-replay.ts'
 
 const gas={throttle:true,brake:false,drift:false,steer:0,nitro:false,spray:false}
 const line:Track={length:5000,halfWidth:500,sample:x=>({x,z:0,tx:1,tz:0})}
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-8,a+' differs from '+b)
 
-test('practice playback preserves manual key edges, drift and jet state without stepping the car',()=>{
-  const d=createDrive(line,'deep',62)
+for(const model of ['R6','R7'] as const)test(`${model} practice playback preserves manual key edges, drift and jet state without stepping the car`,()=>{
+  const d=model==='R7'?createDrive(line,'deep',62):createLegacyDrive(line,'deep',62,model)
   const replay=new TrainingReplay(line.length)
   const keys=['ArrowUp','ShiftRight','ArrowLeft']
   const input={...gas,steer:-1,drift:true}
@@ -18,7 +18,9 @@ test('practice playback preserves manual key edges, drift and jet state without 
     replay.record(d,input,keys)
   }
   const peak=d.slipAngle
-  assert.ok(peak<-1 && d.doubleReady)
+  assert.ok(d.doubleReady)
+  if(model==='R7')assert.ok(peak > -1 && peak < -.9)
+  else assert.ok(peak < -1)
   keys.splice(1)
   Object.assign(input,gas)
   for(let i=0;i<20;i++){

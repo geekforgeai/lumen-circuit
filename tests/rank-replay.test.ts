@@ -7,6 +7,7 @@ import { createRankRecorder, isRankTape, replayGhost, verifyLap } from '../src/r
 import { getCourse } from '../src/track-layout.ts'
 import { createLapDriver } from './lapDriver.ts'
 
+const prefixes = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10']
 const idle:DriveInput = {steer:0, throttle:false, brake:false, drift:false, nitro:false, spray:false}
 
 function lap(course:CourseId, car:number, profile:Handling) {
@@ -31,7 +32,7 @@ function lap(course:CourseId, car:number, profile:Handling) {
   const tape = inputs.finish()
   const ghost = poses.finish(drive.lastLap)
   assert.ok(isRankTape(tape))
-  assert.ok(tape.startsWith('R4'))
+  assert.ok(tape.startsWith('R10'))
   assert.ok(ghost)
   return {tape, ghost, ticks}
 }
@@ -68,6 +69,11 @@ test('v0.25 Snow Owl on Neon keeps its original R1 lap and countersteer', () => 
     'gEBgUABFEgFAAGABGGAGCAECAFCAEEgGEgFCAECAG5AEAgG_gWBgVBgEBgUABEFAEABECAGHAECAFEgGEgFEgGCgE'
   const time = 65.00540014959878
   assert.equal(verifyLap('neon', 62, 'deep', tape), time)
+  // 106 idle ticks produce a '0gA' group. Its first byte makes an R1
+  // recording look like R10 until the decoder accounts for alignment.
+  const delayed = 'R10gA' + tape.slice(2)
+  assert.ok(isRankTape(delayed))
+  assert.ok(Math.abs(verifyLap('neon', 62, 'deep', delayed)! - time - 106 / 60) < 1e-8)
   const ghost = replayGhost('neon', 62, 'deep', tape)
   assert.ok(ghost)
   assert.equal(ghost.time, time)
@@ -115,17 +121,116 @@ test('the R3 preview Snow Owl lap on Frost retains its drift entry and full-lock
   assert.ok(Math.abs(pivot.offset + 1.581693) < 1e-6)
 })
 
+test('v0.26.1 Snow Owl on Neon keeps the original R4 turn-in and rear-first slide', () => {
+  // Captured with the released physics. Replay the same inputs even after
+  // the forward slide and the relationship between body yaw and travel change.
+  const tape =
+    'R4_gE_gENgEAIWnAWUgU_gVYgVLAU_gWAgWEAUhgW_gVbgVIAUxgWNgUkgWBgFAIUAFEEAEAFEcAEAIVZgVSAUmAVBAGAIUA' +
+    'FEEAEAFEagEAIWYAWGAU9AWBAFAIUAFEEgEAFE-gEDgGTAEAIW_gWOgWBgFAIUAFEEAEAFESgEFgFrgEAIVygVCgFAIVkAVH' +
+    'gU_gWxgWZAU3gVEAU2gVLgU3gWDAUggWBAFAIUAFEEgEAFEtgEAIW_gWGAWXgUtgVGAU7gVhgU4gWEAGAIWiAWDAU5AVDgFA' +
+    'IVogVHgGAIUUgU_gWrAWBgFAIUAFEEgEAFEwAEDgFwAEAIW_gWCAWBAFAIUAFEEAEAFEeAE'
+  const time = 80.53240055700394
+  assert.equal(verifyLap('neon', 62, 'deep', tape), time)
+  const ghost = replayGhost('neon', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (4832 + 1) * 7)
+  assert.ok(Math.abs(sampleGhost(ghost, 315 / 60)!.heading - 1.448034) < 1e-6)
+  const pivot = sampleGhost(ghost, 523 / 60)!
+  assert.ok(Math.abs(pivot.heading - 3.095594) < 1e-6)
+  assert.ok(Math.abs(pivot.offset + .774442) < 1e-6)
+})
+
+test('the R5 preview Snow Owl lap on Frost keeps its line through linked turns', () => {
+  // Frozen before R6 changed how entry speed and turn progression affect slip.
+  const tape =
+    'R5_gE_gETAEAIWkAWcgUqAVFgUjAVbgUmAWFgFZgEAIV8AVBAGAIUAFEEAEAFEcgEAIWXAWYAUigWBAFAIUAFEEAEAFEZgEA' +
+    'IVYgVGgUggVFAUiAVBAGAIUAFEEgEAFE3AEAIVpgVFgUXgVBAGAIUAFEEgEAFE_gEMAEAIWqgWDgUsAWggUtgVEAUugVBgGA' +
+    'IUAFEEAEAFE1AEAIVkgVFgUiAVTAUtAWEgUzAWBAFAIUAFEEAEAFEmgEAIWVAWBAFAIUAFEEgEAFEtgEAIVoAVDgUVgVBAGA' +
+    'IUAFEEgEAFE_gEKAEAIViAVBAGAIUAFEEgEAFE_gEWAEAIV_AVBAGAIUAFEEAEAFEdAE'
+  const time = 64.07543521434428
+  assert.equal(verifyLap('frost', 62, 'deep', tape), time)
+  const ghost = replayGhost('frost', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (3845 + 1) * 7)
+  assert.ok(Math.abs(sampleGhost(ghost, 332 / 60)!.heading - 1.402682) < 1e-6)
+  const exit = sampleGhost(ghost, 2843 / 60)!
+  assert.ok(Math.abs(exit.heading - .633937) < 1e-6)
+  assert.ok(Math.abs(exit.offset + 2.059222) < 1e-6)
+})
+
+test('R6 Snow Owl keeps its original slip and timing on Harbor', () => {
+  // R7 transfers more of the turn to the travel vector. The old lap must
+  // retain the larger body angle at the same position in the bend.
+  const tape =
+    'R6_gE_gETAECAGMAWCAUCAVCAUTgWEgUdgWCAUCAVBgEBgUAEFCAFAQFCAFAEEBgEEgGRAECAGCAECAFHAEBAFIAVCAUCAWO' +
+    'gVCAWCAUBgWBgEBgUAEEAgECAFBgEAEEJgECAFCAECAGCAECAFCAECAGEgEAAGOAWHAUKAWBgVBgEBgUAEFCgFCAGAEGBgGJ' +
+    'gECAGCAECAFHAECAGMAEAgGSgWEgUtgWBgVBgEAAUAQUAgUAEFCAFCAEAAGAEGDgGCAFHAECAGCAECAFEgECAGOgEAAGQgWC' +
+    'AUCAVNAWBgVBgEBgUAEGFAGAEGBAGCAECAFEgEAAFhgVBgWBgEBgUAEGDgGBAFAEFFAFCAECAGHAECAFCAECAGHAECAFHAEB' +
+    'AGNAWHAUdgWCAUCAVBgEBgUAEFCAFAQFCAFAEGGgG2gETgWEgURAWEgUBgVBgEBgUAEFAgFCAEBgGAEGCAGCAECAFCAEBAG'
+  const time = 30.88071185468977
+  assert.equal(verifyLap('harbor', 62, 'deep', tape), time)
+  const ghost = replayGhost('harbor', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (1853 + 1) * 7)
+  const peak = sampleGhost(ghost, 380 / 60)!
+  assert.ok(Math.abs(peak.heading - 1.302943) < 1e-6)
+  assert.ok(Math.abs(peak.offset - 4.098100) < 1e-6)
+})
+
+test('R7 Snow Owl preserves its low-speed opening drift and exact Harbor finish', () => {
+  // Recorded at 60.59 km/h after 70 ticks of throttle. The following 18
+  // ticks of right lock must keep the original radius after R8 ships.
+  const tape =
+    'R7igEIgW1AFCAEMAGRAECAGTAEAAUOgWHAUYgWEgUYgWBgVBgEBgUABFCAFAAlAAFBgEABECAGHAECAGCAECAFCAECAGEgEC' +
+    'AFLAEAgUMAVEgWOgVBgWBgEBgUABGDAGBgFABFCAFOgECAGEgFEgGCAEAAGOAWCAVCAUMAWAAUBgVBgEBgUABFCgFCAEABGB' +
+    'gGHAECAGCAECAFCAECAGCAECAFCAECAGJgEAgGQAWEgUwgWBgVBgEAAUAA0AgUABEFAEABEDAECAGCAECAFEgGEgFEgGEgFM' +
+    'AEAgGQAWEgUNgWBgVBgEBgUABFEAFAgGABGFgGCAEDAFNgVCAUQAVBgWBgEBgUABGBgGCAEAgFABFAgFHAECAFCAECAGCAEC' +
+    'AFHAECAGHAECAFCAEAgGNgWHAUgAWAAUBgVBgEBgUABFCAFAAlCAFABGEAGJgECAGCAECAFCAECAGCAECAFJgECAGEgECAFH' +
+    'AECgGQgWEgURAWEgUCAWBgVBgEBgUABGDAGBgEABEHAECAGBAE'
+  const time = 30.961474659482676
+  assert.equal(verifyLap('harbor', 62, 'deep', tape), time)
+  const ghost = replayGhost('harbor', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  assert.equal(ghost.frames.length, (1858 + 1) * 7)
+  const turn = sampleGhost(ghost, 88 / 60)!
+  assert.ok(Math.abs(turn.heading - 1.122444) < 1e-6)
+  assert.ok(Math.abs(turn.offset - .404008) < 1e-6)
+})
+
+test('R9 Snow Owl keeps the original Harbor grip and gate time', () => {
+  const tape =
+    'R90gA_gE_gESgECgGJAWHAUJgWCAUWAWCAUJgWEgUHgWBgVBgEBgUABECAEAAkCAGABEEAECAGCAECAFEgGEgFEgGCAECAFJ' +
+    'AEAAUMAVCAWCAUHAVEgUCgVBgWBgEBgUABECgECAFABETAECAFEgGCAECAFAgEBAUWAWHAUAgWBgVBgEBgUABECAECAGAAEA' +
+    'BEGAECAGCAECAFCAECAGCAECAFCAEEgGEgECAFCAEBAGPgWEgUxgWBgVBgEAAUAA0AgUABFAgFEAEABECAGigECAGEAEAAUR' +
+    'AWEgUMAWBgVBgEBgUABFDAFBgEABEEgGCAEEAFHgVCAURAVEAUBgWBgEBgUABFDgFBAEABECgECAFCAECAGCAECAFMAECAGH' +
+    'AECAFCAEBAGNAWCAUCAVCAUhAWBgVBgEBgUABECAEAAkCAEABEDgECAGCAECAFCAECAGCAECAFCAECAGTgECAFEgECAGEgEA' +
+    'gGQAWEgUTgWEgUAgWBgVBgEBgUABECAECgGABGBAGCAECAFCAECAG'
+  const time = 32.65565852871188
+  assert.equal(verifyLap('harbor', 62, 'deep', tape), time)
+  const ghost = replayGhost('harbor', 62, 'deep', tape)
+  assert.ok(ghost)
+  assert.equal(ghost.time, time)
+  const turn = sampleGhost(ghost, 480 / 60)!
+  assert.ok(Math.abs(turn.heading - .935187) < 1e-6)
+  assert.ok(Math.abs(turn.offset - 3.934502) < 1e-6)
+})
+
 test('a ranked lap must end on its first crossing, using an actual track, car and handling', () => {
   const {tape} = lap('harbor', 7, 'deep')
+  const commands = tape.slice('R10'.length)
   assert.equal(verifyLap('missing' as CourseId, 7, 'deep', tape), null)
   assert.equal(verifyLap('harbor', -1, 'deep', tape), null)
   assert.equal(verifyLap('harbor', 7, 'ai' as Handling, tape), null)
   for (const invalid of [
-    tape.slice(0, -3), tape + 'AAA', tape + tape.slice(2),
-    ...['R1', 'R2', 'R3', 'R4'].flatMap(prefix => [
-      prefix + 'AAD' + tape.slice(2), // left + right
-      prefix + 'AAM' + tape.slice(2), // brake + throttle
-      prefix + 'AAAAAA' + tape.slice(2), // non-canonical split repeat
+    tape.slice(0, -3), tape + 'AAA', tape + commands,
+    ...prefixes.flatMap(prefix => [
+      prefix + 'AAD' + commands, // left + right
+      prefix + 'AAM' + commands, // brake + throttle
+      prefix + 'AAAAAA' + commands, // non-canonical split repeat
     ])
   ]) {
     assert.ok(isRankTape(invalid))
@@ -135,8 +240,8 @@ test('a ranked lap must end on its first crossing, using an actual track, car an
 })
 
 test('ranked tape envelope rejects invalid versions, sizes, types and characters before decoding', () => {
-  for (const prefix of ['R1', 'R2', 'R3', 'R4']) {
-    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'R5AAA', prefix.toLowerCase() + 'AAA', prefix, prefix + 'AA',
+  for (const prefix of prefixes) {
+    for (const value of [null, 0, {}, [prefix + 'AAA'], '', 'R0AAA', 'RXAAA', prefix.toLowerCase() + 'AAA', prefix, prefix + 'A', 'R11AAA',
       prefix + 'AA\n', prefix + '一AA', prefix + '=AA', prefix + 'AA/', prefix + 'AAA'.repeat(4000)]) {
       assert.equal(isRankTape(value), false)
       assert.equal(verifyLap('bridge', 7, 'sport', value as string), null)
@@ -156,7 +261,7 @@ test('recorders fail closed on overflow or unsupported input and never silently 
   }
   const recorder = createRankRecorder()
   for (let i = 0; i < 3999; i++) recorder.capture({...idle, steer:i % 2})
-  assert.equal(recorder.finish()?.length, 11999)
+  assert.equal(recorder.finish()?.length, 12000)
   recorder.capture({...idle, steer:1})
   assert.equal(recorder.finish(), null)
 })
@@ -165,12 +270,12 @@ test('compressed idle time counts towards the ten-minute limit at both ends', ()
   const {tape, ticks, ghost} = lap('harbor', 7, 'deep')
   const wait = createRankRecorder()
   for (let i = 0; i < 36000 - ticks; i++) wait.capture(idle)
-  const exact = verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice(2))
+  const exact = verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R10'.length))
   assert.ok(exact && Math.abs(exact - ghost.time - (36000 - ticks) / 60) < 1e-8)
   wait.capture(idle)
-  assert.equal(verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice(2)), null)
+  assert.equal(verifyLap('harbor', 7, 'deep', wait.finish()! + tape.slice('R10'.length)), null)
   for (let i = 0; i < ticks - 1; i++) wait.capture(idle)
-  assert.equal(wait.finish()?.length, 2 + Math.ceil(36000 / 128) * 3)
+  assert.equal(wait.finish()?.length, 'R10'.length + Math.ceil(36000 / 128) * 3)
   wait.capture(idle)
   assert.equal(wait.finish(), null)
 })

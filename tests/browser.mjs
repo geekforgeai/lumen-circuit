@@ -322,10 +322,10 @@ async function freeCorner(){
   const readAngle=async selector=>Number((await p.textContent(selector)).match(/(\d+)°/)?.[1])
   await step(p,850)
   const middle=await readAngle('#pop')
-  assert.ok(middle>110 && middle<140)
+  assert.ok(middle>66 && middle<79,`initial drift ${middle}°`)
   await step(p,500)
   const deep=await readAngle('#pop')
-  assert.ok(deep>150 && deep-middle>25)
+  assert.ok(deep>66 && deep<79 && Math.abs(deep-middle)<7,`mid drift ${deep}°`)
   await shot(p,'deep-lock')
   await p.keyboard.up('ShiftRight')
   await p.keyboard.up('ArrowRight')
@@ -896,6 +896,162 @@ async function visualOptions(){
   await p.close()
   console.log('Touch display preferences, rain, clear bridge, finish pan and skip verified')
 }
+// Real key / touch events into the portable build. Only the frame clock is
+// controlled, so a slow GPU cannot spend the entire correction window.
+async function compactDrill(touch){
+  const p=await open(touch)
+  const suffix=touch?'touch':'desktop'
+  const activate=selector=>touch?p.tap(selector):p.click(selector)
+  const session=touch?await p.context().newCDPSession(p):null
+  const send=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
+  const pad=(key,id)=>centre(p,'#touch [data-key="'+key+'"]',id)
+  await p.goto(url+'#compact')
+  await p.locator('#school.padDrill').waitFor()
+  assert.match(await p.textContent('#schoolCar'),/雪鸮 62.*大角度/)
+  for(const inside of [true,false]){
+    const speed=inside?95:110
+    await activate('#school [data-speed="'+speed+'"]')
+    await freezeAtCountdown(p)
+    await activate('#beginDrill')
+    // The previous race canvas stays visible while changing exercises.
+    await p.locator('#wait').waitFor({state:'hidden'})
+    await freezeRace(p)
+    assert.equal(Number(await p.textContent('#km')),speed)
+    if(touch){
+      const l=await pad('ArrowLeft',1)
+      await send('touchStart',[l])
+      await send('touchStart',[l,await pad('ShiftLeft',2)])
+    }else{
+      for(const key of ['ArrowUp','ArrowLeft','ShiftRight'])await p.keyboard.down(key)
+    }
+    await p.evaluate(()=>{
+      for(let i=0;i<14 && document.querySelector('#count').textContent!=='GO!';i++)window.tick(200,200)
+    })
+    await step(p,inside?1001:1251)
+    assert.match(await p.textContent('#tip'),inside?/沿标线控角/:/松漂/)
+    await step(p,inside?166:100)
+    assert.match(await p.textContent('#tip'),/松漂/)
+    await step(p,inside?184:83)
+    if(touch){
+      await send('touchEnd',[])
+      await send('touchStart',[await pad('ArrowRight',3)])
+    }else{
+      await p.keyboard.up('ShiftRight')
+      await p.keyboard.up('ArrowLeft')
+      await p.keyboard.down('ArrowRight')
+    }
+    await step(p,134)
+    if(touch)await send('touchEnd',[])
+    else await p.keyboard.up('ArrowRight')
+    await step(p,210)
+    await shot(p,'compact-'+suffix+(inside?'-inner':'-outer'))
+    await step(p,1550)
+    if(!touch)await p.keyboard.up('ArrowUp')
+    assert.equal(await p.textContent('#heading'),'无碰撞通过')
+    assert.match(await p.textContent('#content'),inside?/3\.2 米窄道/:/外线/)
+    await unfreeze(p)
+    if(inside){
+      await activate('#choices button:has-text("慢动作回放")')
+      await activate('#overhead')
+      await activate('#exitReplay')
+      assert.equal(await p.textContent('#heading'),'无碰撞通过')
+      await activate('#choices button:has-text("更换练习")')
+    }
+  }
+  await activate('#choices button:has-text("回大厅")')
+  assert.ok(!await p.isVisible('#telemetry'))
+  await p.close()
+  console.log(suffix+' compact hairpin, narrow channel, route switch and finish playback verified')
+}
+
+async function redDrill(touch){
+  const p=await open(touch)
+  const suffix=touch?'touch':'desktop'
+  const activate=selector=>touch?p.tap(selector):p.click(selector)
+  const session=touch?await p.context().newCDPSession(p):null
+  const hold=async(...keys)=>{
+    if(!touch){for(const key of keys)await p.keyboard.down(key);return}
+    const touchPoints=[]
+    for(const key of keys){
+      touchPoints.push(await centre(p,'#touch [data-key="'+key+'"]',touchPoints.length+1))
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints})
+    }
+  }
+  const release=async(...keys)=>{
+    if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    else for(const key of keys)await p.keyboard.up(key)
+  }
+  await p.goto(url+'#redline')
+  await p.locator('#school.redDrill').waitFor()
+  assert.match(await p.textContent('#schoolCar'),/雪鸮 62.*大角度/)
+  await shot(p,'red-'+suffix+'-menu')
+  for(const start of [160,150,180]){
+    const full=start!==160
+    if(full)await activate('#school [data-speed="'+start+'"]')
+    if(!touch && !full){
+      assert.equal(await p.getAttribute('#redThrottle','aria-pressed'),'true')
+      await activate('#redThrottle')
+      assert.equal(await p.getAttribute('#redThrottle','aria-pressed'),'false')
+    }
+    await freezeAtCountdown(p)
+    await activate('#beginDrill')
+    await p.locator('#wait').waitFor({state:'hidden'})
+    await freezeRace(p)
+    assert.equal(Number(await p.textContent('#km')),start)
+    const right=['ArrowRight',touch?'ShiftLeft':'ShiftRight']
+    const launch=async()=>{
+      if(!touch)await hold('ArrowUp')
+      if(!full)await hold(...right)
+      await p.evaluate(()=>{
+        for(let i=0;i<14 && document.querySelector('#count').textContent!=='GO!';i++)window.tick(200,200)
+      })
+    }
+    await launch()
+    if(!full){
+      // An early pull crosses the divider but leaves travel nearly
+      // perpendicular to the exit. Do not coach a further left pull.
+      await step(p,301)
+      await release(...right)
+      await hold('ArrowLeft')
+      await step(p,134)
+      assert.match(await p.textContent('#tip'),/继续右转/)
+      await release('ArrowLeft')
+      if(!touch)await release('ArrowUp')
+      await activate('#tryAgain')
+      await freezeRace(p)
+      await launch()
+      assert.match(await p.textContent('#prior'),/上次/)
+    }
+    if(full){
+      await step(p,start===150?485:368)
+      assert.match(await p.textContent('#tip'),/^右漂/)
+      await step(p,199)
+      await hold(...right)
+    }
+    await step(p,234)
+    await shot(p,'red-'+suffix+'-apex')
+    await step(p,150)
+    assert.match(await p.textContent('#tip'),/松漂/)
+    await step(p,234)
+    await release(...right)
+    await hold('ArrowLeft')
+    await step(p,134)
+    await release('ArrowLeft')
+    await step(p,400)
+    await shot(p,'red-'+suffix)
+    await step(p,2200)
+    if(!touch)await release('ArrowUp')
+    assert.equal(await p.textContent('#heading'),'无碰撞通过')
+    assert.match(await p.textContent('#content'),/红线.*180°.*起漂.*弯顶.*全油门 · 零刹车/s)
+    await unfreeze(p)
+    if(start!==180)await activate('#choices button:has-text("更换练习")')
+  }
+  await activate('#choices button:has-text("回大厅")')
+  assert.ok(!await p.isVisible('#telemetry'))
+  await p.close()
+  console.log(suffix+' red line, full throttle through the channel, countersteer and clean finishes verified')
+}
+
 async function training(touch){
   const p=await open(touch)
   const activate=selector=>touch?p.tap(selector):p.click(selector)
@@ -990,8 +1146,8 @@ async function training(touch){
   assert.ok(!await p.isVisible('#reviewBar'))
   await step(p,2200)
   assert.ok(await p.isVisible('#watch'))
-  // One uninterrupted chord must cross the old plateau and reach full
-  // slip. Read the training HUD via the same keyboard and touch bindings.
+  // One chord opens the slide, then the path keeps bending as slip falls.
+  // Read both angles using the same keyboard and touch bindings.
   await activate('#tryAgain')
   await freezeRace(p)
   if(!touch)await p.keyboard.down('ArrowUp')
@@ -1004,25 +1160,29 @@ async function training(touch){
   await step(p,510)
   const angle=async()=>parseInt(await p.innerText('#slipRead'))
   const firstAngle=await angle()
-  assert.ok(firstAngle>70 && firstAngle<100)
+  assert.ok(firstAngle>45 && firstAngle<56,`entry ${firstAngle}°`)
   await step(p,540)
   const beyond=await angle()
-  assert.ok(beyond>firstAngle+40 && beyond<158)
+  assert.ok(beyond>firstAngle && beyond<58,`drift ${firstAngle}° to ${beyond}°`)
   await step(p,730)
-  assert.equal(await angle(),180)
+  const atApex=await angle()
+  const arc=async()=>Number((await p.innerText('#arcRead')).match(/\d+/)?.[0])
+  const swept=await arc()
+  assert.ok(atApex>36 && atApex<beyond && swept>55 && swept<120,`apex ${atApex}° path ${swept}°`)
   await shot(p,'pivot-'+suffix)
   // Release just the drift key, keeping the original steering direction.
   if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[points[1]]})
   else await p.keyboard.up('ShiftRight')
   await step(p,130)
   const coastAngle=await angle()
-  assert.ok(coastAngle>150 && coastAngle<180)
+  assert.ok(coastAngle>atApex*.8 && coastAngle<atApex)
   if(touch){
     assert.equal(await p.locator('#touch [data-key="ArrowRight"].down').count(),1)
     await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points})
   }else await p.keyboard.down('ShiftRight')
   await step(p,250)
-  assert.equal(await angle(),180)
+  const resumed=await angle()
+  assert.ok(resumed>26 && resumed<atApex && await arc()>swept,`resumed at ${resumed}° from ${atApex}°`)
   await steer(false)
   // Reverse on the same held drift. The touch path moves a single thumb,
   // keeping the other finger down; the keyboard path uses right Shift.
@@ -1033,7 +1193,9 @@ async function training(touch){
     for(let i=0;i<13 && watch.disabled;i++)window.tick(200,200)
   })
   await steer(true)
-  await step(p,570)
+  // Start the reversal before the straight runs out of lateral space.
+  // After 570 ms the quicker entry would hit the wall during the pull.
+  await step(p,475)
   assert.match(await p.textContent('#turnRead'),/右滑/)
   if(touch){
     points[0]=await centre(p,'#touch [data-key="ArrowLeft"]',1)
@@ -1048,7 +1210,7 @@ async function training(touch){
   assert.match(await p.textContent('#turnRead'),/右滑/)
   await step(p,330)
   assert.match(await p.textContent('#turnRead'),/左滑/)
-  assert.ok(parseFloat(await p.textContent('#km'))>120)
+  assert.ok(parseFloat(await p.textContent('#km'))>150)
   await shot(p,'transfer-'+suffix)
   if(!touch)await p.keyboard.up('ArrowLeft')
   await steer(false)
@@ -1076,16 +1238,23 @@ async function training(touch){
   await p.close()
   console.log(suffix+' practice, comparison, recorded inputs, slow motion and paused trial replay verified')
 }
+async function allTraining(touch){
+  await training(touch)
+  await compactDrill(touch)
+  await redDrill(touch)
+}
 try{
   if(process.argv.includes('--offline-rank'))await offlineRank()
   else if(process.argv.includes('--pacing'))await mobilePacing()
   else if(process.argv.includes('--visuals'))await visualOptions()
-  else if(process.argv.includes('--training')){await training(false);await training(true)}
+  else if(process.argv.includes('--compact')){await compactDrill(false);await compactDrill(true)}
+  else if(process.argv.includes('--red')){await redDrill(false);await redDrill(true)}
+  else if(process.argv.includes('--training')){await allTraining(false);await allTraining(true)}
   else if(process.argv.includes('--showroom'))await showroom()
   else{
-    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await marina();await desktop();await freeCorner();await training(false);await offlineRank()}
+    if(!process.argv.includes('--touch')&&!process.argv.includes('--race')){await marina();await desktop();await freeCorner();await allTraining(false);await offlineRank()}
     if(!process.argv.includes('--desktop')&&!process.argv.includes('--touch'))await competition()
-    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobilePacing();await mobile();await showroom();await training(true);await visualOptions()}
+    if(!process.argv.includes('--desktop')&&!process.argv.includes('--race')){await mobilePacing();await mobile();await showroom();await allTraining(true);await visualOptions()}
   }
   assert.deepEqual(faults,[])
 }finally{await browser.close()}

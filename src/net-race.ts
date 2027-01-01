@@ -55,7 +55,9 @@ const sum=(times:number[])=>times.reduce((s,v)=>s+v,0)
 // spray. Only locally defined primitive fields are writable. The wire carries
 // no property names, methods, car tuning, track objects or prototype keys.
 function checkpoints(d:Drive){
-  const skip=new Set(['track','profile','carId','tune','splits','coast','burstKind'])
+  // Pad collision rollback belongs to solo practice. Keep entrySpeed and
+  // arcTurn so reconnects reproduce the same grip midway through a drift.
+  const skip=new Set(['track','profile','carId','tune','splits','coast','burstKind','padHeading','padTravel'])
   const keys=Object.keys(d).filter(k=>!skip.has(k) &&
     ['number','boolean'].includes(typeof Reflect.get(d,k))).sort()
   const flags=keys.map(k=>typeof Reflect.get(d,k)==='boolean')
@@ -72,7 +74,11 @@ function checkpoints(d:Drive){
     if(!object(data))return false
     const {values,burst,splits,coast}=data
     return Array.isArray(values) && values.length===keys.length &&
-      keys.every((_,i)=>flags[i]?integer(values[i],0,1):finite(values[i],-1e6,1e6)) &&
+      keys.every((key,i)=>key==='arcTurn' ? finite(values[i],0,4)
+        : key==='entrySpeed' ? finite(values[i],0,100)
+        : key==='preloadTicks' ? integer(values[i],0,30)
+        : key==='pressure' ? finite(values[i],0,1)
+        : flags[i]?integer(values[i],0,1):finite(values[i],-1e6,1e6)) &&
       integer(burst,0,bursts.length-1) && Array.isArray(splits) && splits.length<=2 &&
       splits.every(v=>finite(v,0,LIMIT/HZ)) && Array.isArray(coast) &&
       (!coast.length || coast.length===5 &&

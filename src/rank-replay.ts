@@ -7,11 +7,10 @@ import { getCourse } from './track-layout.ts'
 // Change the version when ranked physics or the input layout changes. Each
 // three-character group holds a repeat count minus one and the 11 digital
 // input bits used by multiplayer. No respawn bit, poses or time from the user.
-// R1 through R4 share the command layout. The prefix selects the physics used
+// R1 through R10 share the command layout. The prefix selects the physics used
 // to drive the recorded lap, including old leaderboard and medal ghosts.
-const VERSION = 'R4'
-const LEGACY = ['R1', 'R2', 'R3'] as const
-const legacyVersion = (tape:string) => LEGACY.find(prefix => tape.startsWith(prefix))
+const VERSION = 'R10'
+const VERSIONS = [VERSION, 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'] as const
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const MAX_BYTES = 12_000
 const MAX_TICKS = 10 * 60 * 60
@@ -47,20 +46,26 @@ export function createRankRecorder() {
   return { capture, finish }
 }
 
+// R1 commands can start with '0'. Match the complete three-character
+// groups as well as the prefix so those laps cannot be confused with R10.
+function tapeVersion(tape:unknown) {
+  if (typeof tape !== 'string' || tape.length > MAX_BYTES || /[^A-Za-z0-9_-]/.test(tape)) return
+  return VERSIONS.find(v => tape.startsWith(v) && tape.length > v.length && (tape.length - v.length) % 3 === 0)
+}
+
 /** Cheap request filter. Authenticity and finish time still require verifyLap. */
 export function isRankTape(tape:unknown):tape is string {
-  return typeof tape === 'string' && tape.length <= MAX_BYTES && tape.length > VERSION.length &&
-    (tape.startsWith(VERSION) || legacyVersion(tape) !== undefined) &&
-    (tape.length - VERSION.length) % 3 === 0 && !/[^A-Za-z0-9_-]/.test(tape)
+  return tapeVersion(tape) !== undefined
 }
 
 // Validate the entire stream before running any physics. Every legal tick is
 // expanded directly into the simulator, never into a caller-sized input array.
 function decode(tape:string) {
-  if (!isRankTape(tape)) return null
+  const version = tapeVersion(tape)
+  if (!version) return null
   const words:number[] = []
   let ticks = 0
-  for (let i = VERSION.length; i < tape.length; i += 3) {
+  for (let i = version.length; i < tape.length; i += 3) {
     const a = ALPHABET.indexOf(tape[i]), b = ALPHABET.indexOf(tape[i+1]), c = ALPHABET.indexOf(tape[i+2])
     const word = a << 12 | b << 6 | c
     // Left/right and throttle/brake are each mutually exclusive in readInput.
@@ -71,17 +76,17 @@ function decode(tape:string) {
     if (ticks > MAX_TICKS) return null
     words.push(word)
   }
-  return words
+  return {version, words}
 }
 
 function simulate(course:CourseId, car:number, profile:Handling, tape:string, record?:typeof createRecorder) {
   if (!tracks.some(t => t.id === course) || !vehicles.some(v => v.id === car) ||
       (profile !== 'assist' && profile !== 'sport' && profile !== 'deep')) return null
-  const words = decode(tape)
-  if (!words) return null
+  const decoded = decode(tape)
+  if (!decoded) return null
+  const {version, words} = decoded
   const track = getCourse(course)
-  const legacy = legacyVersion(tape)
-  const drive = legacy ? createLegacyDrive(track, profile, car, legacy) : createDrive(track, profile, car)
+  const drive = version === VERSION ? createDrive(track, profile, car) : createLegacyDrive(track, profile, car, version)
   const recorder = record?.(track, profile === 'assist' ? 'techAssist' : profile === 'sport' ? 'tech' : 'deep')
   recorder?.capture(drive)
   for (const word of words) {
