@@ -3,7 +3,7 @@ import type { createDrive, DriveInput } from './drive.ts'
 type Drive = ReturnType<typeof createDrive>
 export type ReplayRate = .25 | .5 | 1
 export type TrainingFrame = Readonly<Pick<Drive,
-  's' | 'offset' | 'speed' | 'heading' | 'travelYaw' | 'slipAngle' | 'steer' | 'drift' |
+  's' | 'offset' | 'speed' | 'heading' | 'travelYaw' | 'driftTurn' | 'pivotLoad' | 'slipAngle' | 'steer' | 'drift' |
   'boost' | 'nitro' | 'mini' | 'gas' | 'hit' | 'miniCount' | 'shotIndex' | 'doubleActive' |
   'linkJet' | 'sliding' | 'driftReady' | 'doubleReady' | 'burstKind' | 'burstFlash' |
   'airHeight' | 'airPitch' | 'airFlash' | 'landFlash' | 'cutFlash' | 'contact' | 'glow' | 'free'
@@ -36,6 +36,8 @@ function between(a:TrainingFrame, b:TrainingFrame, t:number, length:number):Trai
     ...a, time:mix(a.time,b.time), distance, s:wrap(distance,length),
     offset:mix(a.offset,b.offset), speed:mix(a.speed,b.speed),
     heading:angle(a.heading,b.heading), travelYaw:angle(a.travelYaw,b.travelYaw),
+    driftTurn:Math.abs(b.driftTurn-a.driftTurn)<.2 ? mix(a.driftTurn,b.driftTurn) : a.driftTurn,
+    pivotLoad:mix(a.pivotLoad,b.pivotLoad),
     slipAngle:angle(a.slipAngle,b.slipAngle), steer:mix(a.steer,b.steer),
     airHeight:mix(a.airHeight,b.airHeight),airPitch:mix(a.airPitch,b.airPitch),
     drift:mix(a.drift,b.drift), boost:mix(a.boost,b.boost)
@@ -51,6 +53,7 @@ export class TrainingReplay {
   private reference:TrainingFrame[]=[]
   private arrivals:number[]=[]
   private ticks=0
+  private planar=false
   private cursor=0
   private running=false
   private speed:ReplayRate=.5
@@ -71,11 +74,12 @@ export class TrainingReplay {
   record(d:Drive, input:DriveInput, keys:readonly string[]=[]) {
     // Unwrap in either direction, including a reverse crossing before lap 1.
     const prev=this.live.at(-1)
+    if(!prev)this.planar=!!d.compact
     const distance=prev ? d.s+Math.round((prev.distance-d.s)/this.length)*this.length : d.s
     if(this.live.length===MAX_FRAMES)this.live.shift()
     this.live.push({
       time:this.ticks++/HZ, distance, s:d.s, offset:d.offset, speed:d.speed,
-      heading:d.heading, travelYaw:d.travelYaw, slipAngle:d.slipAngle, steer:d.steer,
+      heading:d.heading, travelYaw:d.travelYaw, driftTurn:d.driftTurn, pivotLoad:d.pivotLoad, slipAngle:d.slipAngle, steer:d.steer,
       drift:d.drift, boost:d.boost, nitro:d.nitro, mini:d.mini, gas:d.gas, hit:d.hit,
       miniCount:d.miniCount, shotIndex:d.shotIndex, doubleActive:d.doubleActive,
       linkJet:d.linkJet, sliding:d.sliding, driftReady:d.driftReady, doubleReady:d.doubleReady,
@@ -153,7 +157,13 @@ export class TrainingReplay {
       furthest=this.live[i].distance
       arrivals.push(i)
     }
-    const saved=this.ready && furthest-this.live[0].distance>=MIN_TRAVEL
+    // On the practice pad the two legs use the same coordinate axis.
+    // A tight U-turn can finish well behind the grid without ever gaining
+    // five metres along that axis. Use displacement for these runs only.
+    const start=this.live[0]
+    const saved=this.ready && (this.planar
+      ? this.live.some(f=>Math.hypot(f.distance-start.distance,f.offset-start.offset)>=MIN_TRAVEL)
+      : furthest-start.distance>=MIN_TRAVEL)
     if(saved){
       this.reference=this.live
       this.arrivals=arrivals

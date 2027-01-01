@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createNetRace,type NetPlayer} from '../src/net-race.ts'
+import {roomVersion} from '../src/net-protocol.ts'
 import {createDrive,wallLimit,type DriveInput} from '../src/drive.ts'
 import {getCourse} from '../src/courses.ts'
 import {createLapDriver} from './lapDriver.ts'
@@ -107,7 +108,7 @@ test('input-only race keeps the same 60Hz steering, drift, double spray and rese
 
 test('deep drift can be replayed by a host using a different steering profile',()=>{
   const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}])
-  let peak=0
+  let peak=0,arc=0
   for(let i=1;i<=410;i++){
     peer.r.tick(ms(i),()=>({...gas(),steer:i>=315?1:0,drift:i>=315,spray:false}))
     if(i%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))
@@ -118,8 +119,11 @@ test('deep drift can be replayed by a host using a different steering profile',(
       assert.equal(host.r.standings().find(r=>r.id===3)?.distance,peer.d.raceDistance)
     }
     peak=Math.max(peak,peer.d.slipAngle)
+    arc=Math.max(arc,peer.d.driftTurn)
   }
-  assert.ok(peak>Math.PI/3)
+  // At cruising speed the trajectory turns further than the nose slips away from it.
+  assert.ok(peak>53*Math.PI/180 && peak<55*Math.PI/180)
+  assert.ok(arc>Math.PI/3)
 })
 
 test('host checkpoints preserve a late first and second spray across a deep reversal',()=>{
@@ -491,6 +495,112 @@ test('relay latency cannot cost a finish just before the deadline or grant extra
   assert.ok(run(25,592)[1].dnf)
 })
 
+test('R10 checkpoints validate the entry speed and accumulated turn before resuming',()=>{
+  assert.ok(roomVersion>=16) // R10 changes drift grip on all race courses.
+  const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
+  const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
+  const [host,peer]=bind(players,1,lane)
+  const step=(tick:number)=>{
+    peer.r.tick(ms(tick),()=>({...gas(),steer:tick>300?-1:0,drift:tick>300,spray:false}))
+    assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+    host.r.tick(ms(tick),idle)
+  }
+  for(let i=1;i<=300;i++)step(i)
+  const entry=peer.d.speed
+  assert.ok(entry*3.6>190)
+  // Capture inside the active turn, before the arc saturates or the car exits.
+  let tick=300
+  while(tick<450 && peer.d.driftTurn<1)step(++tick)
+  assert.ok(peer.d.sliding && peer.d.driftTurn>=1 && peer.d.driftTurn<Math.PI/2)
+  const packet=host.r.snapshot(3)
+  const saved=packet.rows[1].saved!
+  // On a left bend the positive arc is distinct from the negative world yaw.
+  const arc=peer.d.driftTurn
+  const values=saved.values,index=values.indexOf(arc)
+  assert.ok(arc>0 && arc<4 && index>=0 && values.lastIndexOf(arc)===index)
+  const speedIndex=values.indexOf(entry)
+  assert.ok(speedIndex>=0 && values.lastIndexOf(entry)===speedIndex)
+  for(const [slot,limit] of [[index,4],[speedIndex,100]]){
+    saved.values=values.filter((_,i)=>i!==slot)
+    assert.equal(peer.r.apply(wire(packet)),false)
+    for(const invalid of [-.001,limit+.001,NaN,Infinity]){
+      saved.values=values.slice()
+      saved.values[slot]=invalid
+      assert.equal(peer.r.apply(packet),false)
+      assert.equal(peer.r.apply(wire(packet)),false)
+    }
+  }
+  saved.values=values
+  // A newly connected guest has no local entry speed or drift history.
+  const [,fresh]=bind(players,1,lane)
+  assert.ok(fresh.r.apply(wire(packet)))
+  assert.deepEqual(fresh.r.snapshot(3).rows[1].saved,saved)
+  for(let i=0;i<12;i++)step(++tick)
+  const expected=host.r.snapshot(3).rows[1]
+  assert.ok(expected.saved!.values[index]>arc)
+  assert.ok(peer.r.apply(wire(packet)))
+  assert.equal(peer.d.driftTurn,expected.saved!.values[index])
+  assert.deepEqual(peer.r.snapshot(3).rows[1].saved,expected.saved)
+  assert.equal(peer.d.raceDistance,expected.distance)
+  assert.deepEqual(peer.r.standings().find(row=>row.id===3)!.state,expected.state)
+})
+
+test('R10 restores partial and full lock before and during a high-speed hairpin',()=>{
+  const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
+  const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
+  for(const preload of [21,30]){
+    const [host,peer]=bind(players,1,lane)
+    const [,fresh]=bind(players,1,lane)
+    const [,turning]=bind(players,1,lane)
+    for(let tick=1;tick<=365;tick++){
+      const input=()=>({...gas(),steer:tick<=300?0:tick<=332?1:tick<=338?-1:0,
+        drift:tick>300-preload && tick<=332,spray:false})
+      peer.r.tick(ms(tick),input)
+      assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+      host.r.tick(ms(tick),idle)
+      if(tick<300)continue
+      const packet=host.r.snapshot(3)
+      if(tick===300){
+        assert.ok(peer.d.speed*3.6>190)
+        assert.ok(preload===30 ? peer.d.preload===1 : peer.d.preload>0 && peer.d.preload<1)
+        assert.ok(fresh.r.apply(wire(packet)))
+        assert.equal(fresh.d.preload,peer.d.preload)
+      }else fresh.r.tick(ms(tick),input)
+      if(tick===312){
+        assert.ok(peer.d.sliding)
+        assert.ok(turning.r.apply(wire(packet)))
+      }else if(tick>312)turning.r.tick(ms(tick),input)
+      if(tick>=312)assert.deepEqual(turning.r.snapshot(3).rows[1].saved,packet.rows[1].saved)
+      assert.deepEqual(fresh.r.snapshot(3).rows[1].saved,packet.rows[1].saved)
+    }
+  }
+})
+
+test('a returning R10 guest keeps the original low-speed grip through a tight U-turn',()=>{
+  const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
+  const players:NetPlayer[]=[lineup[0],{...lineup[1],profile:'deep',car:62}]
+  const [host,peer]=bind(players,1,lane)
+  const [,fresh]=bind(players,1,lane)
+  const start=peer.d.offset
+  for(let tick=1;tick<=108;tick++){
+    const steer=tick>64?-1:0
+    const input=()=>({...gas(),steer,drift:!!steer,spray:false})
+    peer.r.tick(ms(tick),input)
+    assert.ok(host.r.receive(3,wire(peer.r.inputs())))
+    host.r.tick(ms(tick),idle)
+    if(tick===64)assert.ok(peer.d.speed*3.6>53 && peer.d.speed*3.6<60)
+    if(tick===76){
+      assert.ok(peer.d.sliding && peer.d.driftTurn>0)
+      assert.ok(fresh.r.apply(wire(host.r.snapshot(3))))
+    }
+    if(tick<=76)continue
+    fresh.r.tick(ms(tick),input)
+    assert.deepEqual(fresh.r.snapshot(3).rows[1].saved,host.r.snapshot(3).rows[1].saved)
+  }
+  assert.ok(Math.abs(fresh.d.travelYaw+Math.PI)<.4)
+  assert.ok(start-fresh.d.offset>3 && start-fresh.d.offset<5)
+})
+
 test('delayed checkpoints reproduce the host coast after a single held drift in either direction',()=>{
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   for(const degrees of [30,-90,150,-180]){
@@ -503,9 +613,13 @@ test('delayed checkpoints reproduce the host coast after a single held drift in 
     }
     while(tick<300)step()
     const side=Math.sign(degrees), target=Math.abs(degrees)*Math.PI/180
-    while(tick<600 && side*peer.d.slipAngle<target-1e-8)step(side)
+    // On a straight, heading measures the turn from entry. The tires coast
+    // from the remaining slip between that heading and the travel vector.
+    while(tick<600 && side*peer.d.heading<target-1e-8)step(side)
+    assert.ok(side*peer.d.heading>=target-1e-8)
     const release=peer.d.slipAngle
-    assert.ok(side*release>=target-1e-8)
+    // A fast opening can overshoot the target on the first crossing tick.
+    assert.ok(side*release>0 && side*release<side*peer.d.heading)
     step()
     const delayed=host.r.snapshot(3)
     assert.equal(delayed.rows[1].saved!.coast[4],release)
@@ -540,15 +654,16 @@ test('coast checkpoints require a finite release angle within rounding error of 
   }
 })
 
-test('guest predictions survive delayed checkpoints during a rear-first drift and its exit',()=>{
+for(const side of [-1,1])test('guest predictions survive a high-speed '+(side<0?'left':'right')+' half-turn and its exit',()=>{
   const lane={...course,length:5000,halfWidth:500,sample:(x:number)=>({x,z:0,tx:1,tz:0})}
   const [host,peer]=bind([lineup[0],{...lineup[1],profile:'deep',car:62}],1,lane,new Set([3]))
   const direct=createDrive(lane,'deep',62)
   direct.grid(0,peer.d.offset)
-  let pending:unknown,peak=0
-  for(let tick=1;tick<=510;tick++){
-    const input={...gas(),steer:tick<300?0:tick<450?1:tick<499?-1:0,
-      drift:tick>=300 && tick<450 && (tick<364 || tick>=368),spray:false}
+  let pending:unknown,exit=0
+  for(let tick=1;tick<=700 && (!exit || tick<exit+70);tick++){
+    if(tick===300)assert.ok(direct.speed*3.6>190)
+    const input={...gas(),steer:tick<300?0:!exit?side:tick<exit+49?-side:0,
+      drift:tick>=300 && !exit && (tick<364 || tick>=368),spray:false}
     direct.step(input)
     peer.r.tick(ms(tick),()=>input)
     if(tick%3===0)assert.ok(host.r.receive(3,wire(peer.r.inputs())))
@@ -557,10 +672,17 @@ test('guest predictions survive delayed checkpoints during a rear-first drift an
       if(pending)assert.ok(peer.r.apply(pending))
       pending=wire(host.r.snapshot(3))
     }
-    peak=Math.max(peak,peer.d.slipAngle)
+    if(!exit && side*direct.heading>=Math.PI-1e-8){
+      // Pull back on the first tick after the nose points behind the start.
+      exit=tick+1
+      assert.ok(Math.abs(side*peer.d.heading-Math.PI)<Math.PI/180)
+      assert.ok(side*peer.d.travelYaw>Math.PI/2 && side*peer.d.travelYaw<Math.PI)
+    }
     assert.equal(peer.d.heading,direct.heading)
+    assert.equal(peer.d.slipAngle,direct.slipAngle)
+    assert.equal(peer.d.offset,direct.offset)
     assert.equal(peer.d.raceDistance,direct.raceDistance)
   }
-  assert.ok(Math.abs(peak-Math.PI)<1e-8)
+  assert.ok(exit>0 && exit<=630)
   assert.ok(Math.abs(peer.d.slipAngle)<.01)
 })

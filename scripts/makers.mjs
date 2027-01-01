@@ -57,6 +57,8 @@ assert.equal(blocked.status,403)
 const files={
   ...media,
   'index.html':strToU8(html),
+  // Keep the URL shared during the standalone hairpin preview working.
+  'redline.html':strToU8('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./#redline"><a href="./#redline">红线掉头</a>'),
   'lumen-lan.zip':await readFile('dist/lumen-lan.zip'),
   'cloud-functions/lumen/directory.js':strToU8(source),
   'healthz.json':strToU8(JSON.stringify({ok:true,protocol:6,version:JSON.parse(await readFile('package.json','utf8')).version}))

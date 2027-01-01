@@ -7,7 +7,8 @@ const HZ = 60
 const STRIDE = 7
 const MAX_TIME = 10 * 60
 const MAX_FLOATS = (HZ * MAX_TIME + 1) * STRIDE
-// Keep existing assistance recordings in place. Each profile owns its format and best lap.
+// Pose recordings do not re-simulate inputs. Keep the existing best-lap
+// slots for each profile as long as the pose layout remains compatible.
 const slots = {
   deep: {version: 'harbor-1/07/deep-1/pose-1', key: 'lumen.harbor.ghost.deep', maxSpeed: 96},
   assist: {version: 'harbor-1/07/drive-1/pose-1', key: 'lumen.harbor.ghost', maxSpeed: 84},
@@ -158,8 +159,9 @@ function valid(data: unknown, track: Course, slot: Slot): data is GhostRun {
   }
   if (time * HZ < ticks - 1 - 1e-6 || time * HZ > ticks + 1e-6 ||
       frames[0] !== 0 || frames[frames.length - STRIDE] !== Math.fround(length)) return false
-  // Accept older unwrapped deep runs under the original limits.
-  const headingLimit=slot.version===slots.deep.version ? 2*Math.PI : Math.PI
+  // Older unwrapped deep runs can reach a full turn. Compare at the same
+  // precision as the stored pose, where 2π rounds slightly upwards.
+  const headingLimit=slot.version===slots.deep.version ? Math.fround(2*Math.PI) : Math.PI
   let airIndex=0
   const ramp=track.launch
   for (let i = 0; i < frames.length; i += STRIDE) {
